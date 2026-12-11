@@ -14,33 +14,35 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/article-reviews", operationId: "getArticleReviews" },
-  { method: "GET", path: "/article-reviews-summaries", operationId: "getArticleReviewsSummaries" },
-  {
-    method: "GET",
-    path: "/article-reviews-summaries/{articleModelId}",
-    operationId: "getArticleReviewsSummaryByModelId",
-  },
-  { method: "GET", path: "/article-reviews/{reviewId}", operationId: "getArticleReview" },
-  { method: "GET", path: "/articles", operationId: "searchArticles" },
-  { method: "GET", path: "/articles/{articleId}", operationId: "getArticle" },
-  { method: "GET", path: "/articles/{articleId}/media", operationId: "getArticleMedia" },
-  { method: "GET", path: "/articles/{articleId}/reviews", operationId: "getArticleReviewsByArticle" },
-  { method: "GET", path: "/articles/{articleId}/reviews-summary", operationId: "getArticleReviewsSummary" },
-  { method: "GET", path: "/articles/{articleId}/units", operationId: "getArticleUnits" },
-  { method: "GET", path: "/articles/{articleId}/units/{unitId}", operationId: "getArticleUnit" },
-  { method: "GET", path: "/brands", operationId: "searchBrands" },
-  { method: "GET", path: "/brands/{key}", operationId: "getBrand" },
-  { method: "GET", path: "/categories", operationId: "searchCategories" },
-  { method: "GET", path: "/categories/{key}", operationId: "getCategory" },
-  { method: "GET", path: "/domains", operationId: "getDomains" },
-  { method: "GET", path: "/facets", operationId: "getFacets" },
-  { method: "GET", path: "/filters", operationId: "getFilters" },
-  { method: "GET", path: "/filters/{filterName}", operationId: "getFilter" },
-  { method: "GET", path: "/recommendations/{articleIds}", operationId: "getRecommendations" },
+const OPERATIONS: readonly (readonly [string, string])[] = [
+  ["/article-reviews", "getArticleReviews"],
+  ["/article-reviews-summaries", "getArticleReviewsSummaries"],
+  ["/article-reviews-summaries/{articleModelId}", "getArticleReviewsSummaryByModelId"],
+  ["/article-reviews/{reviewId}", "getArticleReview"],
+  ["/articles", "searchArticles"],
+  ["/articles/{articleId}", "getArticle"],
+  ["/articles/{articleId}/media", "getArticleMedia"],
+  ["/articles/{articleId}/reviews", "getArticleReviewsByArticle"],
+  ["/articles/{articleId}/reviews-summary", "getArticleReviewsSummary"],
+  ["/articles/{articleId}/units", "getArticleUnits"],
+  ["/articles/{articleId}/units/{unitId}", "getArticleUnit"],
+  ["/brands", "searchBrands"],
+  ["/brands/{key}", "getBrand"],
+  ["/categories", "searchCategories"],
+  ["/categories/{key}", "getCategory"],
+  ["/domains", "getDomains"],
+  ["/facets", "getFacets"],
+  ["/filters", "getFilters"],
+  ["/filters/{filterName}", "getFilter"],
+  ["/recommendations/{articleIds}", "getRecommendations"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -732,23 +734,21 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.zalando.com";
-const DEFAULT_ACCEPT_LANGUAGE: AcceptLanguage = "en-GB";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const COMMA_JOINED_QUERY = new Set<string>(["sale"]);
+type QueryBag = Record<string, QueryInput>;
+
+const BASE_URL = "https://api.zalando.com";
+const ACCEPT_LANGUAGE: AcceptLanguage = "en-GB";
+const RETRYABLE = [429, 502, 503, 504];
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
 
-function sanitizeHeaderValue(value: string): string {
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-/**
- * Encode a path parameter. `style: simple` arrays are encoded item by item and
- * joined with a literal comma, matching the OpenAPI serialization rules.
- */
+/** Encode one path parameter (`style: simple` arrays joined with commas). */
 function encodePathSegment(value: PathValue): string {
   if (Array.isArray(value)) {
     return value.map((item) => encodeURIComponent(String(item))).join(",");
@@ -759,7 +759,12 @@ function encodePathSegment(value: PathValue): string {
     .join("/");
 }
 
-function sleep(ms: number): Promise<void> {
+/** Build a path from literal segments and encoded parameters. */
+function route(...parts: PathValue[]): string {
+  return parts.map(encodePathSegment).join("/");
+}
+
+function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
@@ -779,7 +784,17 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-type QueryBag = Record<string, QueryInput>;
+/** Keep the named parameters that are actually set. */
+function pick(source: object, spec: string): QueryBag {
+  const values = source as Record<string, QueryInput>;
+  const bag: QueryBag = {};
+  for (const key of spec.split(" ")) {
+    if (values[key] !== undefined) {
+      bag[key] = values[key];
+    }
+  }
+  return bag;
+}
 
 /**
  * Typed client for the Zalando Shop API.
@@ -797,7 +812,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -810,9 +825,8 @@ export class OrchidClient {
     if (ABSOLUTE_URL.test(path) || path.startsWith("//")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -834,7 +848,7 @@ export class OrchidClient {
       if (items.length === 0) {
         return;
       }
-      if (COMMA_JOINED_QUERY.has(key)) {
+      if (key === "sale") {
         params.append(key, items.join(","));
       } else {
         for (const item of items) {
@@ -846,308 +860,172 @@ export class OrchidClient {
     params.append(key, String(value));
   }
 
-  private commonQuery(params: CommonParams): QueryBag {
-    return { fields: params.fields };
-  }
-
-  private filterQuery(params: CatalogFilterParams): QueryBag {
-    return {
-      ageGroup: params.ageGroup,
-      articleId: params.articleId,
-      activationDate: params.activationDate,
-      articleModelId: params.articleModelId,
-      assortmentArea: params.assortmentArea,
-      brand: params.brand,
-      brandfamily: params.brandfamily,
-      category: params.category,
-      color: params.color,
-      den: params.den,
-      filling: params.filling,
-      gender: params.gender,
-      heelForm: params.heelForm,
-      heelHeight: params.heelHeight,
-      length: params.length,
-      occasion: params.occasion,
-      pattern: params.pattern,
-      price: params.price,
-      sale: params.sale,
-      season: params.season,
-      shaftHeight: params.shaftHeight,
-      shaftWidth: params.shaftWidth,
-      shirtCollar: params.shirtCollar,
-      shoeFastener: params.shoeFastener,
-      shoeToecap: params.shoeToecap,
-      shopArea: params.shopArea,
-      size: params.size,
-      sports: params.sports,
-      technology: params.technology,
-      trouserRise: params.trouserRise,
-      upperMaterial: params.upperMaterial,
-      volume: params.volume,
-    };
+  private call<T>(path: string, params: object, spec: string, options: RequestOptions): Promise<T> {
+    return this.request<T>("GET", path, pick(params, spec), options);
   }
 
   /** `GET /article-reviews` — reviews across articles or article models. */
-  async getArticleReviews(
+  getArticleReviews(
     params: ArticleReviewsParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleReviewsPage> {
-    return this.request<ArticleReviewsPage>(
-      "GET",
+    return this.call(
       "/article-reviews",
-      {
-        articleId: params.articleId,
-        articleModelId: params.articleModelId,
-        minStarRating: params.minStarRating,
-        maxStarRating: params.maxStarRating,
-        sort: params.sort,
-        page: params.page,
-        pageSize: params.pageSize,
-        ...this.commonQuery(params),
-      },
+      params,
+      "articleId articleModelId minStarRating maxStarRating sort page pageSize fields",
       options
     );
   }
 
   /** `GET /article-reviews-summaries` — aggregated review statistics per article model. */
-  async getArticleReviewsSummaries(
+  getArticleReviewsSummaries(
     params: ArticleReviewsSummariesParams,
     options: RequestOptions = {}
   ): Promise<ArticleReviewsSummariesPage> {
-    return this.request<ArticleReviewsSummariesPage>(
-      "GET",
-      "/article-reviews-summaries",
-      {
-        articleModelId: params.articleModelId,
-        page: params.page,
-        pageSize: params.pageSize,
-        ...this.commonQuery(params),
-      },
-      options
-    );
+    return this.call("/article-reviews-summaries", params, "articleModelId page pageSize fields", options);
   }
 
   /** `GET /article-reviews-summaries/{articleModelId}` — summary of one article model. */
-  async getArticleReviewsSummaryByModelId(
+  getArticleReviewsSummaryByModelId(
     articleModelId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleReviewsSummary> {
-    return this.request<ArticleReviewsSummary>(
-      "GET",
-      `/article-reviews-summaries/${encodePathSegment(articleModelId)}`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/article-reviews-summaries", articleModelId), params, "fields", options);
   }
 
   /** `GET /article-reviews/{reviewId}` — one review by id. */
-  async getArticleReview(
+  getArticleReview(
     reviewId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleReview> {
-    return this.request<ArticleReview>(
-      "GET",
-      `/article-reviews/${encodePathSegment(reviewId)}`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/article-reviews", reviewId), params, "fields", options);
   }
 
   /** `GET /articles` — search the article catalog. */
-  async searchArticles(params: ArticleSearchParams = {}, options: RequestOptions = {}): Promise<ArticlesPage> {
-    return this.request<ArticlesPage>(
-      "GET",
+  searchArticles(params: ArticleSearchParams = {}, options: RequestOptions = {}): Promise<ArticlesPage> {
+    return this.call(
       "/articles",
-      {
-        ...this.filterQuery(params),
-        articleUnitId: params.articleUnitId,
-        fullText: params.fullText,
-        page: params.page,
-        pageSize: params.pageSize,
-        sort: params.sort,
-      },
+      params,
+      "ageGroup articleId activationDate articleModelId assortmentArea brand brandfamily category color den filling gender heelForm heelHeight length occasion pattern price sale season shaftHeight shaftWidth shirtCollar shoeFastener shoeToecap shopArea size sports technology trouserRise upperMaterial volume articleUnitId fullText page pageSize sort fields",
       options
     );
   }
 
   /** `GET /articles/{articleId}` — one article by id. */
-  async getArticle(articleId: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Article> {
-    return this.request<Article>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}`,
-      this.commonQuery(params),
-      options
-    );
+  getArticle(articleId: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Article> {
+    return this.call(route("/articles", articleId), params, "fields", options);
   }
 
   /** `GET /articles/{articleId}/media` — images of one article. */
-  async getArticleMedia(
+  getArticleMedia(
     articleId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleMedia> {
-    return this.request<ArticleMedia>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}/media`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/articles", articleId, "media"), params, "fields", options);
   }
 
   /** `GET /articles/{articleId}/reviews` — reviews of one article. */
-  async getArticleReviewsByArticle(
+  getArticleReviewsByArticle(
     articleId: PathValue,
     params: ReviewParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleReviewsPage> {
-    return this.request<ArticleReviewsPage>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}/reviews`,
-      {
-        minStarRating: params.minStarRating,
-        maxStarRating: params.maxStarRating,
-        sort: params.sort,
-        page: params.page,
-        pageSize: params.pageSize,
-        ...this.commonQuery(params),
-      },
+    return this.call(
+      route("/articles", articleId, "reviews"),
+      params,
+      "minStarRating maxStarRating sort page pageSize fields",
       options
     );
   }
 
   /** `GET /articles/{articleId}/reviews-summary` — review summary of one article. */
-  async getArticleReviewsSummary(
+  getArticleReviewsSummary(
     articleId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleReviewsSummary> {
-    return this.request<ArticleReviewsSummary>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}/reviews-summary`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/articles", articleId, "reviews-summary"), params, "fields", options);
   }
 
   /** `GET /articles/{articleId}/units` — purchasable units of one article. */
-  async getArticleUnits(
+  getArticleUnits(
     articleId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleUnit[]> {
-    return this.request<ArticleUnit[]>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}/units`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/articles", articleId, "units"), params, "fields", options);
   }
 
   /** `GET /articles/{articleId}/units/{unitId}` — one unit of one article. */
-  async getArticleUnit(
+  getArticleUnit(
     articleId: PathValue,
     unitId: PathValue,
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<ArticleUnit> {
-    return this.request<ArticleUnit>(
-      "GET",
-      `/articles/${encodePathSegment(articleId)}/units/${encodePathSegment(unitId)}`,
-      this.commonQuery(params),
-      options
-    );
+    return this.call(route("/articles", articleId, "units", unitId), params, "fields", options);
   }
 
   /** `GET /brands` — search brands. */
-  async searchBrands(params: BrandSearchParams = {}, options: RequestOptions = {}): Promise<BrandsPage> {
-    return this.request<BrandsPage>(
-      "GET",
-      "/brands",
-      {
-        key: params.key,
-        name: params.name,
-        brandFamilyName: params.brandFamilyName,
-        brandFamilyKey: params.brandFamilyKey,
-        page: params.page,
-        pageSize: params.pageSize,
-        ...this.commonQuery(params),
-      },
-      options
-    );
+  searchBrands(params: BrandSearchParams = {}, options: RequestOptions = {}): Promise<BrandsPage> {
+    return this.call("/brands", params, "key name brandFamilyName brandFamilyKey page pageSize fields", options);
   }
 
   /** `GET /brands/{key}` — one brand by key. */
-  async getBrand(key: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Brand> {
-    return this.request<Brand>("GET", `/brands/${encodePathSegment(key)}`, this.commonQuery(params), options);
+  getBrand(key: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Brand> {
+    return this.call(route("/brands", key), params, "fields", options);
   }
 
   /** `GET /categories` — search categories. */
-  async searchCategories(params: CategorySearchParams = {}, options: RequestOptions = {}): Promise<CategoriesPage> {
-    return this.request<CategoriesPage>(
-      "GET",
+  searchCategories(params: CategorySearchParams = {}, options: RequestOptions = {}): Promise<CategoriesPage> {
+    return this.call(
       "/categories",
-      {
-        name: params.name,
-        type: params.type,
-        outlet: params.outlet,
-        hidden: params.hidden,
-        targetGroup: params.targetGroup,
-        key: params.key,
-        parentKey: params.parentKey,
-        childKey: params.childKey,
-        suggestedFilter: params.suggestedFilter,
-        page: params.page,
-        pageSize: params.pageSize,
-        ...this.commonQuery(params),
-      },
+      params,
+      "name type outlet hidden targetGroup key parentKey childKey suggestedFilter page pageSize fields",
       options
     );
   }
 
   /** `GET /categories/{key}` — one category by key (a `style: simple` array path). */
-  async getCategory(key: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Category> {
-    return this.request<Category>("GET", `/categories/${encodePathSegment(key)}`, this.commonQuery(params), options);
+  getCategory(key: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Category> {
+    return this.call(route("/categories", key), params, "fields", options);
   }
 
   /** `GET /domains` — every shop domain. */
-  async getDomains(options: RequestOptions = {}): Promise<Domain[]> {
+  getDomains(options: RequestOptions = {}): Promise<Domain[]> {
     return this.request<Domain[]>("GET", "/domains", {}, options);
   }
 
   /** `GET /facets` — facet counts for the given filters. */
-  async getFacets(params: CatalogFilterParams = {}, options: RequestOptions = {}): Promise<Facet[]> {
-    return this.request<Facet[]>("GET", "/facets", this.filterQuery(params), options);
-  }
-
-  /** `GET /filters` — every searchable filter. */
-  async getFilters(params: CommonParams = {}, options: RequestOptions = {}): Promise<Filter[]> {
-    return this.request<Filter[]>("GET", "/filters", this.commonQuery(params), options);
-  }
-
-  /** `GET /filters/{filterName}` — one filter by name. */
-  async getFilter(filterName: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Filter> {
-    return this.request<Filter>(
-      "GET",
-      `/filters/${encodePathSegment(filterName)}`,
-      this.commonQuery(params),
+  getFacets(params: CatalogFilterParams = {}, options: RequestOptions = {}): Promise<Facet[]> {
+    return this.call(
+      "/facets",
+      params,
+      "ageGroup articleId activationDate articleModelId assortmentArea brand brandfamily category color den filling gender heelForm heelHeight length occasion pattern price sale season shaftHeight shaftWidth shirtCollar shoeFastener shoeToecap shopArea size sports technology trouserRise upperMaterial volume fields",
       options
     );
   }
 
+  /** `GET /filters` — every searchable filter. */
+  getFilters(params: CommonParams = {}, options: RequestOptions = {}): Promise<Filter[]> {
+    return this.call("/filters", params, "fields", options);
+  }
+
+  /** `GET /filters/{filterName}` — one filter by name. */
+  getFilter(filterName: PathValue, params: CommonParams = {}, options: RequestOptions = {}): Promise<Filter> {
+    return this.call(route("/filters", filterName), params, "fields", options);
+  }
+
   /** `GET /recommendations/{articleIds}` — recommendations for one or more articles. */
-  async getRecommendations(
+  getRecommendations(
     articleIds: PathValue,
     params: RecommendationParams = {},
     options: RequestOptions = {}
   ): Promise<Recommendation[]> {
-    return this.request<Recommendation[]>(
-      "GET",
-      `/recommendations/${encodePathSegment(articleIds)}`,
-      { maxResults: params.maxResults, ...this.commonQuery(params) },
-      options
-    );
+    return this.call(route("/recommendations", articleIds), params, "maxResults fields", options);
   }
 
   private async request<T>(
@@ -1157,58 +1035,44 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, headerValue(value));
+    }
+    headers.set("Accept", "application/json");
+    headers.set("Accept-Language", ACCEPT_LANGUAGE);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        headers.set("Accept-Language", DEFAULT_ACCEPT_LANGUAGE);
-
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const body = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return body as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await wait(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await wait(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    if (retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
