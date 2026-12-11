@@ -1,0 +1,487 @@
+[
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#uploadId",
+    "operationId": "ListParts"
+  },
+  {
+    "method": "POST",
+    "path": "/{Bucket}/{Key}#uploadId",
+    "operationId": "CompleteMultipartUpload"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}/{Key}#uploadId",
+    "operationId": "AbortMultipartUpload"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#x-amz-copy-source",
+    "operationId": "CopyObject"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}",
+    "operationId": "ListObjects"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}",
+    "operationId": "CreateBucket"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}",
+    "operationId": "DeleteBucket"
+  },
+  {
+    "method": "HEAD",
+    "path": "/{Bucket}",
+    "operationId": "HeadBucket"
+  },
+  {
+    "method": "POST",
+    "path": "/{Bucket}/{Key}#uploads",
+    "operationId": "CreateMultipartUpload"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#analytics&id",
+    "operationId": "GetBucketAnalyticsConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#analytics&id",
+    "operationId": "PutBucketAnalyticsConfiguration"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#analytics&id",
+    "operationId": "DeleteBucketAnalyticsConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#cors",
+    "operationId": "GetBucketCors"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#cors",
+    "operationId": "PutBucketCors"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#cors",
+    "operationId": "DeleteBucketCors"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#encryption",
+    "operationId": "GetBucketEncryption"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#encryption",
+    "operationId": "PutBucketEncryption"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#encryption",
+    "operationId": "DeleteBucketEncryption"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#intelligent-tiering&id",
+    "operationId": "GetBucketIntelligentTieringConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#intelligent-tiering&id",
+    "operationId": "PutBucketIntelligentTieringConfiguration"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#intelligent-tiering&id",
+    "operationId": "DeleteBucketIntelligentTieringConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#inventory&id",
+    "operationId": "GetBucketInventoryConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#inventory&id",
+    "operationId": "PutBucketInventoryConfiguration"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#inventory&id",
+    "operationId": "DeleteBucketInventoryConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#lifecycle",
+    "operationId": "GetBucketLifecycleConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#lifecycle",
+    "operationId": "PutBucketLifecycleConfiguration"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#lifecycle",
+    "operationId": "DeleteBucketLifecycle"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#metrics&id",
+    "operationId": "GetBucketMetricsConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#metrics&id",
+    "operationId": "PutBucketMetricsConfiguration"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#metrics&id",
+    "operationId": "DeleteBucketMetricsConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#ownershipControls",
+    "operationId": "GetBucketOwnershipControls"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#ownershipControls",
+    "operationId": "PutBucketOwnershipControls"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#ownershipControls",
+    "operationId": "DeleteBucketOwnershipControls"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#policy",
+    "operationId": "GetBucketPolicy"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#policy",
+    "operationId": "PutBucketPolicy"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#policy",
+    "operationId": "DeleteBucketPolicy"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#replication",
+    "operationId": "GetBucketReplication"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#replication",
+    "operationId": "PutBucketReplication"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#replication",
+    "operationId": "DeleteBucketReplication"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#tagging",
+    "operationId": "GetBucketTagging"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#tagging",
+    "operationId": "PutBucketTagging"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#tagging",
+    "operationId": "DeleteBucketTagging"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#website",
+    "operationId": "GetBucketWebsite"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#website",
+    "operationId": "PutBucketWebsite"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#website",
+    "operationId": "DeleteBucketWebsite"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}",
+    "operationId": "GetObject"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}",
+    "operationId": "PutObject"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}/{Key}",
+    "operationId": "DeleteObject"
+  },
+  {
+    "method": "HEAD",
+    "path": "/{Bucket}/{Key}",
+    "operationId": "HeadObject"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#tagging",
+    "operationId": "GetObjectTagging"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#tagging",
+    "operationId": "PutObjectTagging"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}/{Key}#tagging",
+    "operationId": "DeleteObjectTagging"
+  },
+  {
+    "method": "POST",
+    "path": "/{Bucket}#delete",
+    "operationId": "DeleteObjects"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#publicAccessBlock",
+    "operationId": "GetPublicAccessBlock"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#publicAccessBlock",
+    "operationId": "PutPublicAccessBlock"
+  },
+  {
+    "method": "DELETE",
+    "path": "/{Bucket}#publicAccessBlock",
+    "operationId": "DeletePublicAccessBlock"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#accelerate",
+    "operationId": "GetBucketAccelerateConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#accelerate",
+    "operationId": "PutBucketAccelerateConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#acl",
+    "operationId": "GetBucketAcl"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#acl",
+    "operationId": "PutBucketAcl"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#lifecycle&deprecated!",
+    "operationId": "GetBucketLifecycle"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#lifecycle&deprecated!",
+    "operationId": "PutBucketLifecycle"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#location",
+    "operationId": "GetBucketLocation"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#logging",
+    "operationId": "GetBucketLogging"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#logging",
+    "operationId": "PutBucketLogging"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#notification",
+    "operationId": "GetBucketNotificationConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#notification",
+    "operationId": "PutBucketNotificationConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#notification&deprecated!",
+    "operationId": "GetBucketNotification"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#notification&deprecated!",
+    "operationId": "PutBucketNotification"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#policyStatus",
+    "operationId": "GetBucketPolicyStatus"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#requestPayment",
+    "operationId": "GetBucketRequestPayment"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#requestPayment",
+    "operationId": "PutBucketRequestPayment"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#versioning",
+    "operationId": "GetBucketVersioning"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#versioning",
+    "operationId": "PutBucketVersioning"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#acl",
+    "operationId": "GetObjectAcl"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#acl",
+    "operationId": "PutObjectAcl"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#attributes&x-amz-object-attributes",
+    "operationId": "GetObjectAttributes"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#legal-hold",
+    "operationId": "GetObjectLegalHold"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#legal-hold",
+    "operationId": "PutObjectLegalHold"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#object-lock",
+    "operationId": "GetObjectLockConfiguration"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}#object-lock",
+    "operationId": "PutObjectLockConfiguration"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#retention",
+    "operationId": "GetObjectRetention"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#retention",
+    "operationId": "PutObjectRetention"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}/{Key}#torrent",
+    "operationId": "GetObjectTorrent"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#analytics",
+    "operationId": "ListBucketAnalyticsConfigurations"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#intelligent-tiering",
+    "operationId": "ListBucketIntelligentTieringConfigurations"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#inventory",
+    "operationId": "ListBucketInventoryConfigurations"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#metrics",
+    "operationId": "ListBucketMetricsConfigurations"
+  },
+  {
+    "method": "GET",
+    "path": "/",
+    "operationId": "ListBuckets"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#uploads",
+    "operationId": "ListMultipartUploads"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#versions",
+    "operationId": "ListObjectVersions"
+  },
+  {
+    "method": "GET",
+    "path": "/{Bucket}#list-type=2",
+    "operationId": "ListObjectsV2"
+  },
+  {
+    "method": "POST",
+    "path": "/{Bucket}/{Key}#restore",
+    "operationId": "RestoreObject"
+  },
+  {
+    "method": "POST",
+    "path": "/{Bucket}/{Key}#select&select-type=2",
+    "operationId": "SelectObjectContent"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#partNumber&uploadId",
+    "operationId": "UploadPart"
+  },
+  {
+    "method": "PUT",
+    "path": "/{Bucket}/{Key}#x-amz-copy-source&partNumber&uploadId",
+    "operationId": "UploadPartCopy"
+  },
+  {
+    "method": "POST",
+    "path": "/WriteGetObjectResponse#x-amz-request-route&x-amz-request-token",
+    "operationId": "WriteGetObjectResponse"
+  }
+]
