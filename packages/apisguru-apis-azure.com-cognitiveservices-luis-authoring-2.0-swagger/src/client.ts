@@ -3,189 +3,24 @@
  * (`apisguru-apis-azure.com-cognitiveservices-luis-authoring-2.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller-supplied value is treated as hostile: path segments, query
+ * values, headers and bodies are validated before a request is built, and
+ * error messages never carry credentials.
  */
+import { SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
+import {
+  assertSafeHeader,
+  assertSafePath,
+  assertSafeSegment,
+  encodeBody,
+  hasSchemeOverride,
+  isDangerousKey,
+  redactSecrets,
+  sanitizeQuery,
+} from "./harness";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/apps/", operationId: "Apps_List" },
-  { method: "POST", path: "/apps/", operationId: "Apps_Add" },
-  { method: "GET", path: "/apps/assistants", operationId: "Apps_ListCortanaEndpoints" },
-  { method: "GET", path: "/apps/cultures", operationId: "Apps_ListSupportedCultures" },
-  { method: "GET", path: "/apps/customprebuiltdomains", operationId: "Apps_ListAvailableCustomPrebuiltDomains" },
-  { method: "POST", path: "/apps/customprebuiltdomains", operationId: "Apps_AddCustomPrebuiltDomain" },
-  { method: "GET", path: "/apps/customprebuiltdomains/{culture}", operationId: "Apps_ListAvailableCustomPrebuiltDomainsForCulture" },
-  { method: "GET", path: "/apps/domains", operationId: "Apps_ListDomains" },
-  { method: "POST", path: "/apps/import", operationId: "Apps_Import" },
-  { method: "GET", path: "/apps/usagescenarios", operationId: "Apps_ListUsageScenarios" },
-  { method: "DELETE", path: "/apps/{appId}", operationId: "Apps_Delete" },
-  { method: "GET", path: "/apps/{appId}", operationId: "Apps_Get" },
-  { method: "PUT", path: "/apps/{appId}", operationId: "Apps_Update" },
-  { method: "DELETE", path: "/apps/{appId}/azureaccounts", operationId: "AzureAccounts_RemoveFromApp" },
-  { method: "GET", path: "/apps/{appId}/azureaccounts", operationId: "AzureAccounts_GetAssigned" },
-  { method: "POST", path: "/apps/{appId}/azureaccounts", operationId: "AzureAccounts_AssignToApp" },
-  { method: "GET", path: "/apps/{appId}/endpoints", operationId: "Apps_ListEndpoints" },
-  { method: "DELETE", path: "/apps/{appId}/permissions", operationId: "Permissions_Delete" },
-  { method: "GET", path: "/apps/{appId}/permissions", operationId: "Permissions_List" },
-  { method: "POST", path: "/apps/{appId}/permissions", operationId: "Permissions_Add" },
-  { method: "PUT", path: "/apps/{appId}/permissions", operationId: "Permissions_Update" },
-  { method: "POST", path: "/apps/{appId}/publish", operationId: "Apps_Publish" },
-  { method: "GET", path: "/apps/{appId}/publishsettings", operationId: "Apps_GetPublishSettings" },
-  { method: "PUT", path: "/apps/{appId}/publishsettings", operationId: "Apps_UpdatePublishSettings" },
-  { method: "GET", path: "/apps/{appId}/querylogs", operationId: "Apps_DownloadQueryLogs" },
-  { method: "GET", path: "/apps/{appId}/settings", operationId: "Apps_GetSettings" },
-  { method: "PUT", path: "/apps/{appId}/settings", operationId: "Apps_UpdateSettings" },
-  { method: "GET", path: "/apps/{appId}/versions", operationId: "Versions_List" },
-  { method: "POST", path: "/apps/{appId}/versions/import", operationId: "Versions_Import" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/", operationId: "Versions_Delete" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/", operationId: "Versions_Get" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/", operationId: "Versions_Update" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/clone", operationId: "Versions_Clone" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/closedlists", operationId: "Model_ListClosedLists" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/closedlists", operationId: "Model_AddClosedList" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}", operationId: "Model_DeleteClosedList" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}", operationId: "Model_GetClosedList" },
-  { method: "PATCH", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}", operationId: "Model_PatchClosedList" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}", operationId: "Model_UpdateClosedList" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}/sublists", operationId: "Model_AddSubList" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}/sublists/{subListId}", operationId: "Model_DeleteSubList" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/closedlists/{clEntityId}/sublists/{subListId}", operationId: "Model_UpdateSubList" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/closedlists/{entityId}/roles", operationId: "Model_ListClosedListEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/closedlists/{entityId}/roles", operationId: "Model_CreateClosedListEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/closedlists/{entityId}/roles/{roleId}", operationId: "Model_DeleteClosedListEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/closedlists/{entityId}/roles/{roleId}", operationId: "Model_GetClosedListEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/closedlists/{entityId}/roles/{roleId}", operationId: "Model_UpdateClosedListEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/compositeentities", operationId: "Model_ListCompositeEntities" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/compositeentities", operationId: "Model_AddCompositeEntity" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}", operationId: "Model_DeleteCompositeEntity" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}", operationId: "Model_GetCompositeEntity" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}", operationId: "Model_UpdateCompositeEntity" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/children", operationId: "Model_AddCompositeEntityChild" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/children/{cChildId}", operationId: "Model_DeleteCompositeEntityChild" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/roles", operationId: "Model_ListCompositeEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/roles", operationId: "Model_CreateCompositeEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/roles/{roleId}", operationId: "Model_DeleteCompositeEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/roles/{roleId}", operationId: "Model_GetCompositeEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/compositeentities/{cEntityId}/roles/{roleId}", operationId: "Model_UpdateCompositeEntityRole" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/customprebuiltdomains", operationId: "Model_AddCustomPrebuiltDomain" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/customprebuiltdomains/{domainName}", operationId: "Model_DeleteCustomPrebuiltDomain" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities", operationId: "Model_ListCustomPrebuiltEntities" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities", operationId: "Model_AddCustomPrebuiltEntity" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities/{entityId}/roles", operationId: "Model_ListCustomPrebuiltEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities/{entityId}/roles", operationId: "Model_CreateCustomPrebuiltEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities/{entityId}/roles/{roleId}", operationId: "Model_DeleteCustomEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities/{entityId}/roles/{roleId}", operationId: "Model_GetCustomEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/customprebuiltentities/{entityId}/roles/{roleId}", operationId: "Model_UpdateCustomPrebuiltEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/customprebuiltintents", operationId: "Model_ListCustomPrebuiltIntents" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/customprebuiltintents", operationId: "Model_AddCustomPrebuiltIntent" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/customprebuiltmodels", operationId: "Model_ListCustomPrebuiltModels" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/entities", operationId: "Model_ListEntities" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/entities", operationId: "Model_AddEntity" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}", operationId: "Model_DeleteEntity" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}", operationId: "Model_GetEntity" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}", operationId: "Model_UpdateEntity" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/roles", operationId: "Model_ListEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/roles", operationId: "Model_CreateEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/roles/{roleId}", operationId: "Model_DeleteEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/roles/{roleId}", operationId: "Model_GetEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/roles/{roleId}", operationId: "Model_UpdateEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/entities/{entityId}/suggest", operationId: "Model_ListEntitySuggestions" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/example", operationId: "Examples_Add" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/examples", operationId: "Examples_List" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/examples", operationId: "Examples_Batch" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/examples/{exampleId}", operationId: "Examples_Delete" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/export", operationId: "Versions_Export" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/features", operationId: "Features_List" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities", operationId: "Model_ListHierarchicalEntities" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities", operationId: "Model_AddHierarchicalEntity" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}", operationId: "Model_DeleteHierarchicalEntity" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}", operationId: "Model_GetHierarchicalEntity" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}", operationId: "Model_UpdateHierarchicalEntity" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/children", operationId: "Model_AddHierarchicalEntityChild" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/children/{hChildId}", operationId: "Model_DeleteHierarchicalEntityChild" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/children/{hChildId}", operationId: "Model_GetHierarchicalEntityChild" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/children/{hChildId}", operationId: "Model_UpdateHierarchicalEntityChild" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/roles", operationId: "Model_ListHierarchicalEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/roles", operationId: "Model_CreateHierarchicalEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/roles/{roleId}", operationId: "Model_DeleteHierarchicalEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/roles/{roleId}", operationId: "Model_GetHierarchicalEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/hierarchicalentities/{hEntityId}/roles/{roleId}", operationId: "Model_UpdateHierarchicalEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/intents", operationId: "Model_ListIntents" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/intents", operationId: "Model_AddIntent" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/intents/{intentId}", operationId: "Model_DeleteIntent" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/intents/{intentId}", operationId: "Model_GetIntent" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/intents/{intentId}", operationId: "Model_UpdateIntent" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/intents/{intentId}/patternrules", operationId: "Pattern_ListIntentPatterns" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/intents/{intentId}/suggest", operationId: "Model_ListIntentSuggestions" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/listprebuilts", operationId: "Model_ListPrebuiltEntities" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/models", operationId: "Model_ListModels" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/models/{modelId}/examples", operationId: "Model_Examples" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities", operationId: "Model_ListPatternAnyEntityInfos" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patternanyentities", operationId: "Model_CreatePatternAnyEntityModel" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}", operationId: "Model_DeletePatternAnyEntityModel" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}", operationId: "Model_GetPatternAnyEntityInfo" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}", operationId: "Model_UpdatePatternAnyEntityModel" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/explicitlist", operationId: "Model_GetExplicitList" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/explicitlist", operationId: "Model_AddExplicitListItem" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/explicitlist/{itemId}", operationId: "Model_DeleteExplicitListItem" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/explicitlist/{itemId}", operationId: "Model_GetExplicitListItem" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/explicitlist/{itemId}", operationId: "Model_UpdateExplicitListItem" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/roles", operationId: "Model_ListPatternAnyEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/roles", operationId: "Model_CreatePatternAnyEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/roles/{roleId}", operationId: "Model_DeletePatternAnyEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/roles/{roleId}", operationId: "Model_GetPatternAnyEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patternanyentities/{entityId}/roles/{roleId}", operationId: "Model_UpdatePatternAnyEntityRole" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patternrule", operationId: "Pattern_AddPattern" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patternrules", operationId: "Pattern_DeletePatterns" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patternrules", operationId: "Pattern_ListPatterns" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patternrules", operationId: "Pattern_BatchAddPatterns" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patternrules", operationId: "Pattern_UpdatePatterns" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patternrules/{patternId}", operationId: "Pattern_DeletePattern" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patternrules/{patternId}", operationId: "Pattern_UpdatePattern" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patterns", operationId: "Features_ListApplicationVersionPatternFeatures" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/patterns", operationId: "Features_CreatePatternFeature" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/patterns/{patternId}", operationId: "Features_DeletePatternFeature" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/patterns/{patternId}", operationId: "Features_GetPatternFeatureInfo" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/patterns/{patternId}", operationId: "Features_UpdatePatternFeature" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/phraselists", operationId: "Features_ListPhraseLists" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/phraselists", operationId: "Features_AddPhraseList" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/phraselists/{phraselistId}", operationId: "Features_DeletePhraseList" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/phraselists/{phraselistId}", operationId: "Features_GetPhraseList" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/phraselists/{phraselistId}", operationId: "Features_UpdatePhraseList" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/prebuilts", operationId: "Model_ListPrebuilts" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/prebuilts", operationId: "Model_AddPrebuilt" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/prebuilts/{entityId}/roles", operationId: "Model_ListPrebuiltEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/prebuilts/{entityId}/roles", operationId: "Model_CreatePrebuiltEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/prebuilts/{entityId}/roles/{roleId}", operationId: "Model_DeletePrebuiltEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/prebuilts/{entityId}/roles/{roleId}", operationId: "Model_GetPrebuiltEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/prebuilts/{entityId}/roles/{roleId}", operationId: "Model_UpdatePrebuiltEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/prebuilts/{prebuiltId}", operationId: "Model_DeletePrebuilt" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/prebuilts/{prebuiltId}", operationId: "Model_GetPrebuilt" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/regexentities", operationId: "Model_ListRegexEntityInfos" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/regexentities", operationId: "Model_CreateRegexEntityModel" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/regexentities/{entityId}/roles", operationId: "Model_ListRegexEntityRoles" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/regexentities/{entityId}/roles", operationId: "Model_CreateRegexEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/regexentities/{entityId}/roles/{roleId}", operationId: "Model_DeleteRegexEntityRole" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/regexentities/{entityId}/roles/{roleId}", operationId: "Model_GetRegexEntityRole" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/regexentities/{entityId}/roles/{roleId}", operationId: "Model_UpdateRegexEntityRole" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/regexentities/{regexEntityId}", operationId: "Model_DeleteRegexEntityModel" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/regexentities/{regexEntityId}", operationId: "Model_GetRegexEntityEntityInfo" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/regexentities/{regexEntityId}", operationId: "Model_UpdateRegexEntityModel" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/settings", operationId: "Settings_List" },
-  { method: "PUT", path: "/apps/{appId}/versions/{versionId}/settings", operationId: "Settings_Update" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{versionId}/suggest", operationId: "Versions_DeleteUnlabelledUtterance" },
-  { method: "GET", path: "/apps/{appId}/versions/{versionId}/train", operationId: "Train_GetStatus" },
-  { method: "POST", path: "/apps/{appId}/versions/{versionId}/train", operationId: "Train_TrainVersion" },
-  { method: "GET", path: "/azureaccounts", operationId: "AzureAccounts_ListUserLUISAccounts" },
-  { method: "GET", path: "/package/{appId}/slot/{slotName}/gzip", operationId: "Apps_PackagePublishedApplicationAsGzip" },
-  { method: "GET", path: "/package/{appId}/versions/{versionId}/gzip", operationId: "Apps_PackageTrainedApplicationAsGzip" },
-];
+export { SDK_ENDPOINTS };
+export type { EndpointSpec };
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -243,13 +78,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://azure.local";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -274,12 +102,18 @@ function parseBody(text: string, contentType: string, ok: boolean): unknown {
 }
 
 function fillPath(template: string, params: Record<string, string | number>): string {
+  for (const key of Object.keys(params)) {
+    if (isDangerousKey(key)) {
+      throw new Error(`Prototype pollution blocked in path parameter "${key}"`);
+    }
+  }
   return template.replace(/\{([^}]+)\}/g, (match, name: string) => {
     const value = params[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter "${name}" for ${template}`);
     }
-    return encodeURIComponent(String(value));
+    const safe = assertSafeSegment(String(value), `path parameter ${name}`);
+    return encodeURIComponent(safe);
   });
 }
 
@@ -312,7 +146,10 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const relative = assertSafePath(path.startsWith("/") ? path : `/${path}`);
+    if (hasSchemeOverride(relative)) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -321,10 +158,9 @@ export class OrchidClient {
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    const cleanQuery = sanitizeQuery((query ?? {}) as Record<string, unknown>);
+    for (const [key, value] of Object.entries(cleanQuery)) {
+      url.searchParams.set(key, String(value));
     }
     return url;
   }
@@ -343,37 +179,57 @@ export class OrchidClient {
     return this.request<T>(method.toUpperCase(), path, options);
   }
 
+  /** Redact the subscription key from any text that may reach a caller. */
+  private redact(text: string): string {
+    const masked = redactSecrets(text);
+    if (!this.subscriptionKey || this.subscriptionKey.length < 4) {
+      return masked;
+    }
+    return masked.split(this.subscriptionKey).join("[REDACTED]");
+  }
+
+  private buildHeaders(options: RequestOptions): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (isDangerousKey(key)) {
+        throw new Error("Prototype pollution blocked in header name");
+      }
+      assertSafeHeader(key, value);
+      headers.set(key, value);
+    }
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      if (isDangerousKey(key)) {
+        throw new Error("Prototype pollution blocked in header name");
+      }
+      assertSafeHeader(key, value);
+      headers.set(key, value);
+    }
+    if (this.subscriptionKey) {
+      headers.set("Ocp-Apim-Subscription-Key", this.subscriptionKey);
+    }
+    headers.set("Accept", "application/json");
+    return headers;
+  }
+
   private async request<T>(method: string, template: string, options: RequestOptions): Promise<T> {
     const path = fillPath(template, options.params ?? {});
     const url = this.buildUrl(path, options.query);
+    const headers = this.buildHeaders(options);
+    const payload = encodeBody(options.rawBody, options.body);
+    if (payload !== undefined && options.rawBody === undefined) {
+      headers.set("Content-Type", "application/json");
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error("aborted");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.subscriptionKey) {
-          headers.set("Ocp-Apim-Subscription-Key", this.subscriptionKey);
-        }
-        headers.set("Accept", "application/json");
-
-        let payload: string | undefined;
-        if (options.rawBody !== undefined) {
-          payload = options.rawBody;
-        } else if (options.body !== undefined) {
-          payload = JSON.stringify(options.body);
-          headers.set("Content-Type", "application/json");
-        }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
@@ -390,17 +246,22 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${template}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        const aborted = options.signal?.aborted === true;
+        if (aborted || attempt >= this.maxRetries) {
+          const message = error instanceof Error ? this.redact(error.message) : "Request failed";
+          throw new Error(message);
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -408,7 +269,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${template}`);
   }

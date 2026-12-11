@@ -1,5 +1,18 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type EndpointSpec } from "./client";
+import {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  type ClientOptions,
+  type EndpointSpec,
+} from "./client";
+import {
+  MAX_INPUT_LENGTH,
+  hasDangerousKey,
+  hasTraversal,
+  jsonIsSafe,
+  redactSecrets,
+} from "./harness";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,19 +56,49 @@ export function pathParameters(template: string): string[] {
   return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter(Boolean);
 }
 
+/** A path parameter value: bounded length, no traversal, no control characters. */
+const pathValue = z
+  .union([z.string().min(1).max(MAX_INPUT_LENGTH), z.number()])
+  .refine((value) => !hasTraversal(String(value)), { message: "Path traversal blocked" });
+
+/** Query-string values: bounded, traversal-free, polluting keys refused. */
+const queryRecord = z
+  .record(scalar)
+  .refine((value) => !hasDangerousKey(value), { message: "Prototype pollution blocked" })
+  .refine(
+    (value) => Object.values(value).every((entry) => !hasTraversal(String(entry))),
+    { message: "Path traversal blocked" }
+  );
+
+/** Header values may never carry CRLF (header injection). */
+const headerRecord = z
+  .record(z.string().max(MAX_INPUT_LENGTH))
+  .refine((value) => !hasDangerousKey(value), { message: "Prototype pollution blocked" })
+  .refine(
+    (value) => Object.entries(value).every(([key, entry]) => !/[\r\n\u0000]/.test(key + entry)),
+    { message: "Invalid CRLF sequence in header value" }
+  );
+
+/** Request bodies must stay shallow and small (denial-of-service guard). */
+const bodyValue = z.unknown().refine(jsonIsSafe, { message: "Payload nesting too deep or payload too large" });
+
 /** Strict Zod schema for one operation: path params, query, body and headers. */
 export function buildInputSchema(template: string): z.ZodObject<z.ZodRawShape> {
   const names = pathParameters(template);
   const shape: z.ZodRawShape = {
-    query: z.record(scalar).optional().describe("Query-string parameters"),
-    body: z.unknown().optional().describe("JSON request body"),
-    rawBody: z.string().optional().describe("Raw request body sent verbatim"),
-    headers: z.record(z.string()).optional().describe("Extra request headers"),
+    query: queryRecord.optional().describe("Query-string parameters"),
+    body: bodyValue.optional().describe("JSON request body"),
+    rawBody: z
+      .string()
+      .max(MAX_INPUT_LENGTH * 64)
+      .optional()
+      .describe("Raw request body sent verbatim"),
+    headers: headerRecord.optional().describe("Extra request headers"),
   };
   if (names.length > 0) {
     const paramsShape: z.ZodRawShape = {};
     for (const name of names) {
-      paramsShape[name] = z.union([z.string().min(1), z.number()]).describe(`Path parameter ${name}`);
+      paramsShape[name] = pathValue.describe(`Path parameter ${name}`);
     }
     shape.params = z.object(paramsShape).strict().describe("Path parameters");
   }
@@ -81,7 +124,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
