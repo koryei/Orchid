@@ -8,6 +8,7 @@
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import { SDK_ENDPOINTS, expandPath, hasBody, methodName, wireName, type EndpointSpec } from "./endpoints";
+import { assertSafePath, isDangerousKey, payloadProblem, redactSecrets, sanitizeJson } from "./safety";
 
 export { SDK_ENDPOINTS, type EndpointSpec };
 
@@ -68,6 +69,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://alloydb.googleapis.com";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -75,12 +77,19 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Reject header values containing CRLF (header injection). */
+/** Reject header names/values that could inject a second header. */
 function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+function headerName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -142,22 +151,39 @@ export class OrchidClient {
     }
   }
 
+  /** Same-origin base of the configured API root. */
+  private origin(): string {
+    const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    return base.origin;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, search?: Params): URL {
+    assertSafePath(path);
+    const origin = this.origin();
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(search ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(wireName(key), String(value));
+      if (value === undefined || value === null || value === "" || isDangerousKey(key)) {
+        continue;
       }
+      url.searchParams.set(wireName(key), String(value));
     }
     return url;
+  }
+
+  /** Secrets that must never appear in an error message. */
+  private secrets(): readonly (string | undefined)[] {
+    return [this.cfg.accessToken, this.cfg.apiKey];
   }
 
   /**
@@ -181,6 +207,14 @@ export class OrchidClient {
       search.key = this.cfg.apiKey;
     }
     const url = this.buildUrl(path, search);
+    let sanitized: unknown;
+    if (body !== undefined) {
+      const problem = payloadProblem(body);
+      if (problem !== null) {
+        throw new Error(problem);
+      }
+      sanitized = sanitizeJson(body);
+    }
     const max = this.cfg.maxRetries ?? 2;
     const delay = this.cfg.baseDelayMs ?? 50;
     let last: unknown;
@@ -193,16 +227,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.cfg.headers ?? {})) {
-          headers.set(key, headerValue(value));
+          headers.set(headerName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.cfg.accessToken !== undefined) {
           headers.set("Authorization", headerValue(`Bearer ${this.cfg.accessToken}`));
         }
         let payload: string | undefined;
-        if (body !== undefined) {
+        if (sanitized !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = JSON.stringify(sanitized);
         }
 
         const response = await (this.cfg.fetch ?? globalThis.fetch)(url, {
@@ -230,14 +264,16 @@ export class OrchidClient {
           await sleep(delay * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message, this.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    throw last instanceof Error ? last : new Error(`Request failed: ${method} ${path}`);
+    const fallback = last instanceof Error ? redactSecrets(last.message, this.secrets()) : "Request failed";
+    throw new Error(`${fallback}: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number, delay: number): number {

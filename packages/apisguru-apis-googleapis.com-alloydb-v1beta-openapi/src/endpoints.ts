@@ -5,6 +5,7 @@
  * `SDK_ENDPOINTS`, the SDK method names and the MCP tool catalogue are all
  * derived from these rows, which keeps the shipped bundle tiny.
  */
+import { encodePathValue } from "./safety";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -82,13 +83,18 @@ export function wireName(key: string): string {
   return WIRE[key] ?? key;
 }
 
-/** Fill every `{param}` of a path template with the same encoded resource name. */
+/**
+ * Fill every `{param}` of a path template with the same encoded resource name.
+ *
+ * The value is percent-encoded and rejected when it contains control bytes,
+ * backslashes or dot segments (plain, encoded or double-encoded).
+ */
 export function expandPath(template: string, value: string): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     if (value.length === 0) {
       throw new Error(`Missing required path parameter "${key}" for ${template}`);
     }
-    return encodeURIComponent(value).replace(/%2F/gi, "/");
+    return encodePathValue(value);
   });
 }
 
