@@ -12,6 +12,7 @@
  * credential redaction in error messages. See `./hardening`.
  */
 
+import { describeHttpError } from "./error-message";
 import {
   MAX_PAYLOAD_LENGTH,
   assertHeaderName,
@@ -19,12 +20,14 @@ import {
   assertSafePayload,
   encodePath,
   encodeQueryValue,
-  redactSecrets,
   safeJsonParse,
   sanitizeHeaderValue,
 } from "./hardening";
+import { retryDelayMs } from "./retry-policy";
 
 export * from "./hardening";
+export * from "./error-message";
+export * from "./retry-policy";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -382,7 +385,6 @@ const MAX_TAG_KEY = 128;
 const MAX_TAG_VALUE = 256;
 const MAX_QUERY_VALUE_LENGTH = 4096;
 const RESOURCE_ARN_PATTERN = /^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target\/[a-zA-Z0-9-]+$/;
-const SECRET_HEADER_PATTERN = /token|secret|password|credential|authorization|signature|key|session/i;
 
 function defaultBaseUrl(region: string): string {
   return `https://application-autoscaling.${region}.amazonaws.com`;
@@ -392,26 +394,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-/** Values of credential-bearing headers, used to scrub error messages. */
-function collectSecretValues(headers: Readonly<Record<string, string>>): readonly string[] {
-  const secrets: string[] = [];
-  for (const [key, value] of Object.entries(headers)) {
-    if (SECRET_HEADER_PATTERN.test(key) && value.length >= 4) {
-      secrets.push(value);
-    }
-  }
-  return secrets;
-}
-
-/** Removes every known credential value from a message. */
-function redactKnownSecrets(text: string, secrets: readonly string[]): string {
-  let out = text;
-  for (const secret of secrets) {
-    out = out.split(secret).join("[REDACTED]");
-  }
-  return out;
 }
 
 function abortError(signal: AbortSignal): Error {
@@ -431,20 +413,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-function errorMessage(body: unknown, fallback: string, secrets: readonly string[]): string {
-  const raw = (() => {
-    if (body && typeof body === "object") {
-      const record = body as Record<string, unknown>;
-      const message = record.message ?? record.Message;
-      if (typeof message === "string" && message.length > 0) {
-        return message;
-      }
-    }
-    return fallback;
-  })();
-  return redactKnownSecrets(redactSecrets(raw), secrets);
 }
 
 function assertNonEmpty(value: string, field: string, max: number): void {
@@ -482,6 +450,21 @@ function assertTagMap(tags: TagMap): void {
 
 function stripCall<T extends CallOptions>(params: T): { headers?: Readonly<Record<string, string>>; signal?: AbortSignal } {
   return { headers: params.headers, signal: params.signal };
+}
+
+function assertOptionalResourceId(value: string | undefined): void {
+  if (value !== undefined) {
+    assertNonEmpty(value, "ResourceId", MAX_RESOURCE_ID);
+  }
+}
+
+function assertOptionalCapacity(value: number | undefined, field: string): void {
+  if (value === undefined) {
+    return;
+  }
+  if (!Number.isInteger(value) || value < 0) {
+    throw new RangeError(`${field} must be a non-negative integer`);
+  }
 }
 
 /**
@@ -546,7 +529,6 @@ export class ApplicationAutoScalingClient {
   async deleteScalingPolicy(params: DeleteScalingPolicyParams): Promise<JsonObject> {
     assertNonEmpty(params.PolicyName, "PolicyName", MAX_POLICY_NAME);
     assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    const call = stripCall(params);
     return this.request<JsonObject>("DeleteScalingPolicy", {
       body: {
         PolicyName: params.PolicyName,
@@ -554,7 +536,7 @@ export class ApplicationAutoScalingClient {
         ResourceId: params.ResourceId,
         ScalableDimension: params.ScalableDimension,
       },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -562,7 +544,6 @@ export class ApplicationAutoScalingClient {
   async deleteScheduledAction(params: DeleteScheduledActionParams): Promise<JsonObject> {
     assertNonEmpty(params.ScheduledActionName, "ScheduledActionName", MAX_POLICY_NAME);
     assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    const call = stripCall(params);
     return this.request<JsonObject>("DeleteScheduledAction", {
       body: {
         ServiceNamespace: params.ServiceNamespace,
@@ -570,21 +551,20 @@ export class ApplicationAutoScalingClient {
         ResourceId: params.ResourceId,
         ScalableDimension: params.ScalableDimension,
       },
-      ...call,
+      ...stripCall(params),
     });
   }
 
   /** `DeregisterScalableTarget` - deregisters a scalable target. */
   async deregisterScalableTarget(params: DeregisterScalableTargetParams): Promise<JsonObject> {
     assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    const call = stripCall(params);
     return this.request<JsonObject>("DeregisterScalableTarget", {
       body: {
         ServiceNamespace: params.ServiceNamespace,
         ResourceId: params.ResourceId,
         ScalableDimension: params.ScalableDimension,
       },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -598,11 +578,10 @@ export class ApplicationAutoScalingClient {
     if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
     if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
     if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    const call = stripCall(params);
     return this.request<DescribeScalableTargetsResponse>("DescribeScalableTargets", {
       body,
       query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -620,11 +599,10 @@ export class ApplicationAutoScalingClient {
     }
     if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
     if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    const call = stripCall(params);
     return this.request<DescribeScalingActivitiesResponse>("DescribeScalingActivities", {
       body,
       query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -640,11 +618,10 @@ export class ApplicationAutoScalingClient {
     if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
     if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
     if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    const call = stripCall(params);
     return this.request<DescribeScalingPoliciesResponse>("DescribeScalingPolicies", {
       body,
       query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -660,21 +637,19 @@ export class ApplicationAutoScalingClient {
     if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
     if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
     if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    const call = stripCall(params);
     return this.request<DescribeScheduledActionsResponse>("DescribeScheduledActions", {
       body,
       query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...call,
+      ...stripCall(params),
     });
   }
 
   /** `ListTagsForResource` - returns the tags of a scalable target. */
   async listTagsForResource(params: ListTagsForResourceParams): Promise<ListTagsForResourceResponse> {
     assertResourceArn(params.ResourceARN);
-    const call = stripCall(params);
     return this.request<ListTagsForResourceResponse>("ListTagsForResource", {
       body: { ResourceARN: params.ResourceARN },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -695,8 +670,7 @@ export class ApplicationAutoScalingClient {
     if (params.TargetTrackingScalingPolicyConfiguration !== undefined) {
       body.TargetTrackingScalingPolicyConfiguration = params.TargetTrackingScalingPolicyConfiguration;
     }
-    const call = stripCall(params);
-    return this.request<PutScalingPolicyResponse>("PutScalingPolicy", { body, ...call });
+    return this.request<PutScalingPolicyResponse>("PutScalingPolicy", { body, ...stripCall(params) });
   }
 
   /** `PutScheduledAction` - creates or updates a scheduled action. */
@@ -716,8 +690,7 @@ export class ApplicationAutoScalingClient {
     if (params.ScalableTargetAction !== undefined) {
       body.ScalableTargetAction = params.ScalableTargetAction;
     }
-    const call = stripCall(params);
-    return this.request<JsonObject>("PutScheduledAction", { body, ...call });
+    return this.request<JsonObject>("PutScheduledAction", { body, ...stripCall(params) });
   }
 
   /** `RegisterScalableTarget` - registers or updates a scalable target. */
@@ -740,18 +713,19 @@ export class ApplicationAutoScalingClient {
       assertTagMap(params.Tags);
       body.Tags = params.Tags;
     }
-    const call = stripCall(params);
-    return this.request<RegisterScalableTargetResponse>("RegisterScalableTarget", { body, ...call });
+    return this.request<RegisterScalableTargetResponse>("RegisterScalableTarget", {
+      body,
+      ...stripCall(params),
+    });
   }
 
   /** `TagResource` - tags a scalable target. */
   async tagResource(params: TagResourceParams): Promise<JsonObject> {
     assertResourceArn(params.ResourceARN);
     assertTagMap(params.Tags);
-    const call = stripCall(params);
     return this.request<JsonObject>("TagResource", {
       body: { ResourceARN: params.ResourceARN, Tags: params.Tags },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -764,10 +738,9 @@ export class ApplicationAutoScalingClient {
     for (const key of params.TagKeys) {
       assertNonEmpty(key, "tag key", MAX_TAG_KEY);
     }
-    const call = stripCall(params);
     return this.request<JsonObject>("UntagResource", {
       body: { ResourceARN: params.ResourceARN, TagKeys: params.TagKeys },
-      ...call,
+      ...stripCall(params),
     });
   }
 
@@ -817,11 +790,11 @@ export class ApplicationAutoScalingClient {
           return (parsed === undefined ? {} : parsed) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryDelayMs(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
           continue;
         }
         throw new ApiError(
-          errorMessage(parsed, `HTTP ${response.status} for POST ${path}`, secrets),
+          describeHttpError(parsed, `HTTP ${response.status} for POST ${operationId}`, secrets),
           response.status,
           parsed
         );
@@ -846,32 +819,23 @@ export class ApplicationAutoScalingClient {
     }
     throw new Error(`Request failed: POST ${path}`);
   }
+}
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+/** Values of credential-bearing headers, used to scrub error messages. */
+function collectSecretValues(headers: Readonly<Record<string, string>>): readonly string[] {
+  const secrets: string[] = [];
+  for (const [key, value] of Object.entries(headers)) {
+    if (SECRET_HEADER_PATTERN.test(key) && value.length >= 4) {
+      secrets.push(value);
     }
-    return this.baseDelayMs * (attempt + 1);
   }
-}
-
-function assertOptionalResourceId(value: string | undefined): void {
-  if (value !== undefined) {
-    assertNonEmpty(value, "ResourceId", MAX_RESOURCE_ID);
-  }
-}
-
-function assertOptionalCapacity(value: number | undefined, field: string): void {
-  if (value === undefined) {
-    return;
-  }
-  if (!Number.isInteger(value) || value < 0) {
-    throw new RangeError(`${field} must be a non-negative integer`);
-  }
+  return secrets;
 }
 
 /** Convenience factory mirroring `new ApplicationAutoScalingClient(options)`. */
 export function createClient(options: ClientOptions = {}): ApplicationAutoScalingClient {
   return new ApplicationAutoScalingClient(options);
 }
+
+/** Header names whose values are treated as credentials when redacting errors. */
+const SECRET_HEADER_PATTERN = /token|secret|password|credential|authorization|signature|key|session/i;
