@@ -1,7 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Network management API
- * (`apisguru-apis-azure.com-network-loadbalancer-2018-12-01-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Network load balancers API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -12,120 +10,56 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers",
-    operationId: "LoadBalancers_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
-    operationId: "LoadBalancers_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools",
-    operationId: "LoadBalancerBackendAddressPools_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}",
-    operationId: "LoadBalancerBackendAddressPools_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations",
-    operationId: "LoadBalancerFrontendIPConfigurations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}",
-    operationId: "LoadBalancerFrontendIPConfigurations_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules",
-    operationId: "InboundNatRules_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules",
-    operationId: "LoadBalancerLoadBalancingRules_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}",
-    operationId: "LoadBalancerLoadBalancingRules_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces",
-    operationId: "LoadBalancerNetworkInterfaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules",
-    operationId: "LoadBalancerOutboundRules_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules/{outboundRuleName}",
-    operationId: "LoadBalancerOutboundRules_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes",
-    operationId: "LoadBalancerProbes_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}",
-    operationId: "LoadBalancerProbes_Get",
-  },
+const S = "/subscriptions/{subscriptionId}";
+const R = `${S}/resourceGroups/{resourceGroupName}`;
+const L = `${R}/providers/Microsoft.Network/loadBalancers`;
+const O = `${L}/{loadBalancerName}`;
+const A = `${S}/providers/Microsoft.Network/loadBalancers`;
+
+const T: readonly (readonly [string, string, string])[] = [
+  ["GET", A, "LoadBalancers_ListAll"],
+  ["GET", L, "LoadBalancers_List"],
+  ["DELETE", O, "LoadBalancers_Delete"],
+  ["GET", O, "LoadBalancers_Get"],
+  ["PATCH", O, "LoadBalancers_UpdateTags"],
+  ["PUT", O, "LoadBalancers_CreateOrUpdate"],
+  ["GET", `${O}/backendAddressPools`, "LoadBalancerBackendAddressPools_List"],
+  ["GET", `${O}/backendAddressPools/{backendAddressPoolName}`, "LoadBalancerBackendAddressPools_Get"],
+  ["GET", `${O}/frontendIPConfigurations`, "LoadBalancerFrontendIPConfigurations_List"],
+  ["GET", `${O}/frontendIPConfigurations/{frontendIPConfigurationName}`, "LoadBalancerFrontendIPConfigurations_Get"],
+  ["GET", `${O}/inboundNatRules`, "InboundNatRules_List"],
+  ["DELETE", `${O}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Delete"],
+  ["GET", `${O}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Get"],
+  ["PUT", `${O}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_CreateOrUpdate"],
+  ["GET", `${O}/loadBalancingRules`, "LoadBalancerLoadBalancingRules_List"],
+  ["GET", `${O}/loadBalancingRules/{loadBalancingRuleName}`, "LoadBalancerLoadBalancingRules_Get"],
+  ["GET", `${O}/networkInterfaces`, "LoadBalancerNetworkInterfaces_List"],
+  ["GET", `${O}/outboundRules`, "LoadBalancerOutboundRules_List"],
+  ["GET", `${O}/outboundRules/{outboundRuleName}`, "LoadBalancerOutboundRules_Get"],
+  ["GET", `${O}/probes`, "LoadBalancerProbes_List"],
+  ["GET", `${O}/probes/{probeName}`, "LoadBalancerProbes_Get"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = T.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Path and query parameters of an operation. */
+export type Params = Readonly<Record<string, string | undefined>>;
+
+/** Per-call options. */
+export interface RequestOptions {
+  readonly signal?: AbortSignal;
+}
 
 /** Common Azure resource envelope. */
 export interface AzureResource {
@@ -143,73 +77,10 @@ export interface AzureResource {
 /** A load balancer resource. */
 export type LoadBalancer = AzureResource;
 
-/** A backend address pool of a load balancer. */
-export type BackendAddressPool = AzureResource;
-
-/** A frontend IP configuration of a load balancer. */
-export type FrontendIPConfiguration = AzureResource;
-
-/** An inbound NAT rule of a load balancer. */
-export type InboundNatRule = AzureResource;
-
-/** A load balancing rule of a load balancer. */
-export type LoadBalancingRule = AzureResource;
-
-/** An outbound rule of a load balancer. */
-export type OutboundRule = AzureResource;
-
-/** A health probe of a load balancer. */
-export type Probe = AzureResource;
-
-/** A network interface attached to a load balancer. */
-export type NetworkInterface = AzureResource;
-
 /** Pageable list of load balancers. */
 export interface LoadBalancerListResult {
   readonly nextLink?: string;
   readonly value?: readonly LoadBalancer[];
-}
-
-/** Pageable list of backend address pools. */
-export interface BackendAddressPoolListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly BackendAddressPool[];
-}
-
-/** Pageable list of frontend IP configurations. */
-export interface FrontendIPConfigurationListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly FrontendIPConfiguration[];
-}
-
-/** Pageable list of inbound NAT rules. */
-export interface InboundNatRuleListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly InboundNatRule[];
-}
-
-/** Pageable list of load balancing rules. */
-export interface LoadBalancingRuleListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly LoadBalancingRule[];
-}
-
-/** Pageable list of outbound rules. */
-export interface OutboundRuleListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly OutboundRule[];
-}
-
-/** Pageable list of probes. */
-export interface ProbeListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly Probe[];
-}
-
-/** Pageable list of network interfaces. */
-export interface NetworkInterfaceListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly NetworkInterface[];
 }
 
 /** Tags payload accepted by the PATCH operations. */
@@ -219,82 +90,14 @@ export interface TagsObject {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 30000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
-/** Optional `api-version` override shared by every operation. */
-export interface ApiVersionParam {
-  apiVersion?: string;
-}
-
-/** Path parameters identifying a subscription. */
-export interface SubscriptionParams {
-  subscriptionId: string;
-}
-
-/** Path parameters identifying a resource group inside a subscription. */
-export interface ResourceGroupParams extends SubscriptionParams {
-  resourceGroupName: string;
-}
-
-/** Path parameters identifying a load balancer inside a resource group. */
-export interface LoadBalancerParams extends ResourceGroupParams {
-  loadBalancerName: string;
-}
-
-/** Path parameters identifying a backend address pool. */
-export interface BackendAddressPoolParams extends LoadBalancerParams {
-  backendAddressPoolName: string;
-}
-
-/** Path parameters identifying a frontend IP configuration. */
-export interface FrontendIPConfigurationParams extends LoadBalancerParams {
-  frontendIPConfigurationName: string;
-}
-
-/** Path parameters identifying an inbound NAT rule. */
-export interface InboundNatRuleParams extends LoadBalancerParams {
-  inboundNatRuleName: string;
-}
-
-/** Path parameters identifying a load balancing rule. */
-export interface LoadBalancingRuleParams extends LoadBalancerParams {
-  loadBalancingRuleName: string;
-}
-
-/** Path parameters identifying an outbound rule. */
-export interface OutboundRuleParams extends LoadBalancerParams {
-  outboundRuleName: string;
-}
-
-/** Path parameters identifying a probe. */
-export interface ProbeParams extends LoadBalancerParams {
-  probeName: string;
-}
-
-/** Optional `$expand` query parameter used by GET operations. */
-export interface ExpandParam {
-  expand?: string;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -310,41 +113,18 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-12-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE = "https://management.azure.com";
+const VERSION = "2018-12-01";
+const RETRY = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
-      throw new Error(`Missing required path parameter: ${name}`);
-    }
-    return encodeSegment(value, name);
-  });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
+function parse(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -358,39 +138,38 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/**
- * Typed client for the Azure Network load balancers API.
- *
- * @example
- * const client = new OrchidClient({ accessToken: token });
- * const page = await client.loadBalancersListAll({ subscriptionId: "sub-1" });
- */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Typed client for the Azure Network load balancers API. */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly version: string;
+  private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.version = options.apiVersion ?? VERSION;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs ?? 30_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -405,396 +184,129 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers` */
-  async loadBalancersListAll(
-    params: SubscriptionParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancerListResult> {
-    return this.call<LoadBalancerListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers",
-      { subscriptionId: params.subscriptionId },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  loadBalancersListAll(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", A, p, undefined, o);
+  }
+  loadBalancersList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", L, p, undefined, o);
+  }
+  loadBalancersDelete(p: Params, o?: RequestOptions) {
+    return this.req<void>("DELETE", O, p, undefined, o);
+  }
+  loadBalancersGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", O, p, undefined, o);
+  }
+  loadBalancersUpdateTags(p: Params, b: TagsObject, o?: RequestOptions) {
+    return this.req<AzureResource>("PATCH", O, p, b, o);
+  }
+  loadBalancersCreateOrUpdate(p: Params, b: LoadBalancer, o?: RequestOptions) {
+    return this.req<AzureResource>("PUT", O, p, b, o);
+  }
+  loadBalancerBackendAddressPoolsList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/backendAddressPools`, p, undefined, o);
+  }
+  loadBalancerBackendAddressPoolsGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/backendAddressPools/{backendAddressPoolName}`, p, undefined, o);
+  }
+  loadBalancerFrontendIPConfigurationsList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/frontendIPConfigurations`, p, undefined, o);
+  }
+  loadBalancerFrontendIPConfigurationsGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/frontendIPConfigurations/{frontendIPConfigurationName}`, p, undefined, o);
+  }
+  inboundNatRulesList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/inboundNatRules`, p, undefined, o);
+  }
+  inboundNatRulesDelete(p: Params, o?: RequestOptions) {
+    return this.req<void>("DELETE", `${O}/inboundNatRules/{inboundNatRuleName}`, p, undefined, o);
+  }
+  inboundNatRulesGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/inboundNatRules/{inboundNatRuleName}`, p, undefined, o);
+  }
+  inboundNatRulesCreateOrUpdate(p: Params, b: AzureResource, o?: RequestOptions) {
+    return this.req<AzureResource>("PUT", `${O}/inboundNatRules/{inboundNatRuleName}`, p, b, o);
+  }
+  loadBalancerLoadBalancingRulesList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/loadBalancingRules`, p, undefined, o);
+  }
+  loadBalancerLoadBalancingRulesGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/loadBalancingRules/{loadBalancingRuleName}`, p, undefined, o);
+  }
+  loadBalancerNetworkInterfacesList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/networkInterfaces`, p, undefined, o);
+  }
+  loadBalancerOutboundRulesList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/outboundRules`, p, undefined, o);
+  }
+  loadBalancerOutboundRulesGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/outboundRules/{outboundRuleName}`, p, undefined, o);
+  }
+  loadBalancerProbesList(p: Params, o?: RequestOptions) {
+    return this.req<LoadBalancerListResult>("GET", `${O}/probes`, p, undefined, o);
+  }
+  loadBalancerProbesGet(p: Params, o?: RequestOptions) {
+    return this.req<AzureResource>("GET", `${O}/probes/{probeName}`, p, undefined, o);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers` */
-  async loadBalancersList(
-    params: ResourceGroupParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancerListResult> {
-    return this.call<LoadBalancerListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
+  private async req<T>(method: string, template: string, p: Params, body?: unknown, options?: RequestOptions): Promise<T> {
+    const path = template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) => {
+      const value = p[name];
+      if (value === undefined || value.length === 0) {
+        throw new Error(`Missing required path parameter: ${name}`);
+      }
+      return encodeURIComponent(value);
+    });
+    const url = this.buildUrl(path, { "api-version": p.apiVersion ?? this.version, $expand: p.expand });
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async loadBalancersDelete(params: LoadBalancerParams & ApiVersionParam, options: RequestOptions = {}): Promise<void> {
-    await this.call<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async loadBalancersGet(
-    params: LoadBalancerParams & ApiVersionParam & ExpandParam,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancer> {
-    return this.call<LoadBalancer>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion, $expand: params.expand },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async loadBalancersUpdateTags(
-    params: LoadBalancerParams & ApiVersionParam,
-    body: TagsObject,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancer> {
-    return this.call<LoadBalancer>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async loadBalancersCreateOrUpdate(
-    params: LoadBalancerParams & ApiVersionParam,
-    body: LoadBalancer,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancer> {
-    return this.call<LoadBalancer>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools` */
-  async loadBalancerBackendAddressPoolsList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<BackendAddressPoolListResult> {
-    return this.call<BackendAddressPoolListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}` */
-  async loadBalancerBackendAddressPoolsGet(
-    params: BackendAddressPoolParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<BackendAddressPool> {
-    return this.call<BackendAddressPool>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}",
-      { ...this.lbPath(params), backendAddressPoolName: params.backendAddressPoolName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations` */
-  async loadBalancerFrontendIPConfigurationsList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<FrontendIPConfigurationListResult> {
-    return this.call<FrontendIPConfigurationListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}` */
-  async loadBalancerFrontendIPConfigurationsGet(
-    params: FrontendIPConfigurationParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<FrontendIPConfiguration> {
-    return this.call<FrontendIPConfiguration>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}",
-      { ...this.lbPath(params), frontendIPConfigurationName: params.frontendIPConfigurationName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules` */
-  async inboundNatRulesList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<InboundNatRuleListResult> {
-    return this.call<InboundNatRuleListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async inboundNatRulesDelete(
-    params: InboundNatRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.call<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-      { ...this.lbPath(params), inboundNatRuleName: params.inboundNatRuleName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async inboundNatRulesGet(
-    params: InboundNatRuleParams & ApiVersionParam & ExpandParam,
-    options: RequestOptions = {}
-  ): Promise<InboundNatRule> {
-    return this.call<InboundNatRule>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-      { ...this.lbPath(params), inboundNatRuleName: params.inboundNatRuleName },
-      { "api-version": params.apiVersion ?? this.apiVersion, $expand: params.expand },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async inboundNatRulesCreateOrUpdate(
-    params: InboundNatRuleParams & ApiVersionParam,
-    body: InboundNatRule,
-    options: RequestOptions = {}
-  ): Promise<InboundNatRule> {
-    return this.call<InboundNatRule>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-      { ...this.lbPath(params), inboundNatRuleName: params.inboundNatRuleName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules` */
-  async loadBalancerLoadBalancingRulesList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancingRuleListResult> {
-    return this.call<LoadBalancingRuleListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}` */
-  async loadBalancerLoadBalancingRulesGet(
-    params: LoadBalancingRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancingRule> {
-    return this.call<LoadBalancingRule>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}",
-      { ...this.lbPath(params), loadBalancingRuleName: params.loadBalancingRuleName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces` */
-  async loadBalancerNetworkInterfacesList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<NetworkInterfaceListResult> {
-    return this.call<NetworkInterfaceListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules` */
-  async loadBalancerOutboundRulesList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<OutboundRuleListResult> {
-    return this.call<OutboundRuleListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules/{outboundRuleName}` */
-  async loadBalancerOutboundRulesGet(
-    params: OutboundRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<OutboundRule> {
-    return this.call<OutboundRule>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules/{outboundRuleName}",
-      { ...this.lbPath(params), outboundRuleName: params.outboundRuleName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes` */
-  async loadBalancerProbesList(
-    params: LoadBalancerParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<ProbeListResult> {
-    return this.call<ProbeListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes",
-      this.lbPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}` */
-  async loadBalancerProbesGet(
-    params: ProbeParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<Probe> {
-    return this.call<Probe>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}",
-      { ...this.lbPath(params), probeName: params.probeName },
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private lbPath(params: LoadBalancerParams): Record<string, string> {
-    return {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      loadBalancerName: params.loadBalancerName,
-    };
-  }
-
-  private async call<T>(
-    method: string,
-    template: string,
-    pathParams: Readonly<Record<string, string>>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const path = fillPath(template, pathParams);
-    const url = this.buildUrl(path, query);
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      options?.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${clean(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const data = parse(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return data as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRY.has(response.status) && attempt < this.retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.delayMs * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options?.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.delayMs * (attempt + 1);
   }
 }
 
