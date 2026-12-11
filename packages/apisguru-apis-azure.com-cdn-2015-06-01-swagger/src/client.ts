@@ -32,13 +32,12 @@ export interface EndpointSpec {
 }
 
 /* ------------------------------------------------------------------ */
-/* Path templates (identical to the OpenAPI document)                  */
+/* Path templates (identical to the OpenAPI document) and route table  */
 /* ------------------------------------------------------------------ */
 
 const CDN = "/providers/Microsoft.Cdn";
 const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
 const RESOURCE_GROUP = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}`;
-const SUBSCRIPTION_PROFILES = `${SUBSCRIPTION}${CDN}/profiles`;
 const PROFILES = `${RESOURCE_GROUP}${CDN}/profiles`;
 const PROFILE = `${PROFILES}/{profileName}`;
 const ENDPOINTS = `${PROFILE}/endpoints`;
@@ -47,49 +46,46 @@ const CUSTOM_DOMAINS = `${ENDPOINT}/customDomains`;
 const CUSTOM_DOMAIN = `${CUSTOM_DOMAINS}/{customDomainName}`;
 const ORIGINS = `${ENDPOINT}/origins`;
 const ORIGIN = `${ORIGINS}/{originName}`;
-const LOAD = `${ENDPOINT}/load`;
-const PURGE = `${ENDPOINT}/purge`;
-const START = `${ENDPOINT}/start`;
-const STOP = `${ENDPOINT}/stop`;
-const VALIDATE_CUSTOM_DOMAIN = `${ENDPOINT}/validateCustomDomain`;
-const GENERATE_SSO_URI = `${PROFILE}/generateSsoUri`;
-const CHECK_NAME_AVAILABILITY = `${CDN}/checkNameAvailability`;
-const OPERATIONS = `${CDN}/operations`;
+
+/** `[method, path, method name]` for every operation of the OpenAPI document. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", `${CDN}/checkNameAvailability`, "nameAvailabilityCheckNameAvailability"],
+  ["GET", `${CDN}/operations`, "operationsList"],
+  ["GET", `${SUBSCRIPTION}${CDN}/profiles`, "profilesListBySubscriptionId"],
+  ["GET", PROFILES, "profilesListByResourceGroup"],
+  ["DELETE", PROFILE, "profilesDeleteIfExists"],
+  ["GET", PROFILE, "profilesGet"],
+  ["PATCH", PROFILE, "profilesUpdate"],
+  ["PUT", PROFILE, "profilesCreate"],
+  ["GET", ENDPOINTS, "endpointsListByProfile"],
+  ["DELETE", ENDPOINT, "endpointsDeleteIfExists"],
+  ["GET", ENDPOINT, "endpointsGet"],
+  ["PATCH", ENDPOINT, "endpointsUpdate"],
+  ["PUT", ENDPOINT, "endpointsCreate"],
+  ["GET", CUSTOM_DOMAINS, "customDomainsListByEndpoint"],
+  ["DELETE", CUSTOM_DOMAIN, "customDomainsDeleteIfExists"],
+  ["GET", CUSTOM_DOMAIN, "customDomainsGet"],
+  ["PATCH", CUSTOM_DOMAIN, "customDomainsUpdate"],
+  ["PUT", CUSTOM_DOMAIN, "customDomainsCreate"],
+  ["POST", `${ENDPOINT}/load`, "endpointsLoadContent"],
+  ["GET", ORIGINS, "originsListByEndpoint"],
+  ["DELETE", ORIGIN, "originsDeleteIfExists"],
+  ["GET", ORIGIN, "originsGet"],
+  ["PATCH", ORIGIN, "originsUpdate"],
+  ["PUT", ORIGIN, "originsCreate"],
+  ["POST", `${ENDPOINT}/purge`, "endpointsPurgeContent"],
+  ["POST", `${ENDPOINT}/start`, "endpointsStart"],
+  ["POST", `${ENDPOINT}/stop`, "endpointsStop"],
+  ["POST", `${ENDPOINT}/validateCustomDomain`, "endpointsValidateCustomDomain"],
+  ["POST", `${PROFILE}/generateSsoUri`, "profilesGenerateSsoUri"],
+];
 
 /** 100% of the operations defined in the OpenAPI document (29 operations). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
-  [
-    ["POST", CHECK_NAME_AVAILABILITY, "NameAvailability_CheckNameAvailability"],
-    ["GET", OPERATIONS, "Operations_List"],
-    ["GET", SUBSCRIPTION_PROFILES, "Profiles_ListBySubscriptionId"],
-    ["GET", PROFILES, "Profiles_ListByResourceGroup"],
-    ["DELETE", PROFILE, "Profiles_DeleteIfExists"],
-    ["GET", PROFILE, "Profiles_Get"],
-    ["PATCH", PROFILE, "Profiles_Update"],
-    ["PUT", PROFILE, "Profiles_Create"],
-    ["GET", ENDPOINTS, "Endpoints_ListByProfile"],
-    ["DELETE", ENDPOINT, "Endpoints_DeleteIfExists"],
-    ["GET", ENDPOINT, "Endpoints_Get"],
-    ["PATCH", ENDPOINT, "Endpoints_Update"],
-    ["PUT", ENDPOINT, "Endpoints_Create"],
-    ["GET", CUSTOM_DOMAINS, "CustomDomains_ListByEndpoint"],
-    ["DELETE", CUSTOM_DOMAIN, "CustomDomains_DeleteIfExists"],
-    ["GET", CUSTOM_DOMAIN, "CustomDomains_Get"],
-    ["PATCH", CUSTOM_DOMAIN, "CustomDomains_Update"],
-    ["PUT", CUSTOM_DOMAIN, "CustomDomains_Create"],
-    ["POST", LOAD, "Endpoints_LoadContent"],
-    ["GET", ORIGINS, "Origins_ListByEndpoint"],
-    ["DELETE", ORIGIN, "Origins_DeleteIfExists"],
-    ["GET", ORIGIN, "Origins_Get"],
-    ["PATCH", ORIGIN, "Origins_Update"],
-    ["PUT", ORIGIN, "Origins_Create"],
-    ["POST", PURGE, "Endpoints_PurgeContent"],
-    ["POST", START, "Endpoints_Start"],
-    ["POST", STOP, "Endpoints_Stop"],
-    ["POST", VALIDATE_CUSTOM_DOMAIN, "Endpoints_ValidateCustomDomain"],
-    ["POST", GENERATE_SSO_URI, "Profiles_GenerateSsoUri"],
-  ] as const
-).map(([method, path, operationId]) => ({ method, path, operationId }));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /* ------------------------------------------------------------------ */
 /* Transport primitives                                                */
@@ -111,28 +107,15 @@ export interface JsonObject {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the server of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
-  /**
-   * Supplies the bearer token, refreshing it when needed. Concurrent requests
-   * share a single in-flight refresh so a token can never be rotated twice.
-   */
   accessTokenProvider?: () => Promise<string>;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Maximum serialized request body size in bytes (default 4 MiB). */
   maxBodyBytes?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -264,13 +247,8 @@ function parseBody(text: string, ok: boolean): unknown {
 /* Domain types                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Provisioning status of a CDN resource. */
 export type ProvisioningState = "Creating" | "Succeeded" | "Failed";
-
-/** Resource status of a CDN profile. */
 export type ProfileResourceState = "Creating" | "Active" | "Deleting" | "Disabled";
-
-/** Resource status of a CDN endpoint. */
 export type EndpointResourceState =
   | "Creating"
   | "Deleting"
@@ -278,67 +256,51 @@ export type EndpointResourceState =
   | "Starting"
   | "Stopped"
   | "Stopping";
-
-/** Resource status of a CDN origin. */
 export type OriginResourceState = "Creating" | "Active" | "Deleting";
-
-/** Resource status of a CDN custom domain. */
 export type CustomDomainResourceState = "Creating" | "Active" | "Deleting";
-
-/** Query-string caching policy of an endpoint. */
 export type QueryStringCachingBehavior =
   | "IgnoreQueryString"
   | "BypassCaching"
   | "UseQueryString"
   | "NotSet";
-
-/** Pricing tier name of a CDN profile. */
 export type SkuName = "Standard" | "Premium";
 
-/** The SKU (pricing tier) of a CDN profile. */
 export interface Sku {
   readonly name?: SkuName;
 }
 
-/** Common Azure resource attributes. */
 export interface ResourceAttributes {
   readonly id?: string;
   readonly name?: string;
   readonly type?: string;
 }
 
-/** ARM tracked resource attributes. */
 export interface TrackedResource extends ResourceAttributes {
   readonly location?: string;
   readonly tags?: Record<string, string>;
 }
 
-/** Properties of a CDN profile. */
 export interface ProfileProperties {
   readonly provisioningState?: ProvisioningState;
   readonly resourceState?: ProfileResourceState;
   readonly sku?: Sku;
 }
 
-/** CDN profile: the top level CDN resource. */
 export interface Profile extends TrackedResource {
   readonly properties?: ProfileProperties;
 }
 
-/** Properties of a deep created origin embedded in an endpoint. */
 export interface DeepCreatedOriginProperties {
   readonly hostName?: string;
   readonly httpPort?: number;
   readonly httpsPort?: number;
 }
 
-/** Deep created origin within a CDN endpoint. */
 export interface DeepCreatedOrigin {
   readonly name: string;
   readonly properties?: DeepCreatedOriginProperties;
 }
 
-/** Properties of a CDN endpoint. */
 export interface EndpointProperties {
   readonly contentTypesToCompress?: readonly string[];
   readonly hostName?: string;
@@ -353,12 +315,10 @@ export interface EndpointProperties {
   readonly resourceState?: EndpointResourceState;
 }
 
-/** CDN endpoint: the entity serving content within a profile. */
 export interface Endpoint extends TrackedResource {
   readonly properties?: EndpointProperties;
 }
 
-/** Properties accepted when creating an endpoint. */
 export interface EndpointPropertiesCreateParameters {
   readonly contentTypesToCompress?: readonly string[];
   readonly isCompressionEnabled?: boolean;
@@ -370,7 +330,6 @@ export interface EndpointPropertiesCreateParameters {
   readonly queryStringCachingBehavior?: QueryStringCachingBehavior;
 }
 
-/** Properties accepted when updating an endpoint. */
 export interface EndpointPropertiesUpdateParameters {
   readonly contentTypesToCompress?: readonly string[];
   readonly isCompressionEnabled?: boolean;
@@ -381,7 +340,6 @@ export interface EndpointPropertiesUpdateParameters {
   readonly queryStringCachingBehavior?: QueryStringCachingBehavior;
 }
 
-/** Properties of a CDN origin. */
 export interface OriginProperties {
   readonly hostName?: string;
   readonly httpPort?: number;
@@ -390,127 +348,104 @@ export interface OriginProperties {
   readonly resourceState?: OriginResourceState;
 }
 
-/** CDN origin: the source of the content delivered by the CDN. */
 export interface Origin extends ResourceAttributes {
   readonly properties?: OriginProperties;
 }
 
-/** Properties of a CDN custom domain. */
 export interface CustomDomainProperties {
   readonly hostName?: string;
   readonly provisioningState?: ProvisioningState;
   readonly resourceState?: CustomDomainResourceState;
 }
 
-/** CDN custom domain mapped onto an endpoint. */
 export interface CustomDomain extends ResourceAttributes {
   readonly properties?: CustomDomainProperties;
 }
 
-/** List of CDN profiles. */
 export interface ProfileListResult {
   readonly value?: readonly Profile[];
 }
 
-/** List of CDN endpoints. */
 export interface EndpointListResult {
   readonly value?: readonly Endpoint[];
 }
 
-/** List of CDN origins. */
 export interface OriginListResult {
   readonly value?: readonly Origin[];
 }
 
-/** List of CDN custom domains. */
 export interface CustomDomainListResult {
   readonly value?: readonly CustomDomain[];
 }
 
-/** Display metadata of one CDN REST operation. */
 export interface OperationDisplay {
   readonly operation?: string;
   readonly provider?: string;
   readonly resource?: string;
 }
 
-/** One CDN REST API operation. */
 export interface Operation {
   readonly display?: OperationDisplay;
   readonly name?: string;
 }
 
-/** List of CDN REST operations. */
 export interface OperationListResult {
   readonly value?: readonly Operation[];
 }
 
-/** Type of CDN resource used in CheckNameAvailability. */
 export type ResourceType = "Microsoft.Cdn/Profiles/Endpoints";
 
-/** Input of the CheckNameAvailability API. */
 export interface CheckNameAvailabilityInput {
   readonly name: string;
   readonly type: ResourceType;
 }
 
-/** Output of the CheckNameAvailability API. */
 export interface CheckNameAvailabilityOutput {
   readonly Message?: string;
   readonly NameAvailable?: boolean;
   readonly Reason?: string;
 }
 
-/** Custom domain properties required for creation or update. */
 export interface CustomDomainPropertiesParameters {
   readonly hostName: string;
 }
 
-/** Custom domain payload required for creation or update. */
 export interface CustomDomainParameters {
   readonly properties?: CustomDomainPropertiesParameters;
 }
 
-/** Origin properties needed for origin creation or update. */
 export interface OriginPropertiesParameters {
   readonly hostName: string;
   readonly httpPort?: number;
   readonly httpsPort?: number;
 }
 
-/** Origin payload needed for origin creation or update. */
 export interface OriginParameters {
   readonly properties?: OriginPropertiesParameters;
 }
 
-/** Parameters required for endpoint load. */
 export interface LoadParameters {
   readonly contentPaths: readonly string[];
 }
 
-/** Parameters required for endpoint purge. */
 export interface PurgeParameters {
   readonly contentPaths: readonly string[];
 }
 
-/** Input of the custom domain validation API. */
 export interface ValidateCustomDomainInput {
   readonly hostName: string;
 }
 
-/** Output of the custom domain validation API. */
 export interface ValidateCustomDomainOutput {
   readonly customDomainValidated?: boolean;
   readonly message?: string;
   readonly reason?: string;
 }
 
-/** SSO URI required to log in to a third party web portal. */
 export interface SsoUri {
   readonly ssoUriValue?: string;
 }
 
-/** Error response describing why an operation failed. */
 export interface ErrorResponse {
   readonly code?: string;
   readonly message?: string;
@@ -520,43 +455,36 @@ export interface ErrorResponse {
 /* Operation parameter types                                           */
 /* ------------------------------------------------------------------ */
 
-/** Common `api-version` query parameter. */
 export interface ApiVersionParams {
   apiVersion?: string;
 }
 
-/** Parameters identifying an Azure subscription. */
 export interface SubscriptionParams extends ApiVersionParams {
   subscriptionId: string;
 }
 
-/** Parameters identifying a resource group within a subscription. */
 export interface ResourceGroupParams extends SubscriptionParams {
   resourceGroupName: string;
 }
 
-/** Parameters identifying a CDN profile. */
 export interface ProfileParams extends ResourceGroupParams {
   profileName: string;
 }
 
-/** Parameters identifying a CDN endpoint. */
 export interface EndpointParams extends ProfileParams {
   endpointName: string;
 }
 
-/** Parameters identifying a CDN custom domain. */
 export interface CustomDomainParams extends EndpointParams {
   customDomainName: string;
 }
 
-/** Parameters identifying a CDN origin. */
 export interface OriginParams extends EndpointParams {
   originName: string;
 }
 
 /* ------------------------------------------------------------------ */
-/* Client                                                             */
+/* Client                                                              */
 /* ------------------------------------------------------------------ */
 
 function redactError(error: unknown, secret?: string): unknown {
@@ -579,14 +507,6 @@ function redactError(error: unknown, secret?: string): unknown {
  * request origin can never be overridden by caller input, header values are
  * CRLF-checked, bodies are prototype-pollution checked and size limited, and
  * bearer credentials are never echoed back in errors.
- *
- * @example
- * const client = new OrchidClient({ accessToken: token });
- * const profile = await client.profilesGet({
- *   subscriptionId: "sub",
- *   resourceGroupName: "rg",
- *   profileName: "cdn",
- * });
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -746,9 +666,26 @@ export class OrchidClient {
   }
 
   /**
-   * Resolve the bearer token, collapsing concurrent refreshes into a single
-   * in-flight request so a rotating token is never used twice.
+   * Dispatch one operation: `params` carries the path fields, an optional
+   * `apiVersion` override and an optional JSON `body`.
    */
+  send<T>(
+    method: string,
+    path: string,
+    params: ApiVersionParams & object = {},
+    options: RequestOptions = {}
+  ): Promise<T> {
+    const input = params as ApiVersionParams & { body?: unknown };
+    return this.execute<T>(
+      method,
+      path,
+      params as Record<string, string>,
+      { "api-version": input.apiVersion ?? this.apiVersion },
+      input.body,
+      options
+    );
+  }
+
   private resolveToken(): Promise<string | undefined> | string | undefined {
     const provider = this.tokenProvider;
     if (provider === undefined) {
@@ -780,247 +717,107 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /**
-   * Dispatch one operation: `params` carries the path fields, an optional
-   * `apiVersion` override and an optional JSON `body`.
-   */
-  private send<T>(
-    method: string,
-    path: string,
-    params: ApiVersionParams & object,
-    options: RequestOptions
-  ): Promise<T> {
-    const input = params as ApiVersionParams & { body?: unknown };
-    return this.execute<T>(
-      method,
-      path,
-      params as Record<string, string>,
-      { "api-version": input.apiVersion ?? this.apiVersion },
-      input.body,
-      options
-    );
-  }
-
-  /** `POST /providers/Microsoft.Cdn/checkNameAvailability` */
+/** Typed operation methods, one per OpenAPI operation (runtime is generated). */
+export interface OrchidClient {
   nameAvailabilityCheckNameAvailability(
     params: ApiVersionParams & { body: CheckNameAvailabilityInput },
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityOutput> {
-    return this.send<CheckNameAvailabilityOutput>("POST", CHECK_NAME_AVAILABILITY, params, options);
-  }
-
-  /** `GET /providers/Microsoft.Cdn/operations` */
-  operationsList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", OPERATIONS, params, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles` */
+    options?: RequestOptions
+  ): Promise<CheckNameAvailabilityOutput>;
+  operationsList(params?: ApiVersionParams, options?: RequestOptions): Promise<OperationListResult>;
   profilesListBySubscriptionId(
     params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ProfileListResult> {
-    return this.send<ProfileListResult>("GET", SUBSCRIPTION_PROFILES, params, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles` */
+    options?: RequestOptions
+  ): Promise<ProfileListResult>;
   profilesListByResourceGroup(
     params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<ProfileListResult> {
-    return this.send<ProfileListResult>("GET", PROFILES, params, options);
-  }
-
-  /** `DELETE .../profiles/{profileName}` */
+    options?: RequestOptions
+  ): Promise<ProfileListResult>;
   profilesDeleteIfExists(
     params: ProfileParams,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("DELETE", PROFILE, params, options);
-  }
-
-  /** `GET .../profiles/{profileName}` */
-  profilesGet(params: ProfileParams, options: RequestOptions = {}): Promise<Profile> {
-    return this.send<Profile>("GET", PROFILE, params, options);
-  }
-
-  /** `PATCH .../profiles/{profileName}` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  profilesGet(params: ProfileParams, options?: RequestOptions): Promise<Profile>;
   profilesUpdate(
     params: ProfileParams & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<Profile> {
-    return this.send<Profile>("PATCH", PROFILE, params, options);
-  }
-
-  /** `PUT .../profiles/{profileName}` */
+    options?: RequestOptions
+  ): Promise<Profile>;
   profilesCreate(
     params: ProfileParams & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<Profile> {
-    return this.send<Profile>("PUT", PROFILE, params, options);
-  }
-
-  /** `GET .../profiles/{profileName}/endpoints` */
+    options?: RequestOptions
+  ): Promise<Profile>;
   endpointsListByProfile(
     params: ProfileParams,
-    options: RequestOptions = {}
-  ): Promise<EndpointListResult> {
-    return this.send<EndpointListResult>("GET", ENDPOINTS, params, options);
-  }
-
-  /** `DELETE .../endpoints/{endpointName}` */
+    options?: RequestOptions
+  ): Promise<EndpointListResult>;
   endpointsDeleteIfExists(
     params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("DELETE", ENDPOINT, params, options);
-  }
-
-  /** `GET .../endpoints/{endpointName}` */
-  endpointsGet(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.send<Endpoint>("GET", ENDPOINT, params, options);
-  }
-
-  /** `PATCH .../endpoints/{endpointName}` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  endpointsGet(params: EndpointParams, options?: RequestOptions): Promise<Endpoint>;
   endpointsUpdate(
     params: EndpointParams & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<Endpoint> {
-    return this.send<Endpoint>("PATCH", ENDPOINT, params, options);
-  }
-
-  /** `PUT .../endpoints/{endpointName}` */
+    options?: RequestOptions
+  ): Promise<Endpoint>;
   endpointsCreate(
     params: EndpointParams & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<Endpoint> {
-    return this.send<Endpoint>("PUT", ENDPOINT, params, options);
-  }
-
-  /** `GET .../endpoints/{endpointName}/customDomains` */
+    options?: RequestOptions
+  ): Promise<Endpoint>;
   customDomainsListByEndpoint(
     params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<CustomDomainListResult> {
-    return this.send<CustomDomainListResult>("GET", CUSTOM_DOMAINS, params, options);
-  }
-
-  /** `DELETE .../customDomains/{customDomainName}` */
+    options?: RequestOptions
+  ): Promise<CustomDomainListResult>;
   customDomainsDeleteIfExists(
     params: CustomDomainParams,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("DELETE", CUSTOM_DOMAIN, params, options);
-  }
-
-  /** `GET .../customDomains/{customDomainName}` */
-  customDomainsGet(params: CustomDomainParams, options: RequestOptions = {}): Promise<CustomDomain> {
-    return this.send<CustomDomain>("GET", CUSTOM_DOMAIN, params, options);
-  }
-
-  /** `PATCH .../customDomains/{customDomainName}` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  customDomainsGet(params: CustomDomainParams, options?: RequestOptions): Promise<CustomDomain>;
   customDomainsUpdate(
     params: CustomDomainParams & { body: CustomDomainParameters },
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("PATCH", CUSTOM_DOMAIN, params, options);
-  }
-
-  /** `PUT .../customDomains/{customDomainName}` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
   customDomainsCreate(
     params: CustomDomainParams & { body: CustomDomainParameters },
-    options: RequestOptions = {}
-  ): Promise<CustomDomain> {
-    return this.send<CustomDomain>("PUT", CUSTOM_DOMAIN, params, options);
-  }
-
-  /** `POST .../endpoints/{endpointName}/load` */
+    options?: RequestOptions
+  ): Promise<CustomDomain>;
   endpointsLoadContent(
     params: EndpointParams & { body: LoadParameters },
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("POST", LOAD, params, options);
-  }
-
-  /** `GET .../endpoints/{endpointName}/origins` */
-  originsListByEndpoint(
-    params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<OriginListResult> {
-    return this.send<OriginListResult>("GET", ORIGINS, params, options);
-  }
-
-  /** `DELETE .../origins/{originName}` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  originsListByEndpoint(params: EndpointParams, options?: RequestOptions): Promise<OriginListResult>;
   originsDeleteIfExists(
     params: OriginParams,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("DELETE", ORIGIN, params, options);
-  }
-
-  /** `GET .../origins/{originName}` */
-  originsGet(params: OriginParams, options: RequestOptions = {}): Promise<Origin> {
-    return this.send<Origin>("GET", ORIGIN, params, options);
-  }
-
-  /** `PATCH .../origins/{originName}` */
-  originsUpdate(
-    params: OriginParams & { body: OriginParameters },
-    options: RequestOptions = {}
-  ): Promise<Origin> {
-    return this.send<Origin>("PATCH", ORIGIN, params, options);
-  }
-
-  /** `PUT .../origins/{originName}` */
-  originsCreate(
-    params: OriginParams & { body: OriginParameters },
-    options: RequestOptions = {}
-  ): Promise<Origin> {
-    return this.send<Origin>("PUT", ORIGIN, params, options);
-  }
-
-  /** `POST .../endpoints/{endpointName}/purge` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  originsGet(params: OriginParams, options?: RequestOptions): Promise<Origin>;
+  originsUpdate(params: OriginParams & { body: OriginParameters }, options?: RequestOptions): Promise<Origin>;
+  originsCreate(params: OriginParams & { body: OriginParameters }, options?: RequestOptions): Promise<Origin>;
   endpointsPurgeContent(
     params: EndpointParams & { body: PurgeParameters },
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.send("POST", PURGE, params, options);
-  }
-
-  /** `POST .../endpoints/{endpointName}/start` */
-  endpointsStart(
-    params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<Endpoint | undefined> {
-    return this.send<Endpoint | undefined>("POST", START, params, options);
-  }
-
-  /** `POST .../endpoints/{endpointName}/stop` */
-  endpointsStop(
-    params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<Endpoint | undefined> {
-    return this.send<Endpoint | undefined>("POST", STOP, params, options);
-  }
-
-  /** `POST .../endpoints/{endpointName}/validateCustomDomain` */
+    options?: RequestOptions
+  ): Promise<JsonValue | undefined>;
+  endpointsStart(params: EndpointParams, options?: RequestOptions): Promise<Endpoint | undefined>;
+  endpointsStop(params: EndpointParams, options?: RequestOptions): Promise<Endpoint | undefined>;
   endpointsValidateCustomDomain(
     params: EndpointParams & { body: ValidateCustomDomainInput },
-    options: RequestOptions = {}
-  ): Promise<ValidateCustomDomainOutput> {
-    return this.send<ValidateCustomDomainOutput>("POST", VALIDATE_CUSTOM_DOMAIN, params, options);
-  }
+    options?: RequestOptions
+  ): Promise<ValidateCustomDomainOutput>;
+  profilesGenerateSsoUri(params: ProfileParams, options?: RequestOptions): Promise<SsoUri>;
+}
 
-  /** `POST .../profiles/{profileName}/generateSsoUri` */
-  profilesGenerateSsoUri(
-    params: ProfileParams,
-    options: RequestOptions = {}
-  ): Promise<SsoUri> {
-    return this.send<SsoUri>("POST", GENERATE_SSO_URI, params, options);
-  }
+for (const [method, path, name] of ROUTES) {
+  Object.defineProperty(OrchidClient.prototype, name, {
+    configurable: true,
+    writable: true,
+    value: function dispatch(
+      this: OrchidClient,
+      params: ApiVersionParams & object = {},
+      options: RequestOptions = {}
+    ): Promise<unknown> {
+      return this.send(method, path, params, options);
+    },
+  });
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
