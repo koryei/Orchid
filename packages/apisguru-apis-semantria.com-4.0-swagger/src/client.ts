@@ -3,6 +3,8 @@
  * (`apisguru-apis-semantria.com-4.0-swagger`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in the `ROWS` table below and the request
+ * methods are generated from it, which keeps the minified bundle tiny.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,51 +13,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "DELETE", path: "/blacklist.{content_type}", operationId: "deleteBlacklistItems" },
-  { method: "GET", path: "/blacklist.{content_type}", operationId: "getBlacklist" },
-  { method: "POST", path: "/blacklist.{content_type}", operationId: "addBlacklist" },
-  { method: "PUT", path: "/blacklist.{content_type}", operationId: "updateBlacklist" },
-  { method: "DELETE", path: "/categories.{content_type}", operationId: "deleteCategories" },
-  { method: "GET", path: "/categories.{content_type}", operationId: "getCategories" },
-  { method: "POST", path: "/categories.{content_type}", operationId: "addCategories" },
-  { method: "PUT", path: "/categories.{content_type}", operationId: "updateCategories" },
-  { method: "POST", path: "/collection.{content_type}", operationId: "queueCollection" },
-  { method: "GET", path: "/collection/processed.{content_type}", operationId: "retrieveProcessedCollections" },
-  { method: "DELETE", path: "/collection/{collection_id}.{content_type}", operationId: "cancelCollection" },
-  { method: "GET", path: "/collection/{collection_id}.{content_type}", operationId: "receiveCollectionAnalyticData" },
-  { method: "DELETE", path: "/configurations.{content_type}", operationId: "deleteConfigurations" },
-  { method: "GET", path: "/configurations.{content_type}", operationId: "getConfigurations" },
-  { method: "POST", path: "/configurations.{content_type}", operationId: "addConfigurations" },
-  { method: "PUT", path: "/configurations.{content_type}", operationId: "updateConfigurations" },
-  { method: "POST", path: "/document.{content_type}", operationId: "queueDocument" },
-  { method: "POST", path: "/document/batch.{content_type}", operationId: "queueBatchOfDocuments" },
-  { method: "GET", path: "/document/processed.{content_type}", operationId: "retrieveProcessedDocuments" },
-  { method: "DELETE", path: "/document/{document_id}.{content_type}", operationId: "cancelDocument" },
-  { method: "GET", path: "/document/{document_id}.{content_type}", operationId: "receiveDocumentAnalyticData" },
-  { method: "DELETE", path: "/entities.{content_type}", operationId: "deleteEntities" },
-  { method: "GET", path: "/entities.{content_type}", operationId: "getEntities" },
-  { method: "POST", path: "/entities.{content_type}", operationId: "addEntities" },
-  { method: "PUT", path: "/entities.{content_type}", operationId: "updateEntities" },
-  { method: "GET", path: "/features.{content_type}", operationId: "getFeatures" },
-  { method: "DELETE", path: "/phrases.{content_type}", operationId: "deletePhrases" },
-  { method: "GET", path: "/phrases.{content_type}", operationId: "getPhrases" },
-  { method: "POST", path: "/phrases.{content_type}", operationId: "addPhrases" },
-  { method: "PUT", path: "/phrases.{content_type}", operationId: "updatePhrases" },
-  { method: "DELETE", path: "/queries.{content_type}", operationId: "deleteQueries" },
-  { method: "GET", path: "/queries.{content_type}", operationId: "getQueries" },
-  { method: "POST", path: "/queries.{content_type}", operationId: "addQueries" },
-  { method: "PUT", path: "/queries.{content_type}", operationId: "updateQueries" },
-  { method: "GET", path: "/statistics.{content_type}", operationId: "getStatistic" },
-  { method: "GET", path: "/status.{content_type}", operationId: "getStatus" },
-  { method: "GET", path: "/subscription.{content_type}", operationId: "getSubscription" },
-  { method: "DELETE", path: "/taxonomy.{content_type}", operationId: "deleteTaxonomy" },
-  { method: "GET", path: "/taxonomy.{content_type}", operationId: "getTaxonomy" },
-  { method: "POST", path: "/taxonomy.{content_type}", operationId: "addTaxonomy" },
-  { method: "PUT", path: "/taxonomy.{content_type}", operationId: "updateTaxonomy" },
-];
 
 /** Any JSON object returned by the API. */
 export interface JsonObject {
@@ -243,6 +200,63 @@ export interface FeatureParams extends TypeParams {
   language?: string;
 }
 
+/**
+ * Operation table: `METHOD path operationId`, where a trailing `!` marks an
+ * operation that takes a request body as its first argument.
+ */
+const ROWS: readonly string[] = [
+  "DELETE /blacklist.{content_type} deleteBlacklistItems!",
+  "GET /blacklist.{content_type} getBlacklist",
+  "POST /blacklist.{content_type} addBlacklist!",
+  "PUT /blacklist.{content_type} updateBlacklist!",
+  "DELETE /categories.{content_type} deleteCategories!",
+  "GET /categories.{content_type} getCategories",
+  "POST /categories.{content_type} addCategories!",
+  "PUT /categories.{content_type} updateCategories!",
+  "POST /collection.{content_type} queueCollection!",
+  "GET /collection/processed.{content_type} retrieveProcessedCollections",
+  "DELETE /collection/{collection_id}.{content_type} cancelCollection",
+  "GET /collection/{collection_id}.{content_type} receiveCollectionAnalyticData",
+  "DELETE /configurations.{content_type} deleteConfigurations!",
+  "GET /configurations.{content_type} getConfigurations",
+  "POST /configurations.{content_type} addConfigurations!",
+  "PUT /configurations.{content_type} updateConfigurations!",
+  "POST /document.{content_type} queueDocument!",
+  "POST /document/batch.{content_type} queueBatchOfDocuments!",
+  "GET /document/processed.{content_type} retrieveProcessedDocuments",
+  "DELETE /document/{document_id}.{content_type} cancelDocument",
+  "GET /document/{document_id}.{content_type} receiveDocumentAnalyticData",
+  "DELETE /entities.{content_type} deleteEntities",
+  "GET /entities.{content_type} getEntities",
+  "POST /entities.{content_type} addEntities!",
+  "PUT /entities.{content_type} updateEntities!",
+  "GET /features.{content_type} getFeatures",
+  "DELETE /phrases.{content_type} deletePhrases!",
+  "GET /phrases.{content_type} getPhrases",
+  "POST /phrases.{content_type} addPhrases!",
+  "PUT /phrases.{content_type} updatePhrases!",
+  "DELETE /queries.{content_type} deleteQueries!",
+  "GET /queries.{content_type} getQueries",
+  "POST /queries.{content_type} addQueries!",
+  "PUT /queries.{content_type} updateQueries!",
+  "GET /statistics.{content_type} getStatistic",
+  "GET /status.{content_type} getStatus",
+  "GET /subscription.{content_type} getSubscription",
+  "DELETE /taxonomy.{content_type} deleteTaxonomy!",
+  "GET /taxonomy.{content_type} getTaxonomy",
+  "POST /taxonomy.{content_type} addTaxonomy!",
+  "PUT /taxonomy.{content_type} updateTaxonomy!",
+];
+
+const PLACEHOLDER = /\{(\w+)\}/g;
+const TYPE_PARAM = "{content_type}";
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => {
+  const [method = "", path = "", marker = ""] = row.split(" ");
+  return { method, path, operationId: marker.replace("!", "") };
+});
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -416,6 +430,9 @@ function parseBody(text: string, ok: boolean, contentType: string | null): unkno
   }
 }
 
+/** Shape of a generated request method. */
+type RowMethod = (this: SemantriaClient, ...args: unknown[]) => Promise<unknown>;
+
 /**
  * Typed client for the Semantria API.
  *
@@ -457,7 +474,7 @@ export class SemantriaClient {
     if (!template.startsWith("/")) {
       throw new Error(`Invalid endpoint template: ${template}`);
     }
-    const path = template.replace(/\{(\w+)\}/g, (_match: string, key: string) =>
+    const path = template.replace(PLACEHOLDER, (_match: string, key: string) =>
       pathSegment(key, pathParams[key] ?? "")
     );
     const url = new URL(`${base}${path}`);
@@ -483,600 +500,32 @@ export class SemantriaClient {
     return url;
   }
 
-  private pathOf(params: TypeParams, extra: Readonly<Record<string, string>> = {}): Record<string, string> {
-    return { content_type: params.contentType ?? this.contentType, ...extra };
-  }
-
-  /** `DELETE /blacklist.{content_type}` - remove blacklisted items by value. */
-  async deleteBlacklistItems(
-    items: readonly string[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<BlacklistItem[]> {
-    return this.send<BlacklistItem[]>(
-      "DELETE",
-      "/blacklist.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /blacklist.{content_type}` - retrieve blacklisted items. */
-  async getBlacklist(params: ScopedParams = {}, options: CallOptions = {}): Promise<BlacklistItem[]> {
-    return this.send<BlacklistItem[]>(
-      "GET",
-      "/blacklist.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /blacklist.{content_type}` - add blacklisted items. */
-  async addBlacklist(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<BlacklistItem[]> {
-    return this.send<BlacklistItem[]>(
-      "POST",
-      "/blacklist.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /blacklist.{content_type}` - update blacklisted items by id. */
-  async updateBlacklist(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<BlacklistItem[]> {
-    return this.send<BlacklistItem[]>(
-      "PUT",
-      "/blacklist.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `DELETE /categories.{content_type}` - remove user categories by id. */
-  async deleteCategories(
-    items: readonly string[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<Category[]> {
-    return this.send<Category[]>(
-      "DELETE",
-      "/categories.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /categories.{content_type}` - retrieve user categories. */
-  async getCategories(params: ScopedParams = {}, options: CallOptions = {}): Promise<Category[]> {
-    return this.send<Category[]>(
-      "GET",
-      "/categories.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /categories.{content_type}` - add user categories. */
-  async addCategories(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<Category[]> {
-    return this.send<Category[]>(
-      "POST",
-      "/categories.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /categories.{content_type}` - update user categories by id. */
-  async updateCategories(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<Category[]> {
-    return this.send<Category[]>(
-      "PUT",
-      "/categories.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `POST /collection.{content_type}` - queue a collection for analysis. */
-  async queueCollection(
-    collection: CollectionInput | readonly CollectionInput[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<CollectionAnalyticData> {
-    return this.send<CollectionAnalyticData>(
-      "POST",
-      "/collection.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      collection,
-      options
-    );
-  }
-
-  /** `GET /collection/processed.{content_type}` - retrieve processed collections. */
-  async retrieveProcessedCollections(
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<CollectionAnalyticData[]> {
-    return this.send<CollectionAnalyticData[]>(
-      "GET",
-      "/collection/processed.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /collection/{collection_id}.{content_type}` - cancel a queued collection. */
-  async cancelCollection(
-    collectionId: string,
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<CollectionAnalyticData> {
-    return this.send<CollectionAnalyticData>(
-      "DELETE",
-      "/collection/{collection_id}.{content_type}",
-      this.pathOf(params, { collection_id: collectionId }),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /collection/{collection_id}.{content_type}` - collection results or queue status. */
-  async receiveCollectionAnalyticData(
-    collectionId: string,
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<CollectionAnalyticData> {
-    return this.send<CollectionAnalyticData>(
-      "GET",
-      "/collection/{collection_id}.{content_type}",
-      this.pathOf(params, { collection_id: collectionId }),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /configurations.{content_type}` - remove user configurations. */
-  async deleteConfigurations(
-    items: readonly string[],
-    params: TypeParams = {},
-    options: CallOptions = {}
-  ): Promise<Configuration[]> {
-    return this.send<Configuration[]>(
-      "DELETE",
-      "/configurations.{content_type}",
-      this.pathOf(params),
-      {},
-      items,
-      options
-    );
-  }
-
-  /** `GET /configurations.{content_type}` - retrieve user configurations. */
-  async getConfigurations(params: TypeParams = {}, options: CallOptions = {}): Promise<Configuration[]> {
-    return this.send<Configuration[]>(
-      "GET",
-      "/configurations.{content_type}",
-      this.pathOf(params),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /configurations.{content_type}` - create user configurations. */
-  async addConfigurations(
-    items: readonly JsonObject[],
-    params: TypeParams = {},
-    options: CallOptions = {}
-  ): Promise<Configuration[]> {
-    return this.send<Configuration[]>(
-      "POST",
-      "/configurations.{content_type}",
-      this.pathOf(params),
-      {},
-      items,
-      options
-    );
-  }
-
-  /** `PUT /configurations.{content_type}` - update user configurations. */
-  async updateConfigurations(
-    items: readonly JsonObject[],
-    params: TypeParams = {},
-    options: CallOptions = {}
-  ): Promise<Configuration[]> {
-    return this.send<Configuration[]>(
-      "PUT",
-      "/configurations.{content_type}",
-      this.pathOf(params),
-      {},
-      items,
-      options
-    );
-  }
-
-  /** `POST /document.{content_type}` - queue a document for analysis. */
-  async queueDocument(
-    document: DocumentInput | readonly DocumentInput[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<DocumentAnalyticData> {
-    return this.send<DocumentAnalyticData>(
-      "POST",
-      "/document.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      document,
-      options
-    );
-  }
-
-  /** `POST /document/batch.{content_type}` - queue a batch of documents. */
-  async queueBatchOfDocuments(
-    documents: readonly DocumentInput[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<DocumentAnalyticData> {
-    return this.send<DocumentAnalyticData>(
-      "POST",
-      "/document/batch.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      documents,
-      options
-    );
-  }
-
-  /** `GET /document/processed.{content_type}` - retrieve processed documents. */
-  async retrieveProcessedDocuments(
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<DocumentAnalyticData[]> {
-    return this.send<DocumentAnalyticData[]>(
-      "GET",
-      "/document/processed.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /document/{document_id}.{content_type}` - cancel a queued document. */
-  async cancelDocument(
-    documentId: string,
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<DocumentAnalyticData> {
-    return this.send<DocumentAnalyticData>(
-      "DELETE",
-      "/document/{document_id}.{content_type}",
-      this.pathOf(params, { document_id: documentId }),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /document/{document_id}.{content_type}` - document results or queue status. */
-  async receiveDocumentAnalyticData(
-    documentId: string,
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<DocumentAnalyticData> {
-    return this.send<DocumentAnalyticData>(
-      "GET",
-      "/document/{document_id}.{content_type}",
-      this.pathOf(params, { document_id: documentId }),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /entities.{content_type}` - remove user entities. */
-  async deleteEntities(params: TypeParams = {}, options: CallOptions = {}): Promise<EntityItem[]> {
-    return this.send<EntityItem[]>("DELETE", "/entities.{content_type}", this.pathOf(params), {}, undefined, options);
-  }
-
-  /** `GET /entities.{content_type}` - retrieve user entities. */
-  async getEntities(params: ScopedParams = {}, options: CallOptions = {}): Promise<EntityItem[]> {
-    return this.send<EntityItem[]>(
-      "GET",
-      "/entities.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /entities.{content_type}` - add user entities. */
-  async addEntities(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<EntityItem[]> {
-    return this.send<EntityItem[]>(
-      "POST",
-      "/entities.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /entities.{content_type}` - update user entities by id. */
-  async updateEntities(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<EntityItem[]> {
-    return this.send<EntityItem[]>(
-      "PUT",
-      "/entities.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /features.{content_type}` - supported features per language. */
-  async getFeatures(params: FeatureParams = {}, options: CallOptions = {}): Promise<Feature[]> {
-    return this.send<Feature[]>(
-      "GET",
-      "/features.{content_type}",
-      this.pathOf(params),
-      { language: params.language },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /phrases.{content_type}` - remove sentiment-bearing phrases. */
-  async deletePhrases(
-    items: readonly string[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<PhraseItem[]> {
-    return this.send<PhraseItem[]>(
-      "DELETE",
-      "/phrases.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /phrases.{content_type}` - retrieve sentiment-bearing phrases. */
-  async getPhrases(params: ScopedParams = {}, options: CallOptions = {}): Promise<PhraseItem[]> {
-    return this.send<PhraseItem[]>(
-      "GET",
-      "/phrases.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /phrases.{content_type}` - add sentiment-bearing phrases. */
-  async addPhrases(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<PhraseItem[]> {
-    return this.send<PhraseItem[]>(
-      "POST",
-      "/phrases.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /phrases.{content_type}` - update sentiment-bearing phrases by id. */
-  async updatePhrases(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<PhraseItem[]> {
-    return this.send<PhraseItem[]>(
-      "PUT",
-      "/phrases.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `DELETE /queries.{content_type}` - remove queries by id. */
-  async deleteQueries(
-    items: readonly string[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<QueryItem[]> {
-    return this.send<QueryItem[]>(
-      "DELETE",
-      "/queries.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /queries.{content_type}` - retrieve queries. */
-  async getQueries(params: ScopedParams = {}, options: CallOptions = {}): Promise<QueryItem[]> {
-    return this.send<QueryItem[]>(
-      "GET",
-      "/queries.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /queries.{content_type}` - add queries. */
-  async addQueries(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<QueryItem[]> {
-    return this.send<QueryItem[]>(
-      "POST",
-      "/queries.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /queries.{content_type}` - update queries by id. */
-  async updateQueries(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<QueryItem[]> {
-    return this.send<QueryItem[]>(
-      "PUT",
-      "/queries.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /statistics.{content_type}` - usage statistics for a timeframe. */
-  async getStatistic(params: StatisticParams = {}, options: CallOptions = {}): Promise<Statistic> {
-    return this.send<Statistic>(
-      "GET",
-      "/statistics.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId, interval: params.interval },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /status.{content_type}` - API status information. */
-  async getStatus(params: TypeParams = {}, options: CallOptions = {}): Promise<Status> {
-    return this.send<Status>("GET", "/status.{content_type}", this.pathOf(params), {}, undefined, options);
-  }
-
-  /** `GET /subscription.{content_type}` - subscription details. */
-  async getSubscription(params: TypeParams = {}, options: CallOptions = {}): Promise<Subscription> {
-    return this.send<Subscription>(
-      "GET",
-      "/subscription.{content_type}",
-      this.pathOf(params),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /taxonomy.{content_type}` - remove taxonomy nodes by id. */
-  async deleteTaxonomy(
-    items: readonly string[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<TaxonomyNode[]> {
-    return this.send<TaxonomyNode[]>(
-      "DELETE",
-      "/taxonomy.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `GET /taxonomy.{content_type}` - retrieve taxonomy. */
-  async getTaxonomy(params: ScopedParams = {}, options: CallOptions = {}): Promise<TaxonomyNode[]> {
-    return this.send<TaxonomyNode[]>(
-      "GET",
-      "/taxonomy.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /taxonomy.{content_type}` - add taxonomy nodes. */
-  async addTaxonomy(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<TaxonomyNode[]> {
-    return this.send<TaxonomyNode[]>(
-      "POST",
-      "/taxonomy.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
-  }
-
-  /** `PUT /taxonomy.{content_type}` - update taxonomy nodes by id. */
-  async updateTaxonomy(
-    items: readonly JsonObject[],
-    params: ScopedParams = {},
-    options: CallOptions = {}
-  ): Promise<TaxonomyNode[]> {
-    return this.send<TaxonomyNode[]>(
-      "PUT",
-      "/taxonomy.{content_type}",
-      this.pathOf(params),
-      { config_id: params.configId },
-      items,
-      options
-    );
+  static {
+    const proto = SemantriaClient.prototype as unknown as Record<string, RowMethod>;
+    for (const row of ROWS) {
+      const [method = "", template = "", marker = ""] = row.split(" ");
+      const hasBody = marker.endsWith("!");
+      const idToken = (template.match(PLACEHOLDER) ?? []).find((token) => token !== TYPE_PARAM);
+      proto[marker.replace("!", "")] = function (this: SemantriaClient, ...args: unknown[]): Promise<unknown> {
+        let index = 0;
+        const idValue = idToken === undefined ? undefined : String(args[index++] ?? "");
+        const body = hasBody ? args[index++] : undefined;
+        const params = (args[index] ?? {}) as ScopedParams & StatisticParams & FeatureParams;
+        const options = (args[index + 1] ?? {}) as CallOptions;
+        const pathParams: Record<string, string> = { content_type: params.contentType ?? this.contentType };
+        if (idToken !== undefined) {
+          pathParams[idToken.slice(1, -1)] = idValue ?? "";
+        }
+        return this.send(
+          method,
+          template,
+          pathParams,
+          { config_id: params.configId, interval: params.interval, language: params.language },
+          body,
+          options
+        );
+      };
+    }
   }
 
   private async send<T>(
@@ -1144,8 +593,7 @@ export class SemantriaClient {
 
   private sanitizeError(error: unknown, method: string, template: string): Error {
     const raw = error instanceof Error ? error.message : "";
-    const message = redactSecrets(raw, [this.apiKey, this.apiSecret]);
-    return new Error(redactSecrets(`Request failed: ${method} ${template} - ${message}`, [this.apiKey, this.apiSecret]));
+    return new Error(redactSecrets(`Request failed: ${method} ${template} - ${raw}`, [this.apiKey, this.apiSecret]));
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -1155,6 +603,75 @@ export class SemantriaClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Request methods generated from the operation table (100% of the OpenAPI document). */
+export interface SemantriaClient {
+  deleteBlacklistItems(items: readonly string[], params?: ScopedParams, options?: CallOptions): Promise<BlacklistItem[]>;
+  getBlacklist(params?: ScopedParams, options?: CallOptions): Promise<BlacklistItem[]>;
+  addBlacklist(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<BlacklistItem[]>;
+  updateBlacklist(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<BlacklistItem[]>;
+  deleteCategories(items: readonly string[], params?: ScopedParams, options?: CallOptions): Promise<Category[]>;
+  getCategories(params?: ScopedParams, options?: CallOptions): Promise<Category[]>;
+  addCategories(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<Category[]>;
+  updateCategories(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<Category[]>;
+  queueCollection(
+    collection: CollectionInput | readonly CollectionInput[],
+    params?: ScopedParams,
+    options?: CallOptions
+  ): Promise<CollectionAnalyticData>;
+  retrieveProcessedCollections(params?: ScopedParams, options?: CallOptions): Promise<CollectionAnalyticData[]>;
+  cancelCollection(collectionId: string, params?: ScopedParams, options?: CallOptions): Promise<CollectionAnalyticData>;
+  receiveCollectionAnalyticData(
+    collectionId: string,
+    params?: ScopedParams,
+    options?: CallOptions
+  ): Promise<CollectionAnalyticData>;
+  deleteConfigurations(items: readonly string[], params?: TypeParams, options?: CallOptions): Promise<Configuration[]>;
+  getConfigurations(params?: TypeParams, options?: CallOptions): Promise<Configuration[]>;
+  addConfigurations(items: readonly JsonObject[], params?: TypeParams, options?: CallOptions): Promise<Configuration[]>;
+  updateConfigurations(
+    items: readonly JsonObject[],
+    params?: TypeParams,
+    options?: CallOptions
+  ): Promise<Configuration[]>;
+  queueDocument(
+    document: DocumentInput | readonly DocumentInput[],
+    params?: ScopedParams,
+    options?: CallOptions
+  ): Promise<DocumentAnalyticData>;
+  queueBatchOfDocuments(
+    documents: readonly DocumentInput[],
+    params?: ScopedParams,
+    options?: CallOptions
+  ): Promise<DocumentAnalyticData>;
+  retrieveProcessedDocuments(params?: ScopedParams, options?: CallOptions): Promise<DocumentAnalyticData[]>;
+  cancelDocument(documentId: string, params?: ScopedParams, options?: CallOptions): Promise<DocumentAnalyticData>;
+  receiveDocumentAnalyticData(
+    documentId: string,
+    params?: ScopedParams,
+    options?: CallOptions
+  ): Promise<DocumentAnalyticData>;
+  deleteEntities(params?: TypeParams, options?: CallOptions): Promise<EntityItem[]>;
+  getEntities(params?: ScopedParams, options?: CallOptions): Promise<EntityItem[]>;
+  addEntities(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<EntityItem[]>;
+  updateEntities(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<EntityItem[]>;
+  getFeatures(params?: FeatureParams, options?: CallOptions): Promise<Feature[]>;
+  deletePhrases(items: readonly string[], params?: ScopedParams, options?: CallOptions): Promise<PhraseItem[]>;
+  getPhrases(params?: ScopedParams, options?: CallOptions): Promise<PhraseItem[]>;
+  addPhrases(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<PhraseItem[]>;
+  updatePhrases(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<PhraseItem[]>;
+  deleteQueries(items: readonly string[], params?: ScopedParams, options?: CallOptions): Promise<QueryItem[]>;
+  getQueries(params?: ScopedParams, options?: CallOptions): Promise<QueryItem[]>;
+  addQueries(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<QueryItem[]>;
+  updateQueries(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<QueryItem[]>;
+  getStatistic(params?: StatisticParams, options?: CallOptions): Promise<Statistic>;
+  getStatus(params?: TypeParams, options?: CallOptions): Promise<Status>;
+  getSubscription(params?: TypeParams, options?: CallOptions): Promise<Subscription>;
+  deleteTaxonomy(items: readonly string[], params?: ScopedParams, options?: CallOptions): Promise<TaxonomyNode[]>;
+  getTaxonomy(params?: ScopedParams, options?: CallOptions): Promise<TaxonomyNode[]>;
+  addTaxonomy(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<TaxonomyNode[]>;
+  updateTaxonomy(items: readonly JsonObject[], params?: ScopedParams, options?: CallOptions): Promise<TaxonomyNode[]>;
 }
 
 /** Convenience factory mirroring `new SemantriaClient(options)`. */
