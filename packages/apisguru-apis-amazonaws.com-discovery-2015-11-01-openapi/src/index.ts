@@ -9,6 +9,24 @@ export {
   createClient,
 } from "./client";
 
+export { createHardenedClient } from "./hardened";
+
+export {
+  DEFAULT_INPUT_LIMITS,
+  MCP_INPUT_LIMITS,
+  assertSafeJson,
+  assertSafeOutboundUrl,
+  collectSecrets,
+  findUnsafeValue,
+  isSafeOutboundUrl,
+  redactDeep,
+  redactSecrets,
+  sanitizePathParam,
+  setSafeHeader,
+} from "./security";
+
+export type { InputLimits } from "./security";
+
 export { appendQuery } from "./query";
 export { resolveSameOrigin } from "./url";
 
