@@ -1,4 +1,5 @@
 export {
+  AbortError,
   ApiError,
   RecoveryReadinessClient,
   SDK_ENDPOINTS,

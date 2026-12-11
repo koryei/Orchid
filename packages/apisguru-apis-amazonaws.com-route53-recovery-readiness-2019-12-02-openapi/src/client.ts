@@ -441,6 +441,17 @@ export class SecurityError extends Error {
   }
 }
 
+/** Error thrown when a request is aborted by the caller or by the timeout. */
+export class AbortError extends Error {
+  readonly timedOut: boolean;
+
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.name = "AbortError";
+    this.timedOut = timedOut;
+  }
+}
+
 interface SendOptions extends CallOptions {
   readonly path?: Readonly<Record<string, PathParam>>;
   readonly query?: Readonly<Record<string, QueryValue>>;
@@ -465,6 +476,7 @@ const MAX_NESTING = 16;
 const MAX_BODY_BYTES = 1_048_576;
 const MAX_TEXT_PREVIEW = 512;
 const MAX_QUERY_VALUE = 2_048;
+const MAX_RETRY_AFTER_MS = 2_000;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SENSITIVE_KEY_PATTERN =
   /(token|secret|password|passwd|credential|authorization|signature|api[-_]?key|cookie)/i;
@@ -615,9 +627,21 @@ function tagQuery(tagKeys: readonly string[]): Record<string, QueryValue> {
   return { tagKeys };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new AbortError("Request aborted during backoff", false));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new AbortError("Request aborted during backoff", false));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -1014,10 +1038,17 @@ export class RecoveryReadinessClient {
   private async send<T>(method: string, path: string, o: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, o.path, o.query);
     const body = bodyOf(o.body);
+    if (o.signal?.aborted) {
+      throw new AbortError("Request aborted before dispatch", false);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forward = (): void => controller.abort();
       o.signal?.addEventListener("abort", forward, { once: true });
       try {
@@ -1049,8 +1080,9 @@ export class RecoveryReadinessClient {
           const after = Number(response.headers.get("Retry-After") ?? "0");
           await sleep(
             Number.isFinite(after) && after > 0
-              ? Math.min(after * 1e3, 2e3)
-              : this.baseDelayMs * (attempt + 1)
+              ? Math.min(after * 1e3, MAX_RETRY_AFTER_MS)
+              : this.baseDelayMs * (attempt + 1),
+            o.signal
           );
           continue;
         }
@@ -1060,10 +1092,23 @@ export class RecoveryReadinessClient {
           redact(data)
         );
       } catch (error) {
-        if (error instanceof ApiError || error instanceof SecurityError || attempt >= this.maxRetries) {
+        if (
+          error instanceof ApiError ||
+          error instanceof SecurityError ||
+          error instanceof AbortError ||
+          attempt >= this.maxRetries
+        ) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        if (o.signal?.aborted) {
+          throw new AbortError("Request aborted by caller", false);
+        }
+        if (timedOut) {
+          if (attempt >= this.maxRetries) {
+            throw new AbortError(`Request timed out after ${this.timeoutMs}ms`, true);
+          }
+        }
+        await sleep(this.baseDelayMs * (attempt + 1), o.signal);
       } finally {
         clearTimeout(timer);
         o.signal?.removeEventListener("abort", forward);
