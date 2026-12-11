@@ -307,20 +307,28 @@ export class DaniWebClient {
     }
   }
 
-  /** Resolve the bearer token, sharing one in-flight refresh across concurrent calls. */
+  /**
+   * Resolve the bearer token, sharing one in-flight refresh across concurrent
+   * calls. A refresh that throws (synchronously or not) is never cached, so the
+   * next call starts a fresh attempt.
+   */
   private async authHeader(): Promise<string | undefined> {
     const token = this.config.token;
     if (!token) return undefined;
     if (typeof token !== "function") return token.length > 0 ? `Bearer ${token}` : undefined;
     if (this.inflightAuth === null) {
-      this.inflightAuth = (async (): Promise<string | undefined> => {
-        try {
-          const value = await token();
-          return value.length > 0 ? `Bearer ${value}` : undefined;
-        } finally {
-          this.inflightAuth = null;
-        }
-      })();
+      try {
+        this.inflightAuth = Promise.resolve(token()).then(
+          (value: string): string | undefined => (value.length > 0 ? `Bearer ${value}` : undefined),
+        );
+      } catch (error) {
+        this.inflightAuth = null;
+        throw error;
+      }
+      const settle = (): void => {
+        this.inflightAuth = null;
+      };
+      this.inflightAuth.then(settle, settle);
     }
     return this.inflightAuth;
   }
@@ -355,14 +363,16 @@ export class DaniWebClient {
     const timeoutMs = options.timeoutMs ?? this.config.timeoutMs ?? 15_000;
     if (options.body !== undefined) assertSafeInput(options.body);
     if (options.form !== undefined) assertSafeInput(options.form);
+    if (options.signal?.aborted) throw new Error("Request aborted by caller");
     const url = this.buildUrl(endpoint, options);
+    // One token resolution per logical request: every retry reuses it.
+    const auth = await this.authHeader();
 
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers();
       headers.set("Accept", "application/json");
       applyHeaders(headers, this.config.headers);
       applyHeaders(headers, options.headers);
-      const auth = await this.authHeader();
       if (auth) headers.set("Authorization", sanitizeHeaderValue(auth));
 
       let payload: BodyInit | undefined;
@@ -374,7 +384,11 @@ export class DaniWebClient {
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
       const onAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -411,7 +425,16 @@ export class DaniWebClient {
         const message = redactSecret(rawMessage, auth?.slice(7));
         throw new ApiError(message, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
+        if (
+          error instanceof ApiError &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          !RETRYABLE_STATUS.has(error.status)
+        ) {
+          throw error;
+        }
+        // A caller-initiated cancellation is terminal; a timeout is retried.
+        if (options.signal?.aborted && !timedOut) {
           throw error;
         }
         if (attempt >= maxRetries) {
