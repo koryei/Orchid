@@ -16,39 +16,52 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Firebase App Check OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1beta/{app}:exchangeAppAttestAssertion", operationId: "firebaseappcheck.projects.apps.exchangeAppAttestAssertion" },
-  { method: "POST", path: "/v1beta/{app}:exchangeAppAttestAttestation", operationId: "firebaseappcheck.projects.apps.exchangeAppAttestAttestation" },
-  { method: "POST", path: "/v1beta/{app}:exchangeCustomToken", operationId: "firebaseappcheck.projects.apps.exchangeCustomToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangeDebugToken", operationId: "firebaseappcheck.projects.apps.exchangeDebugToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangeDeviceCheckToken", operationId: "firebaseappcheck.projects.apps.exchangeDeviceCheckToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangePlayIntegrityToken", operationId: "firebaseappcheck.projects.apps.exchangePlayIntegrityToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangeRecaptchaEnterpriseToken", operationId: "firebaseappcheck.projects.apps.exchangeRecaptchaEnterpriseToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangeRecaptchaToken", operationId: "firebaseappcheck.projects.apps.exchangeRecaptchaToken" },
-  { method: "POST", path: "/v1beta/{app}:exchangeRecaptchaV3Token", operationId: "firebaseappcheck.projects.apps.exchangeRecaptchaV3Token" },
-  { method: "POST", path: "/v1beta/{app}:exchangeSafetyNetToken", operationId: "firebaseappcheck.projects.apps.exchangeSafetyNetToken" },
-  { method: "POST", path: "/v1beta/{app}:generateAppAttestChallenge", operationId: "firebaseappcheck.projects.apps.generateAppAttestChallenge" },
-  { method: "POST", path: "/v1beta/{app}:generatePlayIntegrityChallenge", operationId: "firebaseappcheck.projects.apps.generatePlayIntegrityChallenge" },
-  { method: "DELETE", path: "/v1beta/{name}", operationId: "firebaseappcheck.projects.services.resourcePolicies.delete" },
-  { method: "GET", path: "/v1beta/{name}", operationId: "firebaseappcheck.projects.services.resourcePolicies.get" },
-  { method: "PATCH", path: "/v1beta/{name}", operationId: "firebaseappcheck.projects.services.resourcePolicies.patch" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/appAttestConfig:batchGet", operationId: "firebaseappcheck.projects.apps.appAttestConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/deviceCheckConfig:batchGet", operationId: "firebaseappcheck.projects.apps.deviceCheckConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/playIntegrityConfig:batchGet", operationId: "firebaseappcheck.projects.apps.playIntegrityConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/recaptchaConfig:batchGet", operationId: "firebaseappcheck.projects.apps.recaptchaConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/recaptchaEnterpriseConfig:batchGet", operationId: "firebaseappcheck.projects.apps.recaptchaEnterpriseConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/recaptchaV3Config:batchGet", operationId: "firebaseappcheck.projects.apps.recaptchaV3Config.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/apps/-/safetyNetConfig:batchGet", operationId: "firebaseappcheck.projects.apps.safetyNetConfig.batchGet" },
-  { method: "GET", path: "/v1beta/{parent}/debugTokens", operationId: "firebaseappcheck.projects.apps.debugTokens.list" },
-  { method: "POST", path: "/v1beta/{parent}/debugTokens", operationId: "firebaseappcheck.projects.apps.debugTokens.create" },
-  { method: "GET", path: "/v1beta/{parent}/resourcePolicies", operationId: "firebaseappcheck.projects.services.resourcePolicies.list" },
-  { method: "POST", path: "/v1beta/{parent}/resourcePolicies", operationId: "firebaseappcheck.projects.services.resourcePolicies.create" },
-  { method: "POST", path: "/v1beta/{parent}/resourcePolicies:batchUpdate", operationId: "firebaseappcheck.projects.services.resourcePolicies.batchUpdate" },
-  { method: "GET", path: "/v1beta/{parent}/services", operationId: "firebaseappcheck.projects.services.list" },
-  { method: "POST", path: "/v1beta/{parent}/services:batchUpdate", operationId: "firebaseappcheck.projects.services.batchUpdate" },
-  { method: "POST", path: "/v1beta/{project}:verifyAppCheckToken", operationId: "firebaseappcheck.projects.verifyAppCheckToken" },
+const V = "/v1beta/";
+
+/**
+ * Compact `[METHOD, path relative to /v1beta/]` route table for all 30
+ * operations. Typed methods dispatch by index into this table, so no method
+ * body repeats its own verb or path literal.
+ */
+export const ROUTES: readonly (readonly [string, string])[] = [
+  ["POST", "{app}:exchangeAppAttestAssertion"],
+  ["POST", "{app}:exchangeAppAttestAttestation"],
+  ["POST", "{app}:exchangeCustomToken"],
+  ["POST", "{app}:exchangeDebugToken"],
+  ["POST", "{app}:exchangeDeviceCheckToken"],
+  ["POST", "{app}:exchangePlayIntegrityToken"],
+  ["POST", "{app}:exchangeRecaptchaEnterpriseToken"],
+  ["POST", "{app}:exchangeRecaptchaToken"],
+  ["POST", "{app}:exchangeRecaptchaV3Token"],
+  ["POST", "{app}:exchangeSafetyNetToken"],
+  ["POST", "{app}:generateAppAttestChallenge"],
+  ["POST", "{app}:generatePlayIntegrityChallenge"],
+  ["DELETE", "{name}"],
+  ["GET", "{name}"],
+  ["PATCH", "{name}"],
+  ["GET", "{parent}/apps/-/appAttestConfig:batchGet"],
+  ["GET", "{parent}/apps/-/deviceCheckConfig:batchGet"],
+  ["GET", "{parent}/apps/-/playIntegrityConfig:batchGet"],
+  ["GET", "{parent}/apps/-/recaptchaConfig:batchGet"],
+  ["GET", "{parent}/apps/-/recaptchaEnterpriseConfig:batchGet"],
+  ["GET", "{parent}/apps/-/recaptchaV3Config:batchGet"],
+  ["GET", "{parent}/apps/-/safetyNetConfig:batchGet"],
+  ["GET", "{parent}/debugTokens"],
+  ["POST", "{parent}/debugTokens"],
+  ["GET", "{parent}/resourcePolicies"],
+  ["POST", "{parent}/resourcePolicies"],
+  ["POST", "{parent}/resourcePolicies:batchUpdate"],
+  ["GET", "{parent}/services"],
+  ["POST", "{parent}/services:batchUpdate"],
+  ["POST", "{project}:verifyAppCheckToken"],
 ];
+
+/** 100% of the operations defined in the Firebase App Check OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, route]) => ({
+  method,
+  path: V + route,
+  operationId: `firebaseappcheck.${method.toLowerCase()}.${route.replace(/[^A-Za-z0-9]+/g, "_")}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -382,6 +395,8 @@ export interface CallOptions extends RequestOptions {
 
 const DEFAULT_BASE_URL = "https://firebaseappcheck.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Hard cap on a serialised request body (bytes of UTF-8 JSON). */
 export const MAX_BODY_BYTES = 1_048_576;
@@ -391,13 +406,9 @@ export const MAX_BODY_DEPTH = 32;
 export const MAX_VALUE_LENGTH = 8_192;
 /** Hard cap on any server-requested retry delay, in milliseconds. */
 export const MAX_RETRY_DELAY_MS = 2_000;
-/** Keys that would mutate object prototypes when assigned. */
-const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Removes bearer credentials from any text that may be logged or rethrown. */
@@ -480,16 +491,6 @@ function mergeQuery(
   return merged;
 }
 
-/** Header names are RFC 7230 tokens; anything else is header injection. */
-const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_RE.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
-}
-
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -511,13 +512,12 @@ function encodePathValue(value: string): string {
   return value
     .split("/")
     .map((segment) => {
-      const decoded = (() => {
-        try {
-          return decodeURIComponent(segment);
-        } catch {
-          return segment;
-        }
-      })();
+      let decoded = segment;
+      try {
+        decoded = decodeURIComponent(segment);
+      } catch {
+        decoded = segment;
+      }
       for (const candidate of [segment, decoded]) {
         if (candidate === "." || candidate === ".." || /\.\.[/\\]|[/\\]\.\./.test(candidate)) {
           throw new Error("Invalid path segment (path traversal blocked)");
@@ -667,7 +667,6 @@ export class OrchidClient {
     }
     const token = await this.getAccessToken();
     const payload = options.body === undefined ? undefined : serializeBody(options.body);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -677,7 +676,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          if (!HEADER_NAME_RE.test(key)) {
+            throw new Error("Invalid header name");
+          }
+          headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (token) {
@@ -700,7 +702,8 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(retryAfter ?? this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(
@@ -715,7 +718,6 @@ export class OrchidClient {
         if (options.signal?.aborted) {
           throw new AbortError();
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -726,400 +728,177 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message));
-    }
     throw new Error(redactSecrets(`Request failed: ${method} ${pathTemplate}`));
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-    if (retryAfter !== null) {
-      return retryAfter;
-    }
-    return this.baseDelayMs * (attempt + 1);
+  /**
+   * Shared dispatch behind every typed method: `i` indexes {@link ROUTES}, so
+   * the verb and path literal live in exactly one place.
+   */
+  private r<T>(
+    i: number,
+    pathParams: Record<string, string>,
+    query: Record<string, QueryValue> | undefined,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    const entry = ROUTES[i]!;
+    return this.call<T>(entry[0], V + entry[1], {
+      ...options,
+      pathParams,
+      query: mergeQuery(query, options.query),
+      body,
+    });
   }
 
   /** `POST /v1beta/{app}:exchangeAppAttestAssertion` */
-  exchangeAppAttestAssertion(
-    app: string,
-    body: ExchangeAppAttestAssertionRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeAppAttestAssertion", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeAppAttestAssertion(app: string, body: ExchangeAppAttestAssertionRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(0, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeAppAttestAttestation` */
-  exchangeAppAttestAttestation(
-    app: string,
-    body: ExchangeAppAttestAttestationRequest,
-    options: RequestOptions = {}
-  ): Promise<ExchangeAppAttestAttestationResponse> {
-    return this.call<ExchangeAppAttestAttestationResponse>(
-      "POST",
-      "/v1beta/{app}:exchangeAppAttestAttestation",
-      { ...options, pathParams: { app }, body }
-    );
+  exchangeAppAttestAttestation(app: string, body: ExchangeAppAttestAttestationRequest, options: RequestOptions = {}): Promise<ExchangeAppAttestAttestationResponse> {
+    return this.r(1, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeCustomToken` */
-  exchangeCustomToken(
-    app: string,
-    body: ExchangeCustomTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeCustomToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeCustomToken(app: string, body: ExchangeCustomTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(2, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeDebugToken` */
-  exchangeDebugToken(
-    app: string,
-    body: ExchangeDebugTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeDebugToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeDebugToken(app: string, body: ExchangeDebugTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(3, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeDeviceCheckToken` */
-  exchangeDeviceCheckToken(
-    app: string,
-    body: ExchangeDeviceCheckTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeDeviceCheckToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeDeviceCheckToken(app: string, body: ExchangeDeviceCheckTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(4, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangePlayIntegrityToken` */
-  exchangePlayIntegrityToken(
-    app: string,
-    body: ExchangePlayIntegrityTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangePlayIntegrityToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangePlayIntegrityToken(app: string, body: ExchangePlayIntegrityTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(5, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeRecaptchaEnterpriseToken` */
-  exchangeRecaptchaEnterpriseToken(
-    app: string,
-    body: ExchangeRecaptchaEnterpriseTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeRecaptchaEnterpriseToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeRecaptchaEnterpriseToken(app: string, body: ExchangeRecaptchaEnterpriseTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(6, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeRecaptchaToken` */
-  exchangeRecaptchaToken(
-    app: string,
-    body: ExchangeRecaptchaTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeRecaptchaToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeRecaptchaToken(app: string, body: ExchangeRecaptchaTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(7, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeRecaptchaV3Token` */
-  exchangeRecaptchaV3Token(
-    app: string,
-    body: ExchangeRecaptchaV3TokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeRecaptchaV3Token", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeRecaptchaV3Token(app: string, body: ExchangeRecaptchaV3TokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(8, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:exchangeSafetyNetToken` */
-  exchangeSafetyNetToken(
-    app: string,
-    body: ExchangeSafetyNetTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<AppCheckToken> {
-    return this.call<AppCheckToken>("POST", "/v1beta/{app}:exchangeSafetyNetToken", {
-      ...options,
-      pathParams: { app },
-      body,
-    });
+  exchangeSafetyNetToken(app: string, body: ExchangeSafetyNetTokenRequest, options: RequestOptions = {}): Promise<AppCheckToken> {
+    return this.r(9, { app }, undefined, body, options);
   }
 
   /** `POST /v1beta/{app}:generateAppAttestChallenge` */
-  generateAppAttestChallenge(
-    app: string,
-    options: RequestOptions = {}
-  ): Promise<GenerateAppAttestChallengeResponse> {
-    return this.call<GenerateAppAttestChallengeResponse>("POST", "/v1beta/{app}:generateAppAttestChallenge", {
-      ...options,
-      pathParams: { app },
-      body: {},
-    });
+  generateAppAttestChallenge(app: string, options: RequestOptions = {}): Promise<GenerateAppAttestChallengeResponse> {
+    return this.r(10, { app }, undefined, {}, options);
   }
 
   /** `POST /v1beta/{app}:generatePlayIntegrityChallenge` */
-  generatePlayIntegrityChallenge(
-    app: string,
-    options: RequestOptions = {}
-  ): Promise<GeneratePlayIntegrityChallengeResponse> {
-    return this.call<GeneratePlayIntegrityChallengeResponse>(
-      "POST",
-      "/v1beta/{app}:generatePlayIntegrityChallenge",
-      { ...options, pathParams: { app }, body: {} }
-    );
+  generatePlayIntegrityChallenge(app: string, options: RequestOptions = {}): Promise<GeneratePlayIntegrityChallengeResponse> {
+    return this.r(11, { app }, undefined, {}, options);
   }
 
   /** `DELETE /v1beta/{name}` */
-  deleteResourcePolicy(
-    name: string,
-    params: { etag?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>("DELETE", "/v1beta/{name}", {
-      ...options,
-      pathParams: { name },
-      query: mergeQuery({ etag: params.etag }, options.query),
-    });
+  deleteResourcePolicy(name: string, params: { etag?: string } = {}, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.r(12, { name }, { etag: params.etag }, undefined, options);
   }
 
   /** `GET /v1beta/{name}` */
   getResourcePolicy(name: string, options: RequestOptions = {}): Promise<ResourcePolicy> {
-    return this.call<ResourcePolicy>("GET", "/v1beta/{name}", { ...options, pathParams: { name } });
+    return this.r(13, { name }, undefined, undefined, options);
   }
 
   /** `PATCH /v1beta/{name}` */
-  patchResourcePolicy(
-    name: string,
-    body: ResourcePolicy,
-    params: { updateMask?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ResourcePolicy> {
-    return this.call<ResourcePolicy>("PATCH", "/v1beta/{name}", {
-      ...options,
-      pathParams: { name },
-      query: mergeQuery({ updateMask: params.updateMask }, options.query),
-      body,
-    });
+  patchResourcePolicy(name: string, body: ResourcePolicy, params: { updateMask?: string } = {}, options: RequestOptions = {}): Promise<ResourcePolicy> {
+    return this.r(14, { name }, { updateMask: params.updateMask }, body, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/appAttestConfig:batchGet` */
-  batchGetAppAttestConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<AppAttestConfig>> {
-    return this.call<ConfigBatch<AppAttestConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/appAttestConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetAppAttestConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<AppAttestConfig>> {
+    return this.r(15, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/deviceCheckConfig:batchGet` */
-  batchGetDeviceCheckConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<DeviceCheckConfig>> {
-    return this.call<ConfigBatch<DeviceCheckConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/deviceCheckConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetDeviceCheckConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<DeviceCheckConfig>> {
+    return this.r(16, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/playIntegrityConfig:batchGet` */
-  batchGetPlayIntegrityConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<PlayIntegrityConfig>> {
-    return this.call<ConfigBatch<PlayIntegrityConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/playIntegrityConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetPlayIntegrityConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<PlayIntegrityConfig>> {
+    return this.r(17, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/recaptchaConfig:batchGet` */
-  batchGetRecaptchaConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<RecaptchaConfig>> {
-    return this.call<ConfigBatch<RecaptchaConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/recaptchaConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetRecaptchaConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<RecaptchaConfig>> {
+    return this.r(18, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/recaptchaEnterpriseConfig:batchGet` */
-  batchGetRecaptchaEnterpriseConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<RecaptchaEnterpriseConfig>> {
-    return this.call<ConfigBatch<RecaptchaEnterpriseConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/recaptchaEnterpriseConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetRecaptchaEnterpriseConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<RecaptchaEnterpriseConfig>> {
+    return this.r(19, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/recaptchaV3Config:batchGet` */
-  batchGetRecaptchaV3Configs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<RecaptchaV3Config>> {
-    return this.call<ConfigBatch<RecaptchaV3Config>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/recaptchaV3Config:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetRecaptchaV3Configs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<RecaptchaV3Config>> {
+    return this.r(20, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/apps/-/safetyNetConfig:batchGet` */
-  batchGetSafetyNetConfigs(
-    parent: string,
-    names: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<ConfigBatch<SafetyNetConfig>> {
-    return this.call<ConfigBatch<SafetyNetConfig>>(
-      "GET",
-      "/v1beta/{parent}/apps/-/safetyNetConfig:batchGet",
-      { ...options, pathParams: { parent }, query: mergeQuery({ names }, options.query) }
-    );
+  batchGetSafetyNetConfigs(parent: string, names: readonly string[], options: RequestOptions = {}): Promise<ConfigBatch<SafetyNetConfig>> {
+    return this.r(21, { parent }, { names }, undefined, options);
   }
 
   /** `GET /v1beta/{parent}/debugTokens` */
-  listDebugTokens(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListDebugTokensResponse> {
-    return this.call<ListDebugTokensResponse>("GET", "/v1beta/{parent}/debugTokens", {
-      ...options,
-      pathParams: { parent },
-      query: mergeQuery({ pageSize: params.pageSize, pageToken: params.pageToken }, options.query),
-    });
+  listDebugTokens(parent: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListDebugTokensResponse> {
+    return this.r(22, { parent }, { pageSize: params.pageSize, pageToken: params.pageToken }, undefined, options);
   }
 
   /** `POST /v1beta/{parent}/debugTokens` */
   createDebugToken(parent: string, body: DebugToken, options: RequestOptions = {}): Promise<DebugToken> {
-    return this.call<DebugToken>("POST", "/v1beta/{parent}/debugTokens", {
-      ...options,
-      pathParams: { parent },
-      body,
-    });
+    return this.r(23, { parent }, undefined, body, options);
   }
 
   /** `GET /v1beta/{parent}/resourcePolicies` */
-  listResourcePolicies(
-    parent: string,
-    params: PageParams & { filter?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ListResourcePoliciesResponse> {
-    return this.call<ListResourcePoliciesResponse>("GET", "/v1beta/{parent}/resourcePolicies", {
-      ...options,
-      pathParams: { parent },
-      query: mergeQuery(
-        { filter: params.filter, pageSize: params.pageSize, pageToken: params.pageToken },
-        options.query
-      ),
-    });
+  listResourcePolicies(parent: string, params: PageParams & { filter?: string } = {}, options: RequestOptions = {}): Promise<ListResourcePoliciesResponse> {
+    return this.r(24, { parent }, { filter: params.filter, pageSize: params.pageSize, pageToken: params.pageToken }, undefined, options);
   }
 
   /** `POST /v1beta/{parent}/resourcePolicies` */
-  createResourcePolicy(
-    parent: string,
-    body: ResourcePolicy,
-    options: RequestOptions = {}
-  ): Promise<ResourcePolicy> {
-    return this.call<ResourcePolicy>("POST", "/v1beta/{parent}/resourcePolicies", {
-      ...options,
-      pathParams: { parent },
-      body,
-    });
+  createResourcePolicy(parent: string, body: ResourcePolicy, options: RequestOptions = {}): Promise<ResourcePolicy> {
+    return this.r(25, { parent }, undefined, body, options);
   }
 
   /** `POST /v1beta/{parent}/resourcePolicies:batchUpdate` */
-  batchUpdateResourcePolicies(
-    parent: string,
-    body: BatchUpdateResourcePoliciesRequest,
-    options: RequestOptions = {}
-  ): Promise<BatchUpdateResourcePoliciesResponse> {
-    return this.call<BatchUpdateResourcePoliciesResponse>(
-      "POST",
-      "/v1beta/{parent}/resourcePolicies:batchUpdate",
-      { ...options, pathParams: { parent }, body }
-    );
+  batchUpdateResourcePolicies(parent: string, body: BatchUpdateResourcePoliciesRequest, options: RequestOptions = {}): Promise<BatchUpdateResourcePoliciesResponse> {
+    return this.r(26, { parent }, undefined, body, options);
   }
 
   /** `GET /v1beta/{parent}/services` */
-  listServices(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListServicesResponse> {
-    return this.call<ListServicesResponse>("GET", "/v1beta/{parent}/services", {
-      ...options,
-      pathParams: { parent },
-      query: mergeQuery({ pageSize: params.pageSize, pageToken: params.pageToken }, options.query),
-    });
+  listServices(parent: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListServicesResponse> {
+    return this.r(27, { parent }, { pageSize: params.pageSize, pageToken: params.pageToken }, undefined, options);
   }
 
   /** `POST /v1beta/{parent}/services:batchUpdate` */
-  batchUpdateServices(
-    parent: string,
-    body: BatchUpdateServicesRequest,
-    options: RequestOptions = {}
-  ): Promise<BatchUpdateServicesResponse> {
-    return this.call<BatchUpdateServicesResponse>("POST", "/v1beta/{parent}/services:batchUpdate", {
-      ...options,
-      pathParams: { parent },
-      body,
-    });
+  batchUpdateServices(parent: string, body: BatchUpdateServicesRequest, options: RequestOptions = {}): Promise<BatchUpdateServicesResponse> {
+    return this.r(28, { parent }, undefined, body, options);
   }
 
   /** `POST /v1beta/{project}:verifyAppCheckToken` */
-  verifyAppCheckToken(
-    project: string,
-    body: VerifyAppCheckTokenRequest,
-    options: RequestOptions = {}
-  ): Promise<VerifyAppCheckTokenResponse> {
-    return this.call<VerifyAppCheckTokenResponse>("POST", "/v1beta/{project}:verifyAppCheckToken", {
-      ...options,
-      pathParams: { project },
-      body,
-    });
+  verifyAppCheckToken(project: string, body: VerifyAppCheckTokenRequest, options: RequestOptions = {}): Promise<VerifyAppCheckTokenResponse> {
+    return this.r(29, { project }, undefined, body, options);
   }
 }
 

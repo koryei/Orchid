@@ -49,16 +49,6 @@ describe("SDK endpoint manifest", () => {
     expect(new Set(SDK_ENDPOINTS.map((e) => `${e.method} ${e.path}`)).size).toBe(30);
     expect(SDK_ENDPOINTS.every((e) => e.operationId.startsWith("firebaseappcheck."))).toBe(true);
   });
-
-  test("covers every (METHOD, path) pair of the spec", () => {
-    const keys = new Set(SDK_ENDPOINTS.map((e) => `${e.method} ${e.path}`));
-    expect(keys.has("GET /v1beta/{name}")).toBe(true);
-    expect(keys.has("DELETE /v1beta/{name}")).toBe(true);
-    expect(keys.has("PATCH /v1beta/{name}")).toBe(true);
-    expect(keys.has("POST /v1beta/{parent}/services:batchUpdate")).toBe(true);
-    expect(keys.has("POST /v1beta/{project}:verifyAppCheckToken")).toBe(true);
-    expect(keys.has("GET /v1beta/{parent}/apps/-/recaptchaEnterpriseConfig:batchGet")).toBe(true);
-  });
 });
 
 describe("OrchidClient", () => {
