@@ -4,7 +4,9 @@ export {
   SDK_ENDPOINTS,
   buildPath,
   createClient,
+  redactSecrets,
   sanitizePathParam,
+  type AccountSsoUri,
   type CheckNameAvailabilityInput,
   type CheckNameAvailabilityOutput,
   type ClientOptions,
@@ -70,6 +72,20 @@ export {
 } from "./client.js";
 
 export {
+  MAX_BODY_BYTES,
+  assertSafeJson,
+  parseBaseUrl,
+  redactValue,
+  safeJsonStringify,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeHostName,
+  type JsonLimits,
+} from "./guard.js";
+
+export { TokenManager, assertUsableToken, redactToken, type TokenSource } from "./auth.js";
+
+export {
   CustomDomainsCreateInput,
   CustomDomainsDeleteInput,
   CustomDomainsGetInput,
@@ -102,5 +118,7 @@ export {
   ProfilesUpdateInput,
   createTools,
   findTool,
+  hostName,
+  pathParam,
   type McpTool,
 } from "./mcp.js";
