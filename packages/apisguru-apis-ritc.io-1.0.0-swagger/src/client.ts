@@ -1,5 +1,6 @@
 import {
   SingleFlight,
+  SecurityError,
   assertSafeHeader,
   assertSafeJson,
   assertSafePathParam,
@@ -70,6 +71,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.ritc.io";
 const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -94,6 +96,19 @@ function fillPath(template: string, params: PathParams = {}): string {
     }
     return encodeURIComponent(assertSafePathParam(name, value));
   });
+}
+
+/** `Retry-After` is either delta-seconds or an HTTP date; both are bounded. */
+function retryAfterMs(header: string | null): number {
+  if (header === null || header.length === 0) {
+    return 0;
+  }
+  const seconds = Number(header);
+  const wait = Number.isFinite(seconds) ? seconds * 1e3 : Date.parse(header) - Date.now();
+  if (!Number.isFinite(wait) || wait <= 0) {
+    return 0;
+  }
+  return Math.min(wait, MAX_RETRY_AFTER_MS);
 }
 
 /**
@@ -175,6 +190,7 @@ export class RitcClient {
     const url = this.buildUrl(path, params.query);
     const body = params.body;
     const refresh = this.refreshAuth;
+    const callerSignal = options.signal;
     let payload: string | undefined;
     if (body !== undefined) {
       assertSafeJson(body);
@@ -183,10 +199,13 @@ export class RitcClient {
     let refreshed = false;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (callerSignal?.aborted) {
+        throw new Error(`Request aborted by caller: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", onAbort, { once: true });
+      callerSignal?.addEventListener("abort", onAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -216,7 +235,11 @@ export class RitcClient {
           try {
             await this.refreshCredential(refresh);
           } catch (error) {
-            throw new ApiError(this.redact(error instanceof Error ? error.message : String(error)), 401, undefined);
+            throw new ApiError(
+              this.redact(error instanceof Error ? error.message : String(error)),
+              401,
+              undefined
+            );
           }
           continue;
         }
@@ -226,22 +249,23 @@ export class RitcClient {
         }
         throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError || error instanceof SecurityError || callerSignal?.aborted) {
+          throw error;
+        }
+        if (attempt >= this.maxRetries) {
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
+        callerSignal?.removeEventListener("abort", onAbort);
         clearTimeout(timer);
       }
     }
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (retryAfter > 0) {
-      return Math.min(retryAfter * 1e3, 2e3);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    const header = retryAfterMs(response.headers.get("Retry-After"));
+    return header > 0 ? header : this.baseDelayMs * (attempt + 1);
   }
 
   /** `POST /apps/rulegroup/run/{rule_id_list}` — run a rule group. */

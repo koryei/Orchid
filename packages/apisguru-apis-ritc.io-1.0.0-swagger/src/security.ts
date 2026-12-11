@@ -6,6 +6,8 @@
  * gzipped guarantees.
  */
 
+import { OPAQUE_SECRET_PATTERNS } from "./secret-patterns";
+
 /** Longest path parameter value accepted (characters). */
 export const MAX_PATH_PARAM_LENGTH = 512;
 
@@ -121,6 +123,9 @@ export function redactSecret(input: string, secrets: readonly string[] = []): st
     }
   }
   for (const pattern of AUTH_SCHEME_PATTERNS) {
+    out = out.replace(pattern, "[redacted]");
+  }
+  for (const pattern of OPAQUE_SECRET_PATTERNS) {
     out = out.replace(pattern, "[redacted]");
   }
   return out.replace(SECRET_KEY_PATTERN, "[redacted]");

@@ -160,7 +160,7 @@ const channelBody = z
   })
   .strict();
 const channelUpdateInput = z
-  .object({ channel_id: idParam("Id of Channel"), body: ruleBody.describe("Channel information") })
+  .object({ channel_id: idParam("Id of Channel"), body: channelBody.describe("Channel information") })
   .strict();
 
 const functionBody = z
