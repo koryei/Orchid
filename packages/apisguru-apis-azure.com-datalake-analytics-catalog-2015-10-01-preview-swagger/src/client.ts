@@ -3,7 +3,21 @@
  * (`apisguru-apis-azure.com-datalake-analytics-catalog-2015-10-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller supplied value (host, path, header, query, body) passes through
+ * the validators in `./security` before it goes on the wire, and credentials are
+ * never interpolated into error messages.
  */
+import {
+  MAX_DEPTH,
+  assertAccountName,
+  assertBaseUrl,
+  assertHeaderName,
+  assertHeaderValue,
+  assertPathSegment,
+  assertSafeKeys,
+  assertSafePath,
+  truncate,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -30,6 +44,7 @@ const TVF = `${SN}/tablevaluedfunctions`;
 const VIEWS = `${SN}/views`;
 const GET = "GET";
 
+/** Every operation of the catalog, in OpenAPI document order. */
 const ROUTES: readonly (readonly [string, string, string])[] = [
   [GET, D, "Catalog_ListDatabases"],
   [GET, DN, "Catalog_GetDatabase"],
@@ -355,6 +370,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
+/** Supplies an OAuth2 access token, possibly refreshing it. */
+export type TokenProvider = () => Promise<string>;
+
 /** Constructor options for {@link CatalogClient}. */
 export interface ClientOptions {
   /** API root, defaults to the Data Lake Analytics catalog endpoint. */
@@ -365,6 +383,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async token source; concurrent requests share a single refresh. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -398,6 +418,14 @@ export class ApiError extends Error {
 const SUFFIX = "azuredatalakeanalytics.net";
 const VERSION = "2015-10-01-preview";
 const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
+const MAX_QUERY_CHARS = 4096;
+const RETRY_AFTER_CAP_MS = 2000;
+const REDACTED = "[REDACTED]";
+
+/** Maximum nesting depth accepted for request bodies and MCP tool inputs. */
+export const MAX_INPUT_DEPTH: number = MAX_DEPTH;
 
 /** Path parameter values, in template order. */
 type Values = readonly (string | undefined)[];
@@ -408,51 +436,123 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function header(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+function positive(value: number | undefined, fallback: number, name: string): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`Invalid ${name}`);
   }
   return value;
 }
 
+function nonNegative(value: number | undefined, fallback: number, name: string): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid ${name}`);
+  }
+  return value;
+}
+
+/** Fill a path template, validating and percent-encoding every segment. */
 function fill(template: string, values: Values): string {
   let index = 0;
-  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = values[index++];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    if (value === "." || value === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
+  const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = assertPathSegment(key, values[index]);
+    index += 1;
     return encodeURIComponent(value);
   });
+  return assertSafePath(path);
 }
 
+function assertQueryValue(key: string, value: string): string {
+  if (value.length > MAX_QUERY_CHARS) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+  return value;
+}
+
+function pagingValue(key: string, value: number | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid paging value for ${key}`);
+  }
+  return value;
+}
+
+/** Map OData list params onto their `$`-prefixed query names, dropping empties. */
 function toQuery(params: ListParams = {}): Record<string, QueryValue> {
-  return {
-    "$filter": params.filter,
-    "$top": params.top,
-    "$skip": params.skip,
-    "$expand": params.expand,
-    "$select": params.select,
-    "$orderby": params.orderby,
-    "$count": params.count,
-  };
+  const out: Record<string, QueryValue> = {};
+  const strings: readonly (readonly [string, string | undefined])[] = [
+    ["$filter", params.filter],
+    ["$expand", params.expand],
+    ["$select", params.select],
+    ["$orderby", params.orderby],
+  ];
+  for (const [key, value] of strings) {
+    if (value !== undefined && value !== "") {
+      out[key] = assertQueryValue(key, value);
+    }
+  }
+  out["$top"] = pagingValue("$top", params.top);
+  out["$skip"] = pagingValue("$skip", params.skip);
+  out["$count"] = params.count;
+  return out;
 }
 
+/** Parse a response body with a size cap, never trusting its shape. */
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
+  }
+  if (text.length > MAX_RESPONSE_CHARS) {
+    throw new ApiError("Response body too large", ok ? 200 : 0, undefined);
   }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
     }
-    return text;
+    return text.slice(0, 512);
   }
+}
+
+/** Remove credentials from any text that can reach a log or an error message. */
+function redact(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length > 0) {
+      out = out.split(secret).join(REDACTED);
+    }
+  }
+  out = out.replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${REDACTED}`);
+  out = out.replace(/("(?:password|token|access_token|refresh_token|secret)"\s*:\s*)"[^"]*"/gi, `$1"${REDACTED}"`);
+  return truncate(out, 500);
+}
+
+function listParams(params: ListParams | undefined): ListParams {
+  const source = params ?? {};
+  assertSafeKeys(source);
+  return source;
+}
+
+function secretBody(body: CatalogSecretParameters): CatalogSecretParameters {
+  assertSafeKeys(body);
+  if (typeof body.password !== "string" || body.password.length === 0) {
+    throw new Error("Missing secret password");
+  }
+  if (body.uri !== undefined && typeof body.uri !== "string") {
+    throw new Error("Invalid secret uri");
+  }
+  return { password: body.password, uri: body.uri };
 }
 
 /**
@@ -465,47 +565,152 @@ function parseBody(text: string, ok: boolean): unknown {
 export class CatalogClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly provider: TokenProvider | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenValue: string | undefined;
+  private pendingRefresh: Promise<void> | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl =
-      options.baseUrl ??
-      (options.accountName === undefined ? `https://${SUFFIX}` : `https://${options.accountName}.${SUFFIX}`);
-    this.apiVersion = options.apiVersion ?? VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    const account = options.accountName === undefined ? undefined : assertAccountName(options.accountName);
+    const rawBase = options.baseUrl ?? (account === undefined ? `https://${SUFFIX}` : `https://${account}.${SUFFIX}`);
+    this.baseUrl = assertBaseUrl(rawBase).href.replace(/\/$/, "");
+    this.apiVersion = assertQueryValue("api-version", options.apiVersion ?? VERSION);
+    this.tokenValue = options.token === undefined ? undefined : assertHeaderValue(options.token);
+    this.provider = options.tokenProvider;
+    const sanitized: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      sanitized[assertHeaderName(key)] = assertHeaderValue(value);
+    }
+    this.headers = Object.freeze(sanitized);
+    this.timeoutMs = positive(options.timeoutMs, 15_000, "timeoutMs");
+    this.maxRetries = nonNegative(options.maxRetries, 2, "maxRetries");
+    this.baseDelayMs = nonNegative(options.baseDelayMs, 50, "baseDelayMs");
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const base = assertBaseUrl(this.baseUrl);
+    const safePath = assertSafePath(path);
+    const url = new URL(base.href);
+    url.pathname = `${base.pathname.replace(/\/$/, "")}${safePath}`;
+    url.hash = "";
     if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertQueryValue(key, String(value)));
       }
     }
     return url;
   }
 
+  /** Resolve the current token, coalescing concurrent refreshes into one call. */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.provider === undefined) {
+      return this.tokenValue;
+    }
+    if (this.tokenValue !== undefined) {
+      return this.tokenValue;
+    }
+    if (this.pendingRefresh === undefined) {
+      const refresh = this.provider().then((value) => {
+        this.tokenValue = assertHeaderValue(value);
+      });
+      this.pendingRefresh = refresh.finally(() => {
+        this.pendingRefresh = undefined;
+      });
+    }
+    await this.pendingRefresh;
+    return this.tokenValue;
+  }
+
+  private read<T>(template: string, values: Values, params?: ListParams, signal?: AbortSignal): Promise<T> {
+    return this.send<T>(GET, template, values, params === undefined ? undefined : toQuery(params), undefined, signal);
+  }
+
+  private write<T>(method: string, template: string, values: Values, body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (body !== undefined) {
+      assertSafeKeys(body);
+    }
+    return this.send<T>(method, template, values, undefined, body, signal);
+  }
+
+  private async send<T>(
+    method: string,
+    template: string,
+    values: Values,
+    query?: Record<string, QueryValue>,
+    body?: unknown,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const path = fill(template, values);
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const secrets: readonly (string | undefined)[] = [this.tokenValue];
+
+    for (let attempt = 0; ; attempt += 1) {
+      if (signal?.aborted === true) {
+        throw new Error("Request aborted");
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
+      try {
+        const token = await this.currentToken();
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(assertHeaderName(key), assertHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+        }
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${assertHeaderValue(token)}`);
+        }
+
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? 0) * 1000;
+          const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : this.baseDelayMs * (attempt + 1);
+          await sleep(Math.min(wait, RETRY_AFTER_CAP_MS));
+          continue;
+        }
+        throw new ApiError(`HTTP ${response.status} for ${method} ${redact(path, secrets)}`, response.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redact(message, secrets));
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", forward);
+      }
+    }
+  }
+
   /** `GET /catalog/usql/databases` - list the databases in the catalog. */
   listDatabases(params: ListParams = {}, options: RequestOptions = {}): Promise<USqlDatabaseList> {
-    return this.read<USqlDatabaseList>(D, [], params, options.signal);
+    return this.read<USqlDatabaseList>(D, [], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}` - get one database. */
@@ -519,15 +724,11 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlAssemblyList> {
-    return this.read<USqlAssemblyList>(ASM, [databaseName], params, options.signal);
+    return this.read<USqlAssemblyList>(ASM, [databaseName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/assemblies/{assemblyName}` - get one assembly. */
-  getAssembly(
-    databaseName: string,
-    assemblyName: string,
-    options: RequestOptions = {}
-  ): Promise<USqlAssembly> {
+  getAssembly(databaseName: string, assemblyName: string, options: RequestOptions = {}): Promise<USqlAssembly> {
     return this.read<USqlAssembly>(`${ASM}/{assemblyName}`, [databaseName, assemblyName], undefined, options.signal);
   }
 
@@ -537,7 +738,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlCredentialList> {
-    return this.read<USqlCredentialList>(CRED, [databaseName], params, options.signal);
+    return this.read<USqlCredentialList>(CRED, [databaseName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/credentials/{credentialName}` - get one credential. */
@@ -560,7 +761,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlExternalDataSourceList> {
-    return this.read<USqlExternalDataSourceList>(EXT, [databaseName], params, options.signal);
+    return this.read<USqlExternalDataSourceList>(EXT, [databaseName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/externaldatasources/{externalDataSourceName}`. */
@@ -578,12 +779,8 @@ export class CatalogClient {
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas` - list schemas. */
-  listSchemas(
-    databaseName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<USqlSchemaList> {
-    return this.read<USqlSchemaList>(SC, [databaseName], params, options.signal);
+  listSchemas(databaseName: string, params: ListParams = {}, options: RequestOptions = {}): Promise<USqlSchemaList> {
+    return this.read<USqlSchemaList>(SC, [databaseName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}` - get one schema. */
@@ -598,7 +795,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlProcedureList> {
-    return this.read<USqlProcedureList>(PROC, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlProcedureList>(PROC, [databaseName, schemaName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures/{procedureName}`. */
@@ -623,7 +820,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableList> {
-    return this.read<USqlTableList>(TABLES, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlTableList>(TABLES, [databaseName, schemaName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}`. */
@@ -647,7 +844,7 @@ export class CatalogClient {
     return this.read<USqlTablePartitionList>(
       PART,
       [databaseName, schemaName, tableName],
-      params,
+      listParams(params),
       options.signal
     );
   }
@@ -679,7 +876,7 @@ export class CatalogClient {
     return this.read<USqlTableStatisticsList>(
       STAT,
       [databaseName, schemaName, tableName],
-      params,
+      listParams(params),
       options.signal
     );
   }
@@ -707,7 +904,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableTypeList> {
-    return this.read<USqlTableTypeList>(TTYPE, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlTableTypeList>(TTYPE, [databaseName, schemaName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes/{tableTypeName}`. */
@@ -732,7 +929,12 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableValuedFunctionList> {
-    return this.read<USqlTableValuedFunctionList>(TVF, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlTableValuedFunctionList>(
+      TVF,
+      [databaseName, schemaName],
+      listParams(params),
+      options.signal
+    );
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions/{tableValuedFunctionName}`. */
@@ -757,7 +959,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTypeList> {
-    return this.read<USqlTypeList>(`${SN}/types`, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlTypeList>(`${SN}/types`, [databaseName, schemaName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/views`. */
@@ -767,7 +969,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlViewList> {
-    return this.read<USqlViewList>(VIEWS, [databaseName, schemaName], params, options.signal);
+    return this.read<USqlViewList>(VIEWS, [databaseName, schemaName], listParams(params), options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/views/{viewName}`. */
@@ -807,7 +1009,7 @@ export class CatalogClient {
     body: CatalogSecretParameters,
     options: RequestOptions = {}
   ): Promise<USqlSecret> {
-    return this.write<USqlSecret>("PATCH", SEC, [databaseName, secretName], body, options.signal);
+    return this.write<USqlSecret>("PATCH", SEC, [databaseName, secretName], secretBody(body), options.signal);
   }
 
   /** `PUT /catalog/usql/databases/{databaseName}/secrets/{secretName}` - create a secret. */
@@ -817,79 +1019,7 @@ export class CatalogClient {
     body: CatalogSecretParameters,
     options: RequestOptions = {}
   ): Promise<USqlSecret> {
-    return this.write<USqlSecret>("PUT", SEC, [databaseName, secretName], body, options.signal);
-  }
-
-  private read<T>(
-    template: string,
-    values: Values,
-    params?: ListParams,
-    signal?: AbortSignal
-  ): Promise<T> {
-    return this.send<T>(GET, template, values, params === undefined ? undefined : toQuery(params), undefined, signal);
-  }
-
-  private write<T>(
-    method: string,
-    template: string,
-    values: Values,
-    body?: unknown,
-    signal?: AbortSignal
-  ): Promise<T> {
-    return this.send<T>(method, template, values, undefined, body, signal);
-  }
-
-  private async send<T>(
-    method: string,
-    template: string,
-    values: Values,
-    query?: Record<string, QueryValue>,
-    body?: unknown,
-    signal?: AbortSignal
-  ): Promise<T> {
-    const path = fill(template, values);
-    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forward = (): void => controller.abort();
-      signal?.addEventListener("abort", forward, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, header(value));
-        }
-        headers.set("Accept", "application/json");
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${header(this.token)}`);
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? 0) * 1000;
-          await sleep(retryAfter > 0 ? Math.min(retryAfter, 2_000) : this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
-      }
-    }
+    return this.write<USqlSecret>("PUT", SEC, [databaseName, secretName], secretBody(body), options.signal);
   }
 }
 

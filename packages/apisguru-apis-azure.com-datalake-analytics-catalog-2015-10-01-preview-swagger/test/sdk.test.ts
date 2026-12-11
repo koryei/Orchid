@@ -186,6 +186,7 @@ describe("CatalogClient", () => {
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
       expect(error.body).toEqual({ message: "down" });
+      expect(error.message).toBe("HTTP 503 for GET /catalog/usql/databases/db1/schemas");
     }
     expect(down.calls).toHaveLength(2);
   });
@@ -202,16 +203,16 @@ describe("CatalogClient", () => {
     });
     await expect(malformed.listDatabases()).rejects.toThrow("Malformed JSON response");
 
-    expect(() =>
-      new CatalogClient({ baseUrl: "ftp://example.test" }).buildUrl("/catalog/usql/databases")
-    ).toThrow("Unsupported protocol");
+    expect(() => new CatalogClient({ baseUrl: "ftp://example.test" })).toThrow("Unsupported protocol");
 
-    const crlf = new CatalogClient({
-      headers: { "X-Test": "a\r\nb" },
-      fetch: mockFetch(() => json({})).fetch,
-      accountName: ACCOUNT,
-    });
-    await expect(crlf.listDatabases()).rejects.toThrow("Invalid CRLF sequence in header value");
+    expect(
+      () =>
+        new CatalogClient({
+          headers: { "X-Test": "a\r\nb" },
+          fetch: mockFetch(() => json({})).fetch,
+          accountName: ACCOUNT,
+        })
+    ).toThrow("Invalid CRLF sequence in header value");
   });
 });
 

@@ -1,6 +1,7 @@
 export {
   ApiError,
   CatalogClient,
+  MAX_INPUT_DEPTH,
   SDK_ENDPOINTS,
   createClient,
   type CatalogItem,
@@ -16,6 +17,7 @@ export {
   type ListParams,
   type QueryValue,
   type RequestOptions,
+  type TokenProvider,
   type TypeFieldInfo,
   type USqlAssembly,
   type USqlAssemblyClr,
@@ -53,6 +55,10 @@ export {
   type USqlView,
   type USqlViewList,
 } from "./client";
+
+export { DEFAULT_LIMITS, UNSAFE_KEYS, assertBoundedInput, assertSafeKeys, type InputLimits } from "./security";
+
+export { MAX_INPUT_CHARS, prepareInput, redactOutput, type PreparedInput } from "./guard";
 
 export {
   MCP_SERVER,
