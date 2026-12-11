@@ -1,25 +1,5 @@
 import { z } from "zod";
-import {
-  NetworkWatcherClient,
-  type AvailableProvidersList,
-  type AzureReachabilityReport,
-  type ConnectionMonitorListResult,
-  type ConnectionMonitorQueryResult,
-  type ConnectionMonitorResult,
-  type ConnectivityInformation,
-  type FlowLogInformation,
-  type NetworkConfigurationDiagnosticResponse,
-  type NetworkWatcher,
-  type NetworkWatcherListResult,
-  type NextHopResult,
-  type PacketCaptureListResult,
-  type PacketCaptureQueryStatusResult,
-  type PacketCaptureResult,
-  type SecurityGroupViewResult,
-  type Topology,
-  type TroubleshootingResult,
-  type VerificationIPFlowResult,
-} from "./client";
+import { SDK_ENDPOINTS, methodName, type NetworkWatcherClient, type RequestOptions } from "./client";
 import { MAX_BODY_DEPTH, safeText, sanitizeJson } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
@@ -44,16 +24,6 @@ export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
   readonly inputSchema: Schema;
   readonly handler: (input: unknown) => Promise<McpToolResult>;
 }
-
-/** Shared path constants mirroring the OpenAPI document. */
-export const SUBSCRIPTION_WATCHERS_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers";
-export const WATCHERS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
-export const WATCHER_PATH = `${WATCHERS_PATH}/{networkWatcherName}`;
-export const MONITORS_PATH = `${WATCHER_PATH}/connectionMonitors`;
-export const MONITOR_PATH = `${MONITORS_PATH}/{connectionMonitorName}`;
-export const CAPTURES_PATH = `${WATCHER_PATH}/packetCaptures`;
-export const CAPTURE_PATH = `${CAPTURES_PATH}/{packetCaptureName}`;
 
 /** Maximum string length accepted by any MCP input field. */
 const MAX_STRING = 512;
@@ -131,46 +101,23 @@ const jsonObjectSchema = z
     walk(record, 0);
   });
 
-const subscriptionSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
-
-const groupSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const watcherSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    networkWatcherName: networkWatcherNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const monitorSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    networkWatcherName: networkWatcherNameSchema,
-    connectionMonitorName: connectionMonitorNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const captureSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    networkWatcherName: networkWatcherNameSchema,
-    packetCaptureName: packetCaptureNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+/** Base parameter schema for a route, derived from the path parameters it declares. */
+function baseSchema(path: string): z.ZodObject<Record<string, z.ZodTypeAny>> {
+  const shape: Record<string, z.ZodTypeAny> = { subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema };
+  if (path.includes("{resourceGroupName}")) {
+    shape.resourceGroupName = resourceGroupNameSchema;
+  }
+  if (path.includes("{networkWatcherName}")) {
+    shape.networkWatcherName = networkWatcherNameSchema;
+  }
+  if (path.includes("{connectionMonitorName}")) {
+    shape.connectionMonitorName = connectionMonitorNameSchema;
+  }
+  if (path.includes("{packetCaptureName}")) {
+    shape.packetCaptureName = packetCaptureNameSchema;
+  }
+  return z.object(shape).strict();
+}
 
 const subResourceSchema = z
   .object({ id: z.string().max(MAX_STRING).optional().describe("Resource ID") })
@@ -397,6 +344,33 @@ const topologyBodySchema = z
   .strict()
   .describe("Parameters that define the representation of topology");
 
+/** Request body schema per operation that accepts one. */
+const BODY_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  NetworkWatchers_CreateOrUpdate: networkWatcherBodySchema,
+  NetworkWatchers_UpdateTags: tagsBodySchema,
+  NetworkWatchers_ListAvailableProviders: availableProvidersBodySchema,
+  NetworkWatchers_GetAzureReachabilityReport: azureReachabilityBodySchema,
+  NetworkWatchers_SetFlowLogConfiguration: flowLogBodySchema,
+  NetworkWatchers_GetFlowLogStatus: flowLogStatusBodySchema,
+  NetworkWatchers_CheckConnectivity: connectivityBodySchema,
+  NetworkWatchers_VerifyIPFlow: ipFlowBodySchema,
+  NetworkWatchers_GetNetworkConfigurationDiagnostic: diagnosticBodySchema,
+  NetworkWatchers_GetNextHop: nextHopBodySchema,
+  NetworkWatchers_GetVMSecurityRules: securityGroupViewBodySchema,
+  NetworkWatchers_GetTopology: topologyBodySchema,
+  NetworkWatchers_GetTroubleshooting: troubleshootBodySchema,
+  NetworkWatchers_GetTroubleshootingResult: troubleshootQueryBodySchema,
+  ConnectionMonitors_CreateOrUpdate: connectionMonitorBodySchema,
+  PacketCaptures_Create: packetCaptureBodySchema,
+};
+
+/** `NetworkWatchers_GetNextHop` becomes `network_watchers_get_next_hop`. */
+function toolName(operationId: string): string {
+  const method = methodName(operationId);
+  const snake = method.replace(/([A-Z])/g, (char) => `_${char.toLowerCase()}`);
+  return snake.replace(/^_/, "");
+}
+
 /** Narrow an unknown thrown value to something carrying an HTTP status. */
 function readStatus(value: unknown): number {
   if (typeof value === "object" && value !== null) {
@@ -467,507 +441,29 @@ function makeTool<Schema extends z.ZodTypeAny>(definition: ToolDefinition<Schema
   };
 }
 
+/** Operation method table of a client, used to wire tool handlers. */
+type OperationTable = Record<string, (params: unknown, options?: RequestOptions) => Promise<unknown>>;
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[] {
-  return [
-    makeTool({
-      name: "network_watchers_list_all",
-      description: "Gets all network watchers by subscription.",
-      method: "GET",
-      path: SUBSCRIPTION_WATCHERS_PATH,
-      operationId: "NetworkWatchers_ListAll",
-      inputSchema: subscriptionSchema,
-      execute: (p): Promise<NetworkWatcherListResult> =>
-        client.networkWatchersListAll({ subscriptionId: p.subscriptionId, apiVersion: p.apiVersion }),
-    }),
-    makeTool({
-      name: "network_watchers_list",
-      description: "Gets all network watchers by resource group.",
-      method: "GET",
-      path: WATCHERS_PATH,
-      operationId: "NetworkWatchers_List",
-      inputSchema: groupSchema,
-      execute: (p): Promise<NetworkWatcherListResult> =>
-        client.networkWatchersList({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get",
-      description: "Gets the specified network watcher by resource group.",
-      method: "GET",
-      path: WATCHER_PATH,
-      operationId: "NetworkWatchers_Get",
-      inputSchema: watcherSchema,
-      execute: (p): Promise<NetworkWatcher> =>
-        client.networkWatchersGet({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_create_or_update",
-      description: "Creates or updates a network watcher in the specified resource group.",
-      method: "PUT",
-      path: WATCHER_PATH,
-      operationId: "NetworkWatchers_CreateOrUpdate",
-      inputSchema: watcherSchema.extend({ body: networkWatcherBodySchema }),
-      execute: (p): Promise<NetworkWatcher> =>
-        client.networkWatchersCreateOrUpdate({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_update_tags",
-      description: "Updates a network watcher tags.",
-      method: "PATCH",
-      path: WATCHER_PATH,
-      operationId: "NetworkWatchers_UpdateTags",
-      inputSchema: watcherSchema.extend({ body: tagsBodySchema }),
-      execute: (p): Promise<NetworkWatcher> =>
-        client.networkWatchersUpdateTags({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_delete",
-      description: "Deletes the specified network watcher resource.",
-      method: "DELETE",
-      path: WATCHER_PATH,
-      operationId: "NetworkWatchers_Delete",
-      inputSchema: watcherSchema,
-      execute: async (p): Promise<null> => {
-        await client.networkWatchersDelete({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
+  const table = client as unknown as OperationTable;
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const body = BODY_SCHEMAS[endpoint.operationId];
+    const inputSchema = body === undefined ? baseSchema(endpoint.path) : baseSchema(endpoint.path).extend({ body });
+    const operation = table[methodName(endpoint.operationId)];
+    return makeTool({
+      name: toolName(endpoint.operationId),
+      description: `${endpoint.operationId.replace(/_/g, " ")} (${endpoint.method} ${endpoint.path})`,
+      method: endpoint.method,
+      path: endpoint.path,
+      operationId: endpoint.operationId,
+      inputSchema,
+      execute: (parsed): Promise<unknown> => {
+        if (operation === undefined) {
+          return Promise.reject(new Error("Unknown operation"));
+        }
+        return operation(parsed);
       },
-    }),
-    makeTool({
-      name: "network_watchers_list_available_providers",
-      description: "Lists all available internet service providers for a specified Azure region.",
-      method: "POST",
-      path: `${WATCHER_PATH}/availableProvidersList`,
-      operationId: "NetworkWatchers_ListAvailableProviders",
-      inputSchema: watcherSchema.extend({ body: availableProvidersBodySchema }),
-      execute: (p): Promise<AvailableProvidersList> =>
-        client.networkWatchersListAvailableProviders({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_azure_reachability_report",
-      description: "Gets the relative latency score for internet service providers from a specified location to Azure regions.",
-      method: "POST",
-      path: `${WATCHER_PATH}/azureReachabilityReport`,
-      operationId: "NetworkWatchers_GetAzureReachabilityReport",
-      inputSchema: watcherSchema.extend({ body: azureReachabilityBodySchema }),
-      execute: (p): Promise<AzureReachabilityReport> =>
-        client.networkWatchersGetAzureReachabilityReport({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_set_flow_log_configuration",
-      description: "Configures flow log and traffic analytics (optional) on a specified resource.",
-      method: "POST",
-      path: `${WATCHER_PATH}/configureFlowLog`,
-      operationId: "NetworkWatchers_SetFlowLogConfiguration",
-      inputSchema: watcherSchema.extend({ body: flowLogBodySchema }),
-      execute: (p): Promise<FlowLogInformation> =>
-        client.networkWatchersSetFlowLogConfiguration({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_check_connectivity",
-      description:
-        "Verifies the possibility of establishing a direct TCP connection from a virtual machine to a given endpoint including another VM or an arbitrary remote server.",
-      method: "POST",
-      path: `${WATCHER_PATH}/connectivityCheck`,
-      operationId: "NetworkWatchers_CheckConnectivity",
-      inputSchema: watcherSchema.extend({ body: connectivityBodySchema }),
-      execute: (p): Promise<ConnectivityInformation> =>
-        client.networkWatchersCheckConnectivity({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_verify_ip_flow",
-      description: "Verify IP flow from the specified VM to a location given the currently configured NSG rules.",
-      method: "POST",
-      path: `${WATCHER_PATH}/ipFlowVerify`,
-      operationId: "NetworkWatchers_VerifyIPFlow",
-      inputSchema: watcherSchema.extend({ body: ipFlowBodySchema }),
-      execute: (p): Promise<VerificationIPFlowResult> =>
-        client.networkWatchersVerifyIPFlow({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_network_configuration_diagnostic",
-      description: "Get network configuration diagnostic.",
-      method: "POST",
-      path: `${WATCHER_PATH}/networkConfigurationDiagnostic`,
-      operationId: "NetworkWatchers_GetNetworkConfigurationDiagnostic",
-      inputSchema: watcherSchema.extend({ body: diagnosticBodySchema }),
-      execute: (p): Promise<NetworkConfigurationDiagnosticResponse> =>
-        client.networkWatchersGetNetworkConfigurationDiagnostic({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_next_hop",
-      description: "Gets the next hop from the specified VM.",
-      method: "POST",
-      path: `${WATCHER_PATH}/nextHop`,
-      operationId: "NetworkWatchers_GetNextHop",
-      inputSchema: watcherSchema.extend({ body: nextHopBodySchema }),
-      execute: (p): Promise<NextHopResult> =>
-        client.networkWatchersGetNextHop({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "connection_monitors_list",
-      description: "Lists all connection monitors for the specified Network Watcher.",
-      method: "GET",
-      path: MONITORS_PATH,
-      operationId: "ConnectionMonitors_List",
-      inputSchema: watcherSchema,
-      execute: (p): Promise<ConnectionMonitorListResult> =>
-        client.connectionMonitorsList({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "connection_monitors_get",
-      description: "Gets a connection monitor by name.",
-      method: "GET",
-      path: MONITOR_PATH,
-      operationId: "ConnectionMonitors_Get",
-      inputSchema: monitorSchema,
-      execute: (p): Promise<ConnectionMonitorResult> =>
-        client.connectionMonitorsGet({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "connection_monitors_create_or_update",
-      description: "Create or update a connection monitor.",
-      method: "PUT",
-      path: MONITOR_PATH,
-      operationId: "ConnectionMonitors_CreateOrUpdate",
-      inputSchema: monitorSchema.extend({ body: connectionMonitorBodySchema }),
-      execute: (p): Promise<ConnectionMonitorResult> =>
-        client.connectionMonitorsCreateOrUpdate({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "connection_monitors_delete",
-      description: "Deletes the specified connection monitor.",
-      method: "DELETE",
-      path: MONITOR_PATH,
-      operationId: "ConnectionMonitors_Delete",
-      inputSchema: monitorSchema,
-      execute: async (p): Promise<null> => {
-        await client.connectionMonitorsDelete({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
-      },
-    }),
-    makeTool({
-      name: "connection_monitors_query",
-      description: "Query a snapshot of the most recent connection states.",
-      method: "POST",
-      path: `${MONITOR_PATH}/query`,
-      operationId: "ConnectionMonitors_Query",
-      inputSchema: monitorSchema,
-      execute: (p): Promise<ConnectionMonitorQueryResult> =>
-        client.connectionMonitorsQuery({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "connection_monitors_start",
-      description: "Starts the specified connection monitor.",
-      method: "POST",
-      path: `${MONITOR_PATH}/start`,
-      operationId: "ConnectionMonitors_Start",
-      inputSchema: monitorSchema,
-      execute: async (p): Promise<null> => {
-        await client.connectionMonitorsStart({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
-      },
-    }),
-    makeTool({
-      name: "connection_monitors_stop",
-      description: "Stops the specified connection monitor.",
-      method: "POST",
-      path: `${MONITOR_PATH}/stop`,
-      operationId: "ConnectionMonitors_Stop",
-      inputSchema: monitorSchema,
-      execute: async (p): Promise<null> => {
-        await client.connectionMonitorsStop({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          connectionMonitorName: p.connectionMonitorName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
-      },
-    }),
-    makeTool({
-      name: "packet_captures_list",
-      description: "Lists all packet capture sessions within the specified resource group.",
-      method: "GET",
-      path: CAPTURES_PATH,
-      operationId: "PacketCaptures_List",
-      inputSchema: watcherSchema,
-      execute: (p): Promise<PacketCaptureListResult> =>
-        client.packetCapturesList({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "packet_captures_get",
-      description: "Gets a packet capture session by name.",
-      method: "GET",
-      path: CAPTURE_PATH,
-      operationId: "PacketCaptures_Get",
-      inputSchema: captureSchema,
-      execute: (p): Promise<PacketCaptureResult> =>
-        client.packetCapturesGet({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          packetCaptureName: p.packetCaptureName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "packet_captures_create",
-      description: "Create and start a packet capture on the specified VM.",
-      method: "PUT",
-      path: CAPTURE_PATH,
-      operationId: "PacketCaptures_Create",
-      inputSchema: captureSchema.extend({ body: packetCaptureBodySchema }),
-      execute: (p): Promise<PacketCaptureResult> =>
-        client.packetCapturesCreate({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          packetCaptureName: p.packetCaptureName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "packet_captures_delete",
-      description: "Deletes the specified packet capture session.",
-      method: "DELETE",
-      path: CAPTURE_PATH,
-      operationId: "PacketCaptures_Delete",
-      inputSchema: captureSchema,
-      execute: async (p): Promise<null> => {
-        await client.packetCapturesDelete({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          packetCaptureName: p.packetCaptureName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
-      },
-    }),
-    makeTool({
-      name: "packet_captures_get_status",
-      description: "Query the status of a running packet capture session.",
-      method: "POST",
-      path: `${CAPTURE_PATH}/queryStatus`,
-      operationId: "PacketCaptures_GetStatus",
-      inputSchema: captureSchema,
-      execute: (p): Promise<PacketCaptureQueryStatusResult> =>
-        client.packetCapturesGetStatus({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          packetCaptureName: p.packetCaptureName,
-          apiVersion: p.apiVersion,
-        }),
-    }),
-    makeTool({
-      name: "packet_captures_stop",
-      description: "Stops a specified packet capture session.",
-      method: "POST",
-      path: `${CAPTURE_PATH}/stop`,
-      operationId: "PacketCaptures_Stop",
-      inputSchema: captureSchema,
-      execute: async (p): Promise<null> => {
-        await client.packetCapturesStop({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          packetCaptureName: p.packetCaptureName,
-          apiVersion: p.apiVersion,
-        });
-        return null;
-      },
-    }),
-    makeTool({
-      name: "network_watchers_get_flow_log_status",
-      description: "Queries status of flow log and traffic analytics (optional) on a specified resource.",
-      method: "POST",
-      path: `${WATCHER_PATH}/queryFlowLogStatus`,
-      operationId: "NetworkWatchers_GetFlowLogStatus",
-      inputSchema: watcherSchema.extend({ body: flowLogStatusBodySchema }),
-      execute: (p): Promise<FlowLogInformation> =>
-        client.networkWatchersGetFlowLogStatus({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_troubleshooting_result",
-      description: "Get the last completed troubleshooting result on a specified resource.",
-      method: "POST",
-      path: `${WATCHER_PATH}/queryTroubleshootResult`,
-      operationId: "NetworkWatchers_GetTroubleshootingResult",
-      inputSchema: watcherSchema.extend({ body: troubleshootQueryBodySchema }),
-      execute: (p): Promise<TroubleshootingResult> =>
-        client.networkWatchersGetTroubleshootingResult({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_vm_security_rules",
-      description: "Gets the configured and effective security group rules on the specified VM.",
-      method: "POST",
-      path: `${WATCHER_PATH}/securityGroupView`,
-      operationId: "NetworkWatchers_GetVMSecurityRules",
-      inputSchema: watcherSchema.extend({ body: securityGroupViewBodySchema }),
-      execute: (p): Promise<SecurityGroupViewResult> =>
-        client.networkWatchersGetVMSecurityRules({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_topology",
-      description: "Gets the current network topology by resource group.",
-      method: "POST",
-      path: `${WATCHER_PATH}/topology`,
-      operationId: "NetworkWatchers_GetTopology",
-      inputSchema: watcherSchema.extend({ body: topologyBodySchema }),
-      execute: (p): Promise<Topology> =>
-        client.networkWatchersGetTopology({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-    makeTool({
-      name: "network_watchers_get_troubleshooting",
-      description: "Initiate troubleshooting on a specified resource.",
-      method: "POST",
-      path: `${WATCHER_PATH}/troubleshoot`,
-      operationId: "NetworkWatchers_GetTroubleshooting",
-      inputSchema: watcherSchema.extend({ body: troubleshootBodySchema }),
-      execute: (p): Promise<TroubleshootingResult> =>
-        client.networkWatchersGetTroubleshooting({
-          subscriptionId: p.subscriptionId,
-          resourceGroupName: p.resourceGroupName,
-          networkWatcherName: p.networkWatcherName,
-          apiVersion: p.apiVersion,
-          body: p.body,
-        }),
-    }),
-  ];
+    });
+  });
 }
