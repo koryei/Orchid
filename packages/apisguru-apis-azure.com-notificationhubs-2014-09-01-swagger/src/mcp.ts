@@ -49,47 +49,96 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-notificationhubs-2014-09-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+const MAX_NAME = 512;
+const MAX_TEXT = 4_096;
+const MAX_TAGS = 64;
+const MAX_RULES = 32;
+const MAX_INPUT_DEPTH = 16;
+const MAX_INPUT_NODES = 4_096;
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
 const NS_COLLECTION =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}" +
   "/providers/Microsoft.NotificationHubs/namespaces/{namespaceName}";
 const HUB_COLLECTION = `${NS_COLLECTION}/notificationHubs/{notificationHubName}`;
 
+/**
+ * Reject oversized, deeply nested, or prototype-polluting MCP inputs before
+ * any schema work happens, so hostile payloads cannot drive ReDoS or stack
+ * exhaustion in the Zod validators.
+ */
+function assertSafeInput(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES || current.depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input exceeds maximum size or nesting depth");
+    }
+    const node = current.node;
+    if (typeof node === "string" && node.length > MAX_TEXT) {
+      throw new Error("Input string exceeds maximum length");
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        stack.push({ node: child, depth: current.depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      for (const [key, child] of Object.entries(node)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          throw new Error("Input contains a forbidden object key");
+        }
+        stack.push({ node: child, depth: current.depth + 1 });
+      }
+    }
+  }
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Client API version query parameter, e.g. 2014-09-01");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(MAX_NAME)
   .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+const resourceGroupNameSchema = z.string().min(1).max(MAX_NAME).describe("The name of the resource group");
 
-const namespaceNameSchema = z.string().min(1).describe("The namespace name");
+const namespaceNameSchema = z.string().min(1).max(MAX_NAME).describe("The namespace name");
 
-const notificationHubNameSchema = z.string().min(1).describe("The notification hub name");
+const notificationHubNameSchema = z.string().min(1).max(MAX_NAME).describe("The notification hub name");
 
 const authorizationRuleNameSchema = z
   .string()
   .min(1)
+  .max(MAX_NAME)
   .describe("The authorization rule name");
 
 const operationStatusLinkSchema = z
   .string()
   .min(1)
+  .max(2_048)
   .describe("Location value returned by the begin operation");
 
 const tagsSchema = z
-  .record(z.string())
+  .record(z.string().max(MAX_NAME), z.string().max(MAX_TEXT))
+  .refine((tags) => Object.keys(tags).length <= MAX_TAGS, "Too many tags")
   .optional()
   .describe("Resource tags as a string map");
 
 const checkAvailabilityParametersSchema = z
   .object({
-    name: z.string().min(1).describe("The namespace or notification hub name to check"),
-    location: z.string().optional().describe("The datacenter location"),
+    name: z.string().min(1).max(MAX_NAME).describe("The namespace or notification hub name to check"),
+    location: z.string().max(MAX_NAME).optional().describe("The datacenter location"),
     isAvailiable: z.boolean().optional().describe("True when the name is available"),
     tags: tagsSchema,
   })
@@ -98,24 +147,24 @@ const checkAvailabilityParametersSchema = z
 
 const namespacePropertiesSchema = z
   .object({
-    name: z.string().optional(),
-    region: z.string().optional().describe("Targeted region for the namespace"),
-    status: z.string().optional(),
-    createdAt: z.string().optional(),
+    name: z.string().max(MAX_NAME).optional(),
+    region: z.string().max(MAX_NAME).optional().describe("Targeted region for the namespace"),
+    status: z.string().max(MAX_NAME).optional(),
+    createdAt: z.string().max(MAX_NAME).optional(),
     critical: z.boolean().optional(),
     enabled: z.boolean().optional(),
     namespaceType: z.enum(["Messaging", "NotificationHub"]).optional(),
-    provisioningState: z.string().optional(),
-    scaleUnit: z.string().optional(),
-    serviceBusEndpoint: z.string().optional(),
-    subscriptionId: z.string().optional(),
+    provisioningState: z.string().max(MAX_NAME).optional(),
+    scaleUnit: z.string().max(MAX_NAME).optional(),
+    serviceBusEndpoint: z.string().max(MAX_TEXT).optional(),
+    subscriptionId: z.string().max(MAX_NAME).optional(),
   })
   .strict()
   .describe("Namespace properties");
 
 const namespaceCreateOrUpdateSchema = z
   .object({
-    location: z.string().min(1).describe("Namespace data center location"),
+    location: z.string().min(1).max(MAX_NAME).describe("Namespace data center location"),
     properties: namespacePropertiesSchema,
     tags: tagsSchema,
   })
@@ -126,15 +175,15 @@ const accessRightsSchema = z.enum(["Manage", "Send", "Listen"]);
 
 const rulePropertiesSchema = z
   .object({
-    claimType: z.string().optional(),
-    claimValue: z.string().optional(),
-    createdTime: z.string().optional(),
-    keyName: z.string().optional(),
-    modifiedTime: z.string().optional(),
-    primaryKey: z.string().optional(),
-    secondaryKey: z.string().optional(),
+    claimType: z.string().max(MAX_NAME).optional(),
+    claimValue: z.string().max(MAX_TEXT).optional(),
+    createdTime: z.string().max(MAX_NAME).optional(),
+    keyName: z.string().max(MAX_NAME).optional(),
+    modifiedTime: z.string().max(MAX_NAME).optional(),
+    primaryKey: z.string().max(MAX_TEXT).optional(),
+    secondaryKey: z.string().max(MAX_TEXT).optional(),
     revision: z.number().int().optional(),
-    rights: z.array(accessRightsSchema).optional(),
+    rights: z.array(accessRightsSchema).max(3).optional(),
   })
   .strict()
   .describe("Shared access authorization rule properties");
@@ -142,22 +191,27 @@ const rulePropertiesSchema = z
 const ruleCreateOrUpdateSchema = z
   .object({
     properties: rulePropertiesSchema,
-    location: z.string().optional(),
-    name: z.string().optional(),
+    location: z.string().max(MAX_NAME).optional(),
+    name: z.string().max(MAX_NAME).optional(),
   })
   .strict()
   .describe("Parameters supplied to the create or update authorization rule operations");
 
 const credentialSchema = z
-  .object({ properties: z.record(z.unknown()).optional() })
+  .object({
+    properties: z
+      .record(z.string().max(64), z.string().max(MAX_TEXT))
+      .refine((entries) => Object.keys(entries).length <= MAX_TAGS, "Too many credential entries")
+      .optional(),
+  })
   .strict()
   .describe("Notification hub credential payload");
 
 const notificationHubPropertiesSchema = z
   .object({
-    name: z.string().optional(),
-    registrationTtl: z.string().optional(),
-    authorizationRules: z.array(rulePropertiesSchema).optional(),
+    name: z.string().max(MAX_NAME).optional(),
+    registrationTtl: z.string().max(MAX_NAME).optional(),
+    authorizationRules: z.array(rulePropertiesSchema).max(MAX_RULES).optional(),
     apnsCredential: credentialSchema.optional(),
     wnsCredential: credentialSchema.optional(),
     gcmCredential: credentialSchema.optional(),
@@ -170,7 +224,7 @@ const notificationHubPropertiesSchema = z
 
 const notificationHubCreateOrUpdateSchema = z
   .object({
-    location: z.string().min(1).describe("Notification hub data center location"),
+    location: z.string().min(1).max(MAX_NAME).describe("Notification hub data center location"),
     properties: notificationHubPropertiesSchema,
     tags: tagsSchema,
   })
@@ -207,6 +261,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -623,7 +682,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     },
     {
       name: "notification_hubs_create_or_update_authorization_rule",
-      description: `Creates or updates an authorization rule for a notification hub from PUT ${HUB_COLLECTION}/AuthorizationRules/{authorizationRuleName}.`,
+      description: `Creates an authorization rule for a notification hub from PUT ${HUB_COLLECTION}/AuthorizationRules/{authorizationRuleName}.`,
       method: "PUT",
       path: `${HUB_COLLECTION}/AuthorizationRules/{authorizationRuleName}`,
       operationId: "NotificationHubs_CreateOrUpdateAuthorizationRule",

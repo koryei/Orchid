@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-notificationhubs-2014-09-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hardened against hostile input: SSRF/origin override, path traversal,
+ * prototype pollution, CRLF header injection, oversized/deeply nested
+ * payloads, bearer-token leakage in errors, and concurrent token refresh races.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -331,6 +335,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Single-flight bearer token provider used when `accessToken` is absent.
+   * Concurrent requests share one in-flight refresh, never a stampede.
+   */
+  refreshToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -400,21 +409,74 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2014-09-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_SEGMENT_LENGTH = 512;
+const MAX_BODY_LENGTH = 1_048_576;
+const MAX_HEADER_LENGTH = 8_192;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const NS_ROOT =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}" +
   "/providers/Microsoft.NotificationHubs/namespaces/{namespaceName}";
 const HUB_ROOT = `${NS_ROOT}/notificationHubs/{notificationHubName}`;
 
+/** Scrub credentials from anything that may end up in an error message. */
+function redact(text: string): string {
+  return text
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
+    .replace(/(SharedAccessKey=)[^;&\s"']+/gi, "$1[redacted]")
+    .replace(/([?&]sig=)[^&\s"']+/gi, "$1[redacted]");
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+function decodeFully(value: string, label: string): string {
+  let probe = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(probe);
+    } catch {
+      throw new Error(`Malformed percent-encoding in path parameter: ${label}`);
+    }
+    if (next === probe) {
+      return probe;
+    }
+    probe = next;
+  }
+  return probe;
+}
+
 function segment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
+  }
+  if (value.length > MAX_SEGMENT_LENGTH) {
+    throw new Error(`Path parameter too long: ${label}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Control character in path parameter: ${label}`);
+  }
+  if (/[\\/]/.test(value)) {
+    throw new Error(`Path traversal blocked in parameter: ${label}`);
+  }
+  const decoded = decodeFully(value, label);
+  if (decoded === "." || decoded === ".." || /[\\/]/.test(decoded) || /[\u0000-\u001f\u007f]/.test(decoded)) {
+    throw new Error(`Path traversal blocked in parameter: ${label}`);
   }
   return encodeURIComponent(value);
 }
@@ -425,18 +487,54 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function assertBounded(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > 20_000 || current.depth > 32) {
+      throw new ApiError("Response payload exceeds size or nesting limits", 0, undefined);
+    }
+    const node = current.node;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        stack.push({ node: child, depth: current.depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      for (const child of Object.values(node)) {
+        stack.push({ node: child, depth: current.depth + 1 });
+      }
+    }
+  }
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_BODY_LENGTH) {
+    throw new ApiError("Response body too large", ok ? 200 : 0, undefined);
+  }
+  const source = ok ? text : redact(text);
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(source, (key, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redact(text.slice(0, 512)));
     }
-    return text;
+    return source;
   }
+  assertBounded(parsed);
+  return parsed;
+}
+
+function sanitizeBody(body: unknown): string {
+  return JSON.stringify(body, (key, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
 }
 
 /**
@@ -450,16 +548,20 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private pendingRefresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.refreshToken = options.refreshToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -467,18 +569,30 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a URL for a known endpoint path (absolute http(s) targets allowed). */
+  /** Build a URL for a known endpoint path (same-origin absolute targets only). */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    let baseOrigin: string;
+    try {
+      baseOrigin = new URL(base).origin;
+    } catch {
+      throw new Error("Invalid base URL");
+    }
     const absolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(path);
     const url = absolute ? new URL(path) : new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (!absolute && url.origin !== new URL(base).origin) {
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials are not allowed");
+    }
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (FORBIDDEN_KEYS.has(key) || /[\r\n\u0000]/.test(key)) {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -763,6 +877,9 @@ export class OrchidClient {
     if (params.operationStatusLink.length === 0) {
       throw new Error("Missing required path parameter: operationStatusLink");
     }
+    if (!/^https?:\/\//i.test(params.operationStatusLink)) {
+      throw new Error("Unsupported protocol for operationStatusLink");
+    }
     return this.request<unknown>("GET", params.operationStatusLink, {}, undefined, options);
   }
 
@@ -790,6 +907,34 @@ export class OrchidClient {
     return `${this.hubPath(params)}/AuthorizationRules/${segment(params.authorizationRuleName, "authorizationRuleName")}`;
   }
 
+  /** Single-flight bearer token acquisition (concurrent callers share one refresh). */
+  private async bearerToken(): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return this.accessToken;
+    }
+    if (this.refreshToken === undefined) {
+      return undefined;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.pendingRefresh === null) {
+      const refresh = this.refreshToken;
+      this.pendingRefresh = refresh().then(
+        (token) => {
+          this.cachedToken = token;
+          this.pendingRefresh = null;
+          return token;
+        },
+        (error: unknown) => {
+          this.pendingRefresh = null;
+          throw error;
+        }
+      );
+    }
+    return this.pendingRefresh;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -798,7 +943,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    const label = url.pathname;
+    const label = redact(url.pathname);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -809,16 +954,17 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.bearerToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = sanitizeBody(body);
         }
 
         const response = await this.fetchFn(url, init);
