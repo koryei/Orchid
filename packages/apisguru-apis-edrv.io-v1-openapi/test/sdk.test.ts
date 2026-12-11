@@ -1,52 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EdrvApiError, EdrvClient, SDK_ENDPOINTS, buildUrl } from "../src/client";
-import type { JsonValue } from "../src/client";
 import { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "../src/mcp";
-
-interface RecordedCall {
-  url: string;
-  method: string;
-  headers: Headers;
-  body: BodyInit | null | undefined;
-}
-
-type Responder = (call: RecordedCall, index: number) => Response | Promise<Response>;
-
-/**
- * Stateful mock HTTP transport: records every call and replays a scripted
- * sequence of responses so retry/backoff behaviour can be asserted.
- */
-function mockTransport(responder: Responder): { fetch: typeof globalThis.fetch; calls: RecordedCall[] } {
-  const calls: RecordedCall[] = [];
-  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const call: RecordedCall = {
-      url: String(input),
-      method: init?.method ?? "GET",
-      headers: new Headers(init?.headers),
-      body: init?.body,
-    };
-    calls.push(call);
-    return responder(call, calls.length - 1);
-  };
-  return { fetch: fetchImpl as typeof globalThis.fetch, calls };
-}
-
-function jsonResponse(status: number, payload: JsonValue, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-function makeClient(fetchImpl: typeof globalThis.fetch, extra: { maxRetries?: number; baseDelayMs?: number } = {}): EdrvClient {
-  return new EdrvClient({
-    baseUrl: "https://api.edrv.io",
-    token: "test-token",
-    fetch: fetchImpl,
-    maxRetries: extra.maxRetries ?? 0,
-    baseDelayMs: extra.baseDelayMs ?? 1,
-  });
-}
+import { jsonResponse, makeClient, mockTransport } from "./support/mock";
 
 describe("EdrvClient", () => {
   test("getChargeStations issues an authenticated GET with query filters", async () => {

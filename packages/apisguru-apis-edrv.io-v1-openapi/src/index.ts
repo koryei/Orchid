@@ -1,7 +1,17 @@
 /**
  * Public entry point for the eDRV API v1 SDK and MCP server.
  */
-export { EdrvClient, EdrvApiError, SDK_ENDPOINTS, buildUrl } from "./client";
+export {
+  EdrvClient,
+  EdrvApiError,
+  EdrvTimeoutError,
+  EdrvAbortError,
+  EdrvNetworkError,
+  EdrvParseError,
+  SDK_ENDPOINTS,
+  buildUrl,
+  parseRetryAfter,
+} from "./client";
 export type {
   SdkEndpoint,
   EdrvClientOptions,

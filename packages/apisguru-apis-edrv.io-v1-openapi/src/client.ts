@@ -6,6 +6,13 @@
  *
  * {@link SDK_ENDPOINTS} declares 100% of the operations in
  * `specs/valid/apisguru-apis-edrv.io-v1-openapi.json`.
+ *
+ * Resilience model:
+ * - `429` honours `Retry-After` (delta seconds or HTTP-date) and falls back to
+ *   exponential backoff when the header is absent.
+ * - `502`/`503`/`504` and transport failures are retried with exponential backoff.
+ * - Every attempt is bounded by an `AbortController` timeout.
+ * - Token acquisition is single-flight: concurrent requests share one refresh.
  */
 
 /** A single OpenAPI operation exposed by this SDK. */
@@ -357,6 +364,10 @@ export interface EdrvClientOptions {
   maxRetries?: number;
   /** Base backoff in milliseconds, defaults to 50. */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff sleep in milliseconds, defaults to 30000. */
+  maxDelayMs?: number;
+  /** Upper bound applied to a server supplied `Retry-After` hint, defaults to 5000. */
+  maxRetryAfterMs?: number;
   /** Per-attempt timeout in milliseconds, defaults to 15000. */
   timeoutMs?: number;
 }
@@ -367,6 +378,8 @@ export interface RequestOptions {
   query?: Query;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Caller supplied abort signal; aborts the attempt and any pending backoff. */
+  signal?: AbortSignal;
 }
 
 /** Error thrown for any non-2xx response or transport failure. */
@@ -378,6 +391,46 @@ export class EdrvApiError extends Error {
   constructor(message: string, status: number, body: JsonValue) {
     super(message);
     this.name = "EdrvApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** Error thrown when a single attempt exceeds the configured timeout. */
+export class EdrvTimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "EdrvTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller aborts a request. */
+export class EdrvAbortError extends Error {
+  constructor(message = "Request aborted") {
+    super(message);
+    this.name = "EdrvAbortError";
+  }
+}
+
+/** Error thrown when the transport itself fails (DNS, socket reset, offline). */
+export class EdrvNetworkError extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "EdrvNetworkError";
+  }
+}
+
+/** Error thrown when a successful response body is not valid JSON. */
+export class EdrvParseError extends Error {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(status: number, body: string) {
+    super(`Malformed JSON response body (HTTP ${status})`);
+    this.name = "EdrvParseError";
     this.status = status;
     this.body = body;
   }
@@ -438,26 +491,86 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Req
   return url.toString();
 }
 
-function parseBody(text: string): JsonValue {
-  if (text.length === 0) {
-    return null;
-  }
+function tryParseJson(text: string): JsonValue | undefined {
   try {
     return JSON.parse(text) as JsonValue;
   } catch {
-    return text;
+    return undefined;
   }
+}
+
+function parseSuccessBody(text: string, status: number, contentType: string): JsonValue {
+  if (text.trim().length === 0) {
+    return null;
+  }
+  const parsed = tryParseJson(text);
+  if (parsed !== undefined) {
+    return parsed;
+  }
+  if (contentType === "" || contentType.includes("json")) {
+    throw new EdrvParseError(status, text);
+  }
+  return text;
+}
+
+function parseErrorBody(text: string): JsonValue {
+  if (text.trim().length === 0) {
+    return null;
+  }
+  const parsed = tryParseJson(text);
+  return parsed === undefined ? text : parsed;
+}
+
+/**
+ * Parses a `Retry-After` header value, which may be delta-seconds or an
+ * HTTP-date. Returns milliseconds, or `undefined` when absent/unparseable.
+ */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : undefined;
+  }
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) {
+    return undefined;
+  }
+  const delta = timestamp - now;
+  return delta > 0 ? delta : undefined;
 }
 
 function isRetryable(err: unknown): boolean {
   if (err instanceof EdrvApiError) {
     return RETRYABLE_STATUS.has(err.status);
   }
-  return err instanceof Error;
+  return err instanceof EdrvTimeoutError || err instanceof EdrvNetworkError;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /** Typed client for the eDRV API v1. */
@@ -469,7 +582,10 @@ export class EdrvClient {
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly timeoutMs: number;
+  private tokenFlight: Promise<string | undefined> | null = null;
 
   constructor(options: EdrvClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -479,23 +595,68 @@ export class EdrvClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 30_000;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 5_000;
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
-  /** Low-level JSON transport with retries, timeouts and abort support. */
+  /**
+   * Single-flight token acquisition: concurrent callers awaiting a refresh
+   * share exactly one supplier invocation, and the flight is cleared once it
+   * settles so the next request refreshes again.
+   */
+  private resolveToken(force = false): Promise<string | undefined> | string | undefined {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    const supplier = this.tokenSupplier;
+    if (!supplier) {
+      return undefined;
+    }
+    if (force) {
+      this.tokenFlight = null;
+    }
+    if (this.tokenFlight) {
+      return this.tokenFlight;
+    }
+    const flight = Promise.resolve()
+      .then(() => supplier())
+      .finally(() => {
+        if (this.tokenFlight === flight) {
+          this.tokenFlight = null;
+        }
+      });
+    this.tokenFlight = flight;
+    return flight;
+  }
+
+  /** Low-level JSON transport with retries, timeouts, abort support and 401 re-auth. */
   async request<T = JsonValue>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, opts.query);
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.attempt<T>(method, url, opts);
       } catch (err) {
+        if (opts.signal?.aborted) {
+          throw err;
+        }
+        const canReauth = err instanceof EdrvApiError && err.status === 401 && this.token === undefined && this.tokenSupplier !== undefined;
+        if (canReauth && attempt < this.maxRetries) {
+          this.resolveToken(true);
+          continue;
+        }
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
         }
-        const hinted = err instanceof EdrvApiError && err.retryAfterMs !== undefined ? err.retryAfterMs : this.baseDelayMs * (attempt + 1);
-        await sleep(hinted);
+        const hinted = err instanceof EdrvApiError && err.retryAfterMs !== undefined ? err.retryAfterMs : this.backoffMs(attempt);
+        await sleep(hinted, opts.signal);
       }
     }
+  }
+
+  /** Exponential backoff with a hard ceiling; deterministic so tests can assert it. */
+  private backoffMs(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
   }
 
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
@@ -508,7 +669,7 @@ export class EdrvClient {
         headers.set(key, rejectHeaderInjection(value));
       }
     }
-    const bearer = this.token ?? (this.tokenSupplier ? await this.tokenSupplier() : undefined);
+    const bearer = await this.resolveToken();
     if (bearer) {
       headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
     }
@@ -522,22 +683,50 @@ export class EdrvClient {
       }
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let timedOut = false;
+    const onExternalAbort = (): void => controller.abort();
+    if (opts.signal) {
+      if (opts.signal.aborted) {
+        throw new EdrvAbortError("Request aborted before it was sent");
+      }
+      opts.signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       const text = await response.text();
-      const parsed = parseBody(text);
+      const contentType = response.headers.get("content-type") ?? "";
       if (response.ok) {
-        return parsed as T;
+        return parseSuccessBody(text, response.status, contentType) as T;
       }
-      const error = new EdrvApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
+      const error = new EdrvApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parseErrorBody(text));
+      const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+      if (RETRYABLE_STATUS.has(response.status) && retryAfter !== undefined) {
+        error.retryAfterMs = Math.min(retryAfter, this.maxRetryAfterMs);
       }
       throw error;
+    } catch (err) {
+      if (timedOut) {
+        throw new EdrvTimeoutError(this.timeoutMs);
+      }
+      if (opts.signal?.aborted) {
+        throw new EdrvAbortError("Request aborted by caller");
+      }
+      if (err instanceof EdrvApiError || err instanceof EdrvParseError) {
+        throw err;
+      }
+      if (err instanceof Error && err.name === "AbortError") {
+        throw new EdrvAbortError("Request aborted by the transport");
+      }
+      throw new EdrvNetworkError(`Network request failed: ${method} ${url}`, err);
     } finally {
       clearTimeout(timer);
+      if (opts.signal) {
+        opts.signal.removeEventListener("abort", onExternalAbort);
+      }
     }
   }
 
