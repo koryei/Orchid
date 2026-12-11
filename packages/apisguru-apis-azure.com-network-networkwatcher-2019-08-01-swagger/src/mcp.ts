@@ -393,6 +393,21 @@ const topologyBodySchema = z
   .strict()
   .describe("Parameters that define the representation of topology");
 
+// Parameter + body compositions are built once, never per call.
+const watcherTagsSchema = watcherSchema.extend({ body: tagsBodySchema }).strict();
+const watcherCreateSchema = watcherSchema.extend({ body: networkWatcherBodySchema }).strict();
+const watcherProvidersSchema = watcherSchema.extend({ body: availableProvidersListBodySchema }).strict();
+const watcherReachabilitySchema = watcherSchema.extend({ body: azureReachabilityReportBodySchema }).strict();
+const watcherFlowLogSchema = watcherSchema.extend({ body: flowLogInformationBodySchema }).strict();
+const watcherConnectivitySchema = watcherSchema.extend({ body: connectivityBodySchema }).strict();
+const watcherIpFlowSchema = watcherSchema.extend({ body: ipFlowVerifyBodySchema }).strict();
+const watcherDiagnosticSchema = watcherSchema.extend({ body: networkConfigurationDiagnosticBodySchema }).strict();
+const watcherNextHopSchema = watcherSchema.extend({ body: nextHopBodySchema }).strict();
+const captureCreateSchema = captureSchema.extend({ body: packetCaptureBodySchema }).strict();
+const watcherTargetSchema = watcherSchema.extend({ body: targetResourceIdBodySchema }).strict();
+const watcherTroubleshootSchema = watcherSchema.extend({ body: troubleshootingBodySchema }).strict();
+const watcherTopologySchema = watcherSchema.extend({ body: topologyBodySchema }).strict();
+
 // ---------------------------------------------------------------------------
 // Result plumbing
 // ---------------------------------------------------------------------------
@@ -431,15 +446,6 @@ function guardInput(input: unknown): string | null {
   if (input === null || typeof input !== "object") {
     return null;
   }
-  let serialized: string;
-  try {
-    serialized = JSON.stringify(input);
-  } catch {
-    return "MCP input is not serializable";
-  }
-  if (serialized.length > MAX_MCP_INPUT_CHARS) {
-    return "MCP input too large";
-  }
   try {
     assertSafePayload(input, "mcp input");
   } catch (error) {
@@ -457,14 +463,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   if (rejected !== null) {
     return { content: [{ type: "text", text: rejected }], isError: true };
   }
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -545,19 +549,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: WATCHER,
       operationId: "NetworkWatchers_UpdateTags",
-      inputSchema: watcherSchema.extend({ body: tagsBodySchema }).strict(),
+      inputSchema: watcherTagsSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: tagsBodySchema }).strict(),
-          input,
-          async (p): Promise<NetworkWatcher> =>
-            client.networkWatchersUpdateTags({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTagsSchema, input, async (p): Promise<NetworkWatcher> =>
+          client.networkWatchersUpdateTags({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -566,19 +567,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: WATCHER,
       operationId: "NetworkWatchers_CreateOrUpdate",
-      inputSchema: watcherSchema.extend({ body: networkWatcherBodySchema }).strict(),
+      inputSchema: watcherCreateSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: networkWatcherBodySchema }).strict(),
-          input,
-          async (p): Promise<NetworkWatcher> =>
-            client.networkWatchersCreateOrUpdate({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherCreateSchema, input, async (p): Promise<NetworkWatcher> =>
+          client.networkWatchersCreateOrUpdate({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -587,19 +585,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/availableProvidersList`,
       operationId: "NetworkWatchers_ListAvailableProviders",
-      inputSchema: watcherSchema.extend({ body: availableProvidersListBodySchema }).strict(),
+      inputSchema: watcherProvidersSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: availableProvidersListBodySchema }).strict(),
-          input,
-          async (p): Promise<AvailableProvidersList> =>
-            client.networkWatchersListAvailableProviders({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherProvidersSchema, input, async (p): Promise<AvailableProvidersList> =>
+          client.networkWatchersListAvailableProviders({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -608,19 +603,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/azureReachabilityReport`,
       operationId: "NetworkWatchers_GetAzureReachabilityReport",
-      inputSchema: watcherSchema.extend({ body: azureReachabilityReportBodySchema }).strict(),
+      inputSchema: watcherReachabilitySchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: azureReachabilityReportBodySchema }).strict(),
-          input,
-          async (p): Promise<AzureReachabilityReport> =>
-            client.networkWatchersGetAzureReachabilityReport({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherReachabilitySchema, input, async (p): Promise<AzureReachabilityReport> =>
+          client.networkWatchersGetAzureReachabilityReport({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -629,19 +621,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/configureFlowLog`,
       operationId: "NetworkWatchers_SetFlowLogConfiguration",
-      inputSchema: watcherSchema.extend({ body: flowLogInformationBodySchema }).strict(),
+      inputSchema: watcherFlowLogSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: flowLogInformationBodySchema }).strict(),
-          input,
-          async (p): Promise<FlowLogInformation> =>
-            client.networkWatchersSetFlowLogConfiguration({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherFlowLogSchema, input, async (p): Promise<FlowLogInformation> =>
+          client.networkWatchersSetFlowLogConfiguration({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -650,19 +639,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/connectivityCheck`,
       operationId: "NetworkWatchers_CheckConnectivity",
-      inputSchema: watcherSchema.extend({ body: connectivityBodySchema }).strict(),
+      inputSchema: watcherConnectivitySchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: connectivityBodySchema }).strict(),
-          input,
-          async (p): Promise<ConnectivityInformation> =>
-            client.networkWatchersCheckConnectivity({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherConnectivitySchema, input, async (p): Promise<ConnectivityInformation> =>
+          client.networkWatchersCheckConnectivity({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -671,19 +657,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/ipFlowVerify`,
       operationId: "NetworkWatchers_VerifyIPFlow",
-      inputSchema: watcherSchema.extend({ body: ipFlowVerifyBodySchema }).strict(),
+      inputSchema: watcherIpFlowSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: ipFlowVerifyBodySchema }).strict(),
-          input,
-          async (p): Promise<VerificationIPFlowResult> =>
-            client.networkWatchersVerifyIPFlow({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherIpFlowSchema, input, async (p): Promise<VerificationIPFlowResult> =>
+          client.networkWatchersVerifyIPFlow({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -692,19 +675,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/networkConfigurationDiagnostic`,
       operationId: "NetworkWatchers_GetNetworkConfigurationDiagnostic",
-      inputSchema: watcherSchema.extend({ body: networkConfigurationDiagnosticBodySchema }).strict(),
+      inputSchema: watcherDiagnosticSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: networkConfigurationDiagnosticBodySchema }).strict(),
-          input,
-          async (p): Promise<NetworkConfigurationDiagnosticResponse> =>
-            client.networkWatchersGetNetworkConfigurationDiagnostic({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherDiagnosticSchema, input, async (p): Promise<NetworkConfigurationDiagnosticResponse> =>
+          client.networkWatchersGetNetworkConfigurationDiagnostic({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -713,19 +693,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/nextHop`,
       operationId: "NetworkWatchers_GetNextHop",
-      inputSchema: watcherSchema.extend({ body: nextHopBodySchema }).strict(),
+      inputSchema: watcherNextHopSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: nextHopBodySchema }).strict(),
-          input,
-          async (p): Promise<NextHopResult> =>
-            client.networkWatchersGetNextHop({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherNextHopSchema, input, async (p): Promise<NextHopResult> =>
+          client.networkWatchersGetNextHop({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -787,20 +764,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: CAPTURE,
       operationId: "PacketCaptures_Create",
-      inputSchema: captureSchema.extend({ body: packetCaptureBodySchema }).strict(),
+      inputSchema: captureCreateSchema,
       handler: (input) =>
-        run(
-          captureSchema.extend({ body: packetCaptureBodySchema }).strict(),
-          input,
-          async (p): Promise<PacketCaptureResult> =>
-            client.packetCapturesCreate({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              packetCaptureName: p.packetCaptureName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(captureCreateSchema, input, async (p): Promise<PacketCaptureResult> =>
+          client.packetCapturesCreate({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            packetCaptureName: p.packetCaptureName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -845,19 +819,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/queryFlowLogStatus`,
       operationId: "NetworkWatchers_GetFlowLogStatus",
-      inputSchema: watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
+      inputSchema: watcherTargetSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
-          input,
-          async (p): Promise<FlowLogInformation> =>
-            client.networkWatchersGetFlowLogStatus({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTargetSchema, input, async (p): Promise<FlowLogInformation> =>
+          client.networkWatchersGetFlowLogStatus({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -866,19 +837,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/queryTroubleshootResult`,
       operationId: "NetworkWatchers_GetTroubleshootingResult",
-      inputSchema: watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
+      inputSchema: watcherTargetSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
-          input,
-          async (p): Promise<TroubleshootingResult> =>
-            client.networkWatchersGetTroubleshootingResult({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTargetSchema, input, async (p): Promise<TroubleshootingResult> =>
+          client.networkWatchersGetTroubleshootingResult({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -887,19 +855,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/securityGroupView`,
       operationId: "NetworkWatchers_GetVMSecurityRules",
-      inputSchema: watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
+      inputSchema: watcherTargetSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: targetResourceIdBodySchema }).strict(),
-          input,
-          async (p): Promise<SecurityGroupViewResult> =>
-            client.networkWatchersGetVMSecurityRules({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTargetSchema, input, async (p): Promise<SecurityGroupViewResult> =>
+          client.networkWatchersGetVMSecurityRules({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -908,19 +873,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/topology`,
       operationId: "NetworkWatchers_GetTopology",
-      inputSchema: watcherSchema.extend({ body: topologyBodySchema }).strict(),
+      inputSchema: watcherTopologySchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: topologyBodySchema }).strict(),
-          input,
-          async (p): Promise<Topology> =>
-            client.networkWatchersGetTopology({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTopologySchema, input, async (p): Promise<Topology> =>
+          client.networkWatchersGetTopology({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
     {
@@ -929,19 +891,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${WATCHER}/troubleshoot`,
       operationId: "NetworkWatchers_GetTroubleshooting",
-      inputSchema: watcherSchema.extend({ body: troubleshootingBodySchema }).strict(),
+      inputSchema: watcherTroubleshootSchema,
       handler: (input) =>
-        run(
-          watcherSchema.extend({ body: troubleshootingBodySchema }).strict(),
-          input,
-          async (p): Promise<TroubleshootingResult> =>
-            client.networkWatchersGetTroubleshooting({
-              subscriptionId: p.subscriptionId,
-              resourceGroupName: p.resourceGroupName,
-              networkWatcherName: p.networkWatcherName,
-              apiVersion: p.apiVersion,
-              body: p.body,
-            })
+        run(watcherTroubleshootSchema, input, async (p): Promise<TroubleshootingResult> =>
+          client.networkWatchersGetTroubleshooting({
+            subscriptionId: p.subscriptionId,
+            resourceGroupName: p.resourceGroupName,
+            networkWatcherName: p.networkWatcherName,
+            apiVersion: p.apiVersion,
+            body: p.body,
+          })
         ),
     },
   ];
@@ -950,6 +909,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map<string, McpTool>();
+  for (const tool of tools) {
+    byName.set(tool.name, tool);
+  }
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -961,7 +924,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, 128)}` }], isError: true };
       }

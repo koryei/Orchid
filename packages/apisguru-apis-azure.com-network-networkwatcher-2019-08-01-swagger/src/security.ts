@@ -23,6 +23,17 @@ export const MAX_RESPONSE_DEPTH = 64;
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
+/** Allocation-free scan for CRLF/control characters. */
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** True when a key could mutate an object prototype when merged downstream. */
 export function isDangerousKey(key: string): boolean {
   return DANGEROUS_KEYS.has(key);
@@ -41,7 +52,7 @@ export function sanitizeHeaderValue(value: string, label: string): string {
   if (value.length > MAX_HEADER_VALUE_LENGTH) {
     throw new Error(`Header value too long: ${label}`);
   }
-  if (CONTROL_CHARS_RE.test(value)) {
+  if (hasControlChars(value)) {
     throw new Error(`Invalid CRLF sequence in header value: ${label}`);
   }
   return value;
@@ -97,13 +108,14 @@ export function encodeSegment(value: string, label: string): string {
   if (value.length > MAX_PATH_SEGMENT_LENGTH) {
     throw new Error(`Path parameter too long: ${label}`);
   }
+  if (value.indexOf("%") < 0) {
+    if (value.includes("..") || value.includes("/") || value.includes("\\") || hasControlChars(value)) {
+      throw new Error(`Invalid path parameter: ${label}`);
+    }
+    return encodeURIComponent(value);
+  }
   const decoded = decodeRepeated(value);
-  if (
-    decoded.includes("..") ||
-    decoded.includes("/") ||
-    decoded.includes("\\") ||
-    CONTROL_CHARS_RE.test(decoded)
-  ) {
+  if (decoded.includes("..") || decoded.includes("/") || decoded.includes("\\") || hasControlChars(decoded)) {
     throw new Error(`Invalid path parameter: ${label}`);
   }
   return encodeURIComponent(value);
@@ -111,10 +123,10 @@ export function encodeSegment(value: string, label: string): string {
 
 /** Validate a query string key/value pair before it reaches the URL. */
 export function assertQueryEntry(key: string, value: string): void {
-  if (key.length === 0 || key.length > 128 || isDangerousKey(key) || CONTROL_CHARS_RE.test(key)) {
+  if (key.length === 0 || key.length > 128 || isDangerousKey(key) || hasControlChars(key)) {
     throw new Error("Invalid query parameter name");
   }
-  if (value.length > 2048 || CONTROL_CHARS_RE.test(value)) {
+  if (value.length > 2048 || hasControlChars(value)) {
     throw new Error(`Invalid query parameter value: ${key}`);
   }
 }
@@ -148,26 +160,37 @@ export function assertSafePayload(value: unknown, label: string, depth = 0): voi
   }
 }
 
-function assertMaxDepth(value: unknown, depth: number): void {
+const DANGEROUS_KEY_RE = /^(?:__proto__|constructor|prototype)$/;
+
+/** Depth-check and strip prototype keys in a single pass (no reviver). */
+function sanitizeParsed(value: unknown, depth: number): unknown {
   if (depth > MAX_RESPONSE_DEPTH) {
     throw new Error("JSON payload nesting too deep");
   }
   if (value === null || typeof value !== "object") {
-    return;
+    return value;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      value[i] = sanitizeParsed(value[i], depth + 1);
+    }
+    return value;
   }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    assertMaxDepth(record[key], depth + 1);
+    if (DANGEROUS_KEY_RE.test(key)) {
+      delete record[key];
+      continue;
+    }
+    record[key] = sanitizeParsed(record[key], depth + 1);
   }
+  return record;
 }
 
 /** Parse JSON while dropping `__proto__`/`constructor`/`prototype` keys. */
 export function parseJsonSafely(text: string): unknown {
-  const parsed: unknown = JSON.parse(text, (key: string, value: unknown) =>
-    isDangerousKey(key) ? undefined : value
-  );
-  assertMaxDepth(parsed, 0);
-  return parsed;
+  const parsed: unknown = JSON.parse(text);
+  return sanitizeParsed(parsed, 0);
 }
 
 /** Replace a secret (access token) inside free-form text. */
@@ -184,20 +207,45 @@ export function redactValue(value: unknown, secret: string | undefined, depth = 
     return value;
   }
   if (typeof value === "string") {
-    return redactSecret(value, secret);
+    return value.includes(secret) ? redactSecret(value, secret) : value;
   }
   if (value === null || typeof value !== "object") {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, secret, depth + 1));
+    let out: unknown[] | undefined;
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      const next = redactValue(item, secret, depth + 1);
+      if (next !== item && out === undefined) {
+        out = value.slice(0, i);
+      }
+      if (out !== undefined) {
+        out.push(next);
+      }
+    }
+    return out ?? value;
   }
-  const out: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+  const record = value as Record<string, unknown>;
+  let copy: Record<string, unknown> | undefined;
+  for (const key of Object.keys(record)) {
     if (isDangerousKey(key)) {
+      if (copy === undefined) {
+        copy = { ...record };
+        delete copy[key];
+      } else {
+        delete copy[key];
+      }
       continue;
     }
-    out[key] = redactValue(child, secret, depth + 1);
+    const child = record[key];
+    const next = redactValue(child, secret, depth + 1);
+    if (next !== child) {
+      if (copy === undefined) {
+        copy = { ...record };
+      }
+      copy[key] = next;
+    }
   }
-  return out;
+  return copy ?? record;
 }

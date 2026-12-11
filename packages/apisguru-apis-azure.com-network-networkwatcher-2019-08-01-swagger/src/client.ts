@@ -586,7 +586,6 @@ export interface TroubleshootingResult {
   readonly code?: string;
   readonly results?: readonly TroubleshootingDetails[];
 }
-
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -650,9 +649,12 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -694,11 +696,13 @@ export class OrchidClient {
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headers: readonly (readonly [string, string])[];
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly urlCache = new Map<string, URL>();
+  private readonly headerCache = new Map<string, Headers>();
   private cachedToken: string | undefined;
   private refreshPromise: Promise<string> | undefined;
 
@@ -719,14 +723,16 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  private static validateHeaders(headers: Record<string, string>): Readonly<Record<string, string>> {
-    const validated: Record<string, string> = {};
+  private static validateHeaders(
+    headers: Record<string, string>
+  ): readonly (readonly [string, string])[] {
+    const validated: [string, string][] = [];
     for (const [name, value] of Object.entries(headers)) {
       const key = assertHeaderName(name);
       if (key.toLowerCase() === "authorization") {
         throw new Error("Authorization must be supplied via accessToken");
       }
-      validated[key] = sanitizeHeaderValue(value, key);
+      validated.push([key, sanitizeHeaderValue(value, key)]);
     }
     return validated;
   }
@@ -752,6 +758,43 @@ export class OrchidClient {
     return url;
   }
 
+  /**
+   * Cached request URL for an internal path/version pair. The returned URL is
+   * shared and never mutated, so repeated calls skip URL parsing entirely.
+   */
+  private resolveUrl(path: string, apiVersion: string): URL {
+    const key = `${apiVersion}\u0000${path}`;
+    const cached = this.urlCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const url = this.buildUrl(path, { "api-version": apiVersion });
+    this.urlCache.set(key, url);
+    return url;
+  }
+
+  /** Cached request headers for a token/body combination. */
+  private resolveHeaders(token: string | undefined, withBody: boolean): Headers {
+    const key = `${withBody ? "1" : "0"}\u0000${token ?? ""}`;
+    const cached = this.headerCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const headers = new Headers();
+    for (const [name, value] of this.headers) {
+      headers.set(name, value);
+    }
+    headers.set("Accept", "application/json");
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token, "accessToken")}`);
+    }
+    if (withBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    this.headerCache.set(key, headers);
+    return headers;
+  }
+
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers`. */
   async networkWatchersListAll(
     params: SubscriptionParams,
@@ -760,7 +803,7 @@ export class OrchidClient {
     return this.request<NetworkWatcherListResult>(
       "GET",
       `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network/networkWatchers`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       undefined,
       options
     );
@@ -774,7 +817,7 @@ export class OrchidClient {
     return this.request<NetworkWatcherListResult>(
       "GET",
       this.watchersPath(params),
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       undefined,
       options
     );
@@ -782,7 +825,13 @@ export class OrchidClient {
 
   /** `DELETE .../networkWatchers/{networkWatcherName}`. */
   async networkWatchersDelete(params: NetworkWatcherParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", this.watcherPath(params), this.query(params), undefined, options);
+    return this.request<void>(
+      "DELETE",
+      this.watcherPath(params),
+      params.apiVersion ?? this.apiVersion,
+      undefined,
+      options
+    );
   }
 
   /** `GET .../networkWatchers/{networkWatcherName}`. */
@@ -790,7 +839,13 @@ export class OrchidClient {
     params: NetworkWatcherParams,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    return this.request<NetworkWatcher>("GET", this.watcherPath(params), this.query(params), undefined, options);
+    return this.request<NetworkWatcher>(
+      "GET",
+      this.watcherPath(params),
+      params.apiVersion ?? this.apiVersion,
+      undefined,
+      options
+    );
   }
 
   /** `PATCH .../networkWatchers/{networkWatcherName}`. */
@@ -801,7 +856,7 @@ export class OrchidClient {
     return this.request<NetworkWatcher>(
       "PATCH",
       this.watcherPath(params),
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -812,7 +867,13 @@ export class OrchidClient {
     params: NetworkWatcherParams & { body: NetworkWatcher },
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    return this.request<NetworkWatcher>("PUT", this.watcherPath(params), this.query(params), params.body, options);
+    return this.request<NetworkWatcher>(
+      "PUT",
+      this.watcherPath(params),
+      params.apiVersion ?? this.apiVersion,
+      params.body,
+      options
+    );
   }
 
   /** `POST .../networkWatchers/{networkWatcherName}/availableProvidersList`. */
@@ -823,7 +884,7 @@ export class OrchidClient {
     return this.request<AvailableProvidersList>(
       "POST",
       `${this.watcherPath(params)}/availableProvidersList`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -837,7 +898,7 @@ export class OrchidClient {
     return this.request<AzureReachabilityReport>(
       "POST",
       `${this.watcherPath(params)}/azureReachabilityReport`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -851,7 +912,7 @@ export class OrchidClient {
     return this.request<FlowLogInformation>(
       "POST",
       `${this.watcherPath(params)}/configureFlowLog`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -865,7 +926,7 @@ export class OrchidClient {
     return this.request<ConnectivityInformation>(
       "POST",
       `${this.watcherPath(params)}/connectivityCheck`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -879,7 +940,7 @@ export class OrchidClient {
     return this.request<VerificationIPFlowResult>(
       "POST",
       `${this.watcherPath(params)}/ipFlowVerify`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -893,7 +954,7 @@ export class OrchidClient {
     return this.request<NetworkConfigurationDiagnosticResponse>(
       "POST",
       `${this.watcherPath(params)}/networkConfigurationDiagnostic`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -907,7 +968,7 @@ export class OrchidClient {
     return this.request<NextHopResult>(
       "POST",
       `${this.watcherPath(params)}/nextHop`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -921,7 +982,7 @@ export class OrchidClient {
     return this.request<PacketCaptureListResult>(
       "GET",
       this.capturesPath(params),
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       undefined,
       options
     );
@@ -929,7 +990,13 @@ export class OrchidClient {
 
   /** `DELETE .../packetCaptures/{packetCaptureName}`. */
   async packetCapturesDelete(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", this.capturePath(params), this.query(params), undefined, options);
+    return this.request<void>(
+      "DELETE",
+      this.capturePath(params),
+      params.apiVersion ?? this.apiVersion,
+      undefined,
+      options
+    );
   }
 
   /** `GET .../packetCaptures/{packetCaptureName}`. */
@@ -940,7 +1007,7 @@ export class OrchidClient {
     return this.request<PacketCaptureResult>(
       "GET",
       this.capturePath(params),
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       undefined,
       options
     );
@@ -954,7 +1021,7 @@ export class OrchidClient {
     return this.request<PacketCaptureResult>(
       "PUT",
       this.capturePath(params),
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -968,7 +1035,7 @@ export class OrchidClient {
     return this.request<PacketCaptureQueryStatusResult>(
       "POST",
       `${this.capturePath(params)}/queryStatus`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       undefined,
       options
     );
@@ -976,7 +1043,13 @@ export class OrchidClient {
 
   /** `POST .../packetCaptures/{packetCaptureName}/stop`. */
   async packetCapturesStop(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${this.capturePath(params)}/stop`, this.query(params), undefined, options);
+    return this.request<void>(
+      "POST",
+      `${this.capturePath(params)}/stop`,
+      params.apiVersion ?? this.apiVersion,
+      undefined,
+      options
+    );
   }
 
   /** `POST .../networkWatchers/{networkWatcherName}/queryFlowLogStatus`. */
@@ -987,7 +1060,7 @@ export class OrchidClient {
     return this.request<FlowLogInformation>(
       "POST",
       `${this.watcherPath(params)}/queryFlowLogStatus`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -1001,7 +1074,7 @@ export class OrchidClient {
     return this.request<TroubleshootingResult>(
       "POST",
       `${this.watcherPath(params)}/queryTroubleshootResult`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -1015,7 +1088,7 @@ export class OrchidClient {
     return this.request<SecurityGroupViewResult>(
       "POST",
       `${this.watcherPath(params)}/securityGroupView`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -1029,7 +1102,7 @@ export class OrchidClient {
     return this.request<Topology>(
       "POST",
       `${this.watcherPath(params)}/topology`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
@@ -1043,14 +1116,10 @@ export class OrchidClient {
     return this.request<TroubleshootingResult>(
       "POST",
       `${this.watcherPath(params)}/troubleshoot`,
-      this.query(params),
+      params.apiVersion ?? this.apiVersion,
       params.body,
       options
     );
-  }
-
-  private query(params: SubscriptionParams): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
   }
 
   private watchersPath(params: ResourceGroupParams): string {
@@ -1117,7 +1186,8 @@ export class OrchidClient {
     serialized: string | undefined,
     options: RequestOptions
   ): Promise<AttemptOutcome<T>> {
-    if (isAborted(options.signal)) {
+    const signal = options.signal;
+    if (isAborted(signal)) {
       throw callerAbortError(method, path);
     }
     const controller = new AbortController();
@@ -1127,21 +1197,13 @@ export class OrchidClient {
       controller.abort();
     }, this.timeoutMs);
     const forwardAbort = (): void => controller.abort();
-    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    signal?.addEventListener("abort", forwardAbort, { once: true });
     let token: string | undefined;
     try {
-      token = await this.resolveToken();
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(assertHeaderName(key), sanitizeHeaderValue(value, key));
-      }
-      headers.set("Accept", "application/json");
-      if (token !== undefined) {
-        headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token, "accessToken")}`);
-      }
+      token = this.tokenProvider === undefined ? this.accessToken : await this.resolveToken();
+      const headers = this.resolveHeaders(token, serialized !== undefined);
       const init: RequestInit = { method, headers, signal: controller.signal };
       if (serialized !== undefined) {
-        headers.set("Content-Type", "application/json");
         init.body = serialized;
       }
 
@@ -1155,7 +1217,7 @@ export class OrchidClient {
       if (response.status === 401 && this.tokenProvider !== undefined) {
         return { kind: "unauthorized", token };
       }
-      if (RETRYABLE_STATUS.has(response.status)) {
+      if (isRetryableStatus(response.status)) {
         return { kind: "retryable", status: response.status, body: parsed, delayMs: this.retryDelay(response) };
       }
       throw new ApiError(
@@ -1167,7 +1229,7 @@ export class OrchidClient {
       if (error instanceof ApiError) {
         throw error;
       }
-      if (isAborted(options.signal)) {
+      if (isAborted(signal)) {
         throw callerAbortError(method, path);
       }
       if (timedOut) {
@@ -1179,18 +1241,18 @@ export class OrchidClient {
       return { kind: "network", error: new Error(`Network failure for ${method} ${path}`) };
     } finally {
       clearTimeout(timer);
-      options.signal?.removeEventListener("abort", forwardAbort);
+      signal?.removeEventListener("abort", forwardAbort);
     }
   }
 
   private async request<T>(
     method: HttpMethod,
     path: string,
-    query: Record<string, QueryValue>,
+    apiVersion: string,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
+    const url = this.resolveUrl(path, apiVersion);
     if (body !== undefined) {
       assertSafePayload(body, `${method} ${path}`);
     }
@@ -1242,6 +1304,9 @@ export class OrchidClient {
     }
     try {
       const parsed = parseJsonSafely(text);
+      if (token === undefined || token.length < 4 || text.indexOf(token) < 0) {
+        return parsed;
+      }
       return redactValue(parsed, token);
     } catch {
       if (ok) {
