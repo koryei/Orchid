@@ -44,3 +44,28 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  SecureClient,
+  SECURE_MCP_TOOLS,
+  createSecureMcpServer,
+  hardenSchema,
+  hardenTools,
+} from "./hardened";
+
+export {
+  MAX_INPUT_CHARS,
+  MAX_INPUT_DEPTH,
+  MAX_PARAM_COUNT,
+  MAX_PARAM_LENGTH,
+  assertSameOrigin,
+  assertSafeBaseUrl,
+  assertSafeInput,
+  assertSafeParam,
+  assertSafePathValue,
+  hasPollutingKey,
+  keepsPathPrefix,
+  redactSecrets,
+  sanitizeHeaderValue,
+  valueDepth,
+} from "./security";
