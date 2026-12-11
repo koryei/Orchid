@@ -751,11 +751,20 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Runtime shape of a generated operation method. */
+type OperationMethod = (
+  this: KmsClient,
+  input?: JsonObject,
+  options?: RequestOptions
+) => Promise<unknown>;
+
 /**
  * Client for the AWS Key Management Service API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place; the 50 endpoint methods are installed on the prototype from
+ * {@link OPERATION_IDS} so the bundle carries a single compact route table
+ * instead of 50 near-identical wrappers.
  */
 export class KmsClient {
   private readonly baseUrl: string;
@@ -764,6 +773,19 @@ export class KmsClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+
+  static {
+    const proto = KmsClient.prototype as unknown as Record<string, OperationMethod>;
+    for (const operationId of OPERATION_IDS) {
+      proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+        this: KmsClient,
+        input: JsonObject = {},
+        options?: RequestOptions
+      ): Promise<unknown> {
+        return this.invoke(operationId, input, options);
+      };
+    }
+  }
 
   constructor(config: KmsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -788,7 +810,6 @@ export class KmsClient {
     const url = this.buildUrl(targetPath(operationId));
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -808,8 +829,7 @@ export class KmsClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
@@ -817,13 +837,8 @@ export class KmsClient {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
-        throw new KmsApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed
-        );
+        throw new KmsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
       } catch (error) {
-        lastError = error;
         if (error instanceof KmsApiError) {
           throw error;
         }
@@ -837,348 +852,137 @@ export class KmsClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw new KmsApiError(`Retries exhausted for ${operationId}`, 0, undefined);
   }
+}
 
-  /** Cancels the deletion of a KMS key. */
+/** Typed operation surface installed on {@link KmsClient} at load time. */
+export interface KmsClient {
   cancelKeyDeletion(
     input: CancelKeyDeletionRequest,
     options?: RequestOptions
-  ): Promise<CancelKeyDeletionResponse> {
-    return this.invoke("CancelKeyDeletion", input, options);
-  }
-
-  /** Connects or reconnects a custom key store to its backing key store. */
+  ): Promise<CancelKeyDeletionResponse>;
   connectCustomKeyStore(
     input: ConnectCustomKeyStoreRequest,
     options?: RequestOptions
-  ): Promise<ConnectCustomKeyStoreResponse> {
-    return this.invoke("ConnectCustomKeyStore", input, options);
-  }
-
-  /** Creates a friendly name for a KMS key. */
-  createAlias(input: CreateAliasRequest, options?: RequestOptions): Promise<CreateAliasResponse> {
-    return this.invoke("CreateAlias", input, options);
-  }
-
-  /** Creates a custom key store backed by a key store that you own. */
+  ): Promise<ConnectCustomKeyStoreResponse>;
+  createAlias(input: CreateAliasRequest, options?: RequestOptions): Promise<CreateAliasResponse>;
   createCustomKeyStore(
     input: CreateCustomKeyStoreRequest,
     options?: RequestOptions
-  ): Promise<CreateCustomKeyStoreResponse> {
-    return this.invoke("CreateCustomKeyStore", input, options);
-  }
-
-  /** Adds a grant to a KMS key. */
-  createGrant(input: CreateGrantRequest, options?: RequestOptions): Promise<CreateGrantResponse> {
-    return this.invoke("CreateGrant", input, options);
-  }
-
-  /** Creates a unique customer managed KMS key. */
-  createKey(input: CreateKeyRequest = {}, options?: RequestOptions): Promise<CreateKeyResponse> {
-    return this.invoke("CreateKey", input, options);
-  }
-
-  /** Decrypts ciphertext that was encrypted by a KMS key. */
-  decrypt(input: DecryptRequest, options?: RequestOptions): Promise<DecryptResponse> {
-    return this.invoke("Decrypt", input, options);
-  }
-
-  /** Deletes the specified alias. */
-  deleteAlias(input: DeleteAliasRequest, options?: RequestOptions): Promise<DeleteAliasResponse> {
-    return this.invoke("DeleteAlias", input, options);
-  }
-
-  /** Deletes a custom key store. */
+  ): Promise<CreateCustomKeyStoreResponse>;
+  createGrant(input: CreateGrantRequest, options?: RequestOptions): Promise<CreateGrantResponse>;
+  createKey(input?: CreateKeyRequest, options?: RequestOptions): Promise<CreateKeyResponse>;
+  decrypt(input: DecryptRequest, options?: RequestOptions): Promise<DecryptResponse>;
+  deleteAlias(input: DeleteAliasRequest, options?: RequestOptions): Promise<DeleteAliasResponse>;
   deleteCustomKeyStore(
     input: DeleteCustomKeyStoreRequest,
     options?: RequestOptions
-  ): Promise<DeleteCustomKeyStoreResponse> {
-    return this.invoke("DeleteCustomKeyStore", input, options);
-  }
-
-  /** Deletes previously imported key material. */
+  ): Promise<DeleteCustomKeyStoreResponse>;
   deleteImportedKeyMaterial(
     input: DeleteImportedKeyMaterialRequest,
     options?: RequestOptions
-  ): Promise<DeleteImportedKeyMaterialResponse> {
-    return this.invoke("DeleteImportedKeyMaterial", input, options);
-  }
-
-  /** Gets information about custom key stores in the account and Region. */
+  ): Promise<DeleteImportedKeyMaterialResponse>;
   describeCustomKeyStores(
-    input: DescribeCustomKeyStoresRequest = {},
+    input?: DescribeCustomKeyStoresRequest,
     options?: RequestOptions
-  ): Promise<DescribeCustomKeyStoresResponse> {
-    return this.invoke("DescribeCustomKeyStores", input, options);
-  }
-
-  /** Provides detailed information about a KMS key. */
-  describeKey(input: DescribeKeyRequest, options?: RequestOptions): Promise<DescribeKeyResponse> {
-    return this.invoke("DescribeKey", input, options);
-  }
-
-  /** Sets the state of a KMS key to disabled. */
-  disableKey(input: DisableKeyRequest, options?: RequestOptions): Promise<DisableKeyResponse> {
-    return this.invoke("DisableKey", input, options);
-  }
-
-  /** Disables automatic rotation of the key material of a KMS key. */
+  ): Promise<DescribeCustomKeyStoresResponse>;
+  describeKey(input: DescribeKeyRequest, options?: RequestOptions): Promise<DescribeKeyResponse>;
+  disableKey(input: DisableKeyRequest, options?: RequestOptions): Promise<DisableKeyResponse>;
   disableKeyRotation(
     input: DisableKeyRotationRequest,
     options?: RequestOptions
-  ): Promise<DisableKeyRotationResponse> {
-    return this.invoke("DisableKeyRotation", input, options);
-  }
-
-  /** Disconnects a custom key store from its backing key store. */
+  ): Promise<DisableKeyRotationResponse>;
   disconnectCustomKeyStore(
     input: DisconnectCustomKeyStoreRequest,
     options?: RequestOptions
-  ): Promise<DisconnectCustomKeyStoreResponse> {
-    return this.invoke("DisconnectCustomKeyStore", input, options);
-  }
-
-  /** Sets the key state of a KMS key to enabled. */
-  enableKey(input: EnableKeyRequest, options?: RequestOptions): Promise<EnableKeyResponse> {
-    return this.invoke("EnableKey", input, options);
-  }
-
-  /** Enables automatic rotation of the key material of a KMS key. */
+  ): Promise<DisconnectCustomKeyStoreResponse>;
+  enableKey(input: EnableKeyRequest, options?: RequestOptions): Promise<EnableKeyResponse>;
   enableKeyRotation(
     input: EnableKeyRotationRequest,
     options?: RequestOptions
-  ): Promise<EnableKeyRotationResponse> {
-    return this.invoke("EnableKeyRotation", input, options);
-  }
-
-  /** Encrypts plaintext of up to 4,096 bytes using a KMS key. */
-  encrypt(input: EncryptRequest, options?: RequestOptions): Promise<EncryptResponse> {
-    return this.invoke("Encrypt", input, options);
-  }
-
-  /** Returns a unique symmetric data key for use outside of KMS. */
+  ): Promise<EnableKeyRotationResponse>;
+  encrypt(input: EncryptRequest, options?: RequestOptions): Promise<EncryptResponse>;
   generateDataKey(
     input: GenerateDataKeyRequest,
     options?: RequestOptions
-  ): Promise<GenerateDataKeyResponse> {
-    return this.invoke("GenerateDataKey", input, options);
-  }
-
-  /** Returns a unique asymmetric data key pair for use outside of KMS. */
+  ): Promise<GenerateDataKeyResponse>;
   generateDataKeyPair(
     input: GenerateDataKeyPairRequest,
     options?: RequestOptions
-  ): Promise<GenerateDataKeyPairResponse> {
-    return this.invoke("GenerateDataKeyPair", input, options);
-  }
-
-  /** Returns a data key pair without the plaintext private key. */
+  ): Promise<GenerateDataKeyPairResponse>;
   generateDataKeyPairWithoutPlaintext(
     input: GenerateDataKeyPairWithoutPlaintextRequest,
     options?: RequestOptions
-  ): Promise<GenerateDataKeyPairWithoutPlaintextResponse> {
-    return this.invoke("GenerateDataKeyPairWithoutPlaintext", input, options);
-  }
-
-  /** Returns an encrypted data key without a plaintext copy. */
+  ): Promise<GenerateDataKeyPairWithoutPlaintextResponse>;
   generateDataKeyWithoutPlaintext(
     input: GenerateDataKeyWithoutPlaintextRequest,
     options?: RequestOptions
-  ): Promise<GenerateDataKeyWithoutPlaintextResponse> {
-    return this.invoke("GenerateDataKeyWithoutPlaintext", input, options);
-  }
-
-  /** Generates an HMAC for a message using an HMAC KMS key. */
-  generateMac(input: GenerateMacRequest, options?: RequestOptions): Promise<GenerateMacResponse> {
-    return this.invoke("GenerateMac", input, options);
-  }
-
-  /** Returns a cryptographically secure random byte string. */
+  ): Promise<GenerateDataKeyWithoutPlaintextResponse>;
+  generateMac(input: GenerateMacRequest, options?: RequestOptions): Promise<GenerateMacResponse>;
   generateRandom(
-    input: GenerateRandomRequest = {},
+    input?: GenerateRandomRequest,
     options?: RequestOptions
-  ): Promise<GenerateRandomResponse> {
-    return this.invoke("GenerateRandom", input, options);
-  }
-
-  /** Gets a key policy attached to the specified KMS key. */
-  getKeyPolicy(
-    input: GetKeyPolicyRequest,
-    options?: RequestOptions
-  ): Promise<GetKeyPolicyResponse> {
-    return this.invoke("GetKeyPolicy", input, options);
-  }
-
-  /** Gets whether automatic key rotation is enabled for a KMS key. */
+  ): Promise<GenerateRandomResponse>;
+  getKeyPolicy(input: GetKeyPolicyRequest, options?: RequestOptions): Promise<GetKeyPolicyResponse>;
   getKeyRotationStatus(
     input: GetKeyRotationStatusRequest,
     options?: RequestOptions
-  ): Promise<GetKeyRotationStatusResponse> {
-    return this.invoke("GetKeyRotationStatus", input, options);
-  }
-
-  /** Returns the public key and import token needed to import key material. */
+  ): Promise<GetKeyRotationStatusResponse>;
   getParametersForImport(
     input: GetParametersForImportRequest,
     options?: RequestOptions
-  ): Promise<GetParametersForImportResponse> {
-    return this.invoke("GetParametersForImport", input, options);
-  }
-
-  /** Returns the public key of an asymmetric KMS key. */
-  getPublicKey(
-    input: GetPublicKeyRequest,
-    options?: RequestOptions
-  ): Promise<GetPublicKeyResponse> {
-    return this.invoke("GetPublicKey", input, options);
-  }
-
-  /** Imports or reimports key material into an existing KMS key. */
+  ): Promise<GetParametersForImportResponse>;
+  getPublicKey(input: GetPublicKeyRequest, options?: RequestOptions): Promise<GetPublicKeyResponse>;
   importKeyMaterial(
     input: ImportKeyMaterialRequest,
     options?: RequestOptions
-  ): Promise<ImportKeyMaterialResponse> {
-    return this.invoke("ImportKeyMaterial", input, options);
-  }
-
-  /** Gets a list of aliases in the caller's account and Region. */
-  listAliases(
-    input: ListAliasesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListAliasesResponse> {
-    return this.invoke("ListAliases", input, options);
-  }
-
-  /** Gets a list of all grants for the specified KMS key. */
-  listGrants(input: ListGrantsRequest, options?: RequestOptions): Promise<ListGrantsResponse> {
-    return this.invoke("ListGrants", input, options);
-  }
-
-  /** Gets the names of the key policies attached to a KMS key. */
+  ): Promise<ImportKeyMaterialResponse>;
+  listAliases(input?: ListAliasesRequest, options?: RequestOptions): Promise<ListAliasesResponse>;
+  listGrants(input: ListGrantsRequest, options?: RequestOptions): Promise<ListGrantsResponse>;
   listKeyPolicies(
     input: ListKeyPoliciesRequest,
     options?: RequestOptions
-  ): Promise<ListKeyPoliciesResponse> {
-    return this.invoke("ListKeyPolicies", input, options);
-  }
-
-  /** Gets a list of all KMS keys in the caller's account and Region. */
-  listKeys(input: ListKeysRequest = {}, options?: RequestOptions): Promise<ListKeysResponse> {
-    return this.invoke("ListKeys", input, options);
-  }
-
-  /** Returns all tags on the specified KMS key. */
+  ): Promise<ListKeyPoliciesResponse>;
+  listKeys(input?: ListKeysRequest, options?: RequestOptions): Promise<ListKeysResponse>;
   listResourceTags(
     input: ListResourceTagsRequest,
     options?: RequestOptions
-  ): Promise<ListResourceTagsResponse> {
-    return this.invoke("ListResourceTags", input, options);
-  }
-
-  /** Returns grants that the specified principal may retire. */
+  ): Promise<ListResourceTagsResponse>;
   listRetirableGrants(
     input: ListRetirableGrantsRequest,
     options?: RequestOptions
-  ): Promise<ListRetirableGrantsResponse> {
-    return this.invoke("ListRetirableGrants", input, options);
-  }
-
-  /** Attaches a key policy to the specified KMS key. */
-  putKeyPolicy(
-    input: PutKeyPolicyRequest,
-    options?: RequestOptions
-  ): Promise<PutKeyPolicyResponse> {
-    return this.invoke("PutKeyPolicy", input, options);
-  }
-
-  /** Decrypts ciphertext and then reencrypts it entirely within KMS. */
-  reEncrypt(input: ReEncryptRequest, options?: RequestOptions): Promise<ReEncryptResponse> {
-    return this.invoke("ReEncrypt", input, options);
-  }
-
-  /** Replicates a multi-Region key into the specified Region. */
-  replicateKey(
-    input: ReplicateKeyRequest,
-    options?: RequestOptions
-  ): Promise<ReplicateKeyResponse> {
-    return this.invoke("ReplicateKey", input, options);
-  }
-
-  /** Deletes a grant. */
-  retireGrant(input: RetireGrantRequest = {}, options?: RequestOptions): Promise<RetireGrantResponse> {
-    return this.invoke("RetireGrant", input, options);
-  }
-
-  /** Deletes the specified grant by revoking its permissions. */
-  revokeGrant(input: RevokeGrantRequest, options?: RequestOptions): Promise<RevokeGrantResponse> {
-    return this.invoke("RevokeGrant", input, options);
-  }
-
-  /** Schedules the deletion of a KMS key. */
+  ): Promise<ListRetirableGrantsResponse>;
+  putKeyPolicy(input: PutKeyPolicyRequest, options?: RequestOptions): Promise<PutKeyPolicyResponse>;
+  reEncrypt(input: ReEncryptRequest, options?: RequestOptions): Promise<ReEncryptResponse>;
+  replicateKey(input: ReplicateKeyRequest, options?: RequestOptions): Promise<ReplicateKeyResponse>;
+  retireGrant(input?: RetireGrantRequest, options?: RequestOptions): Promise<RetireGrantResponse>;
+  revokeGrant(input: RevokeGrantRequest, options?: RequestOptions): Promise<RevokeGrantResponse>;
   scheduleKeyDeletion(
     input: ScheduleKeyDeletionRequest,
     options?: RequestOptions
-  ): Promise<ScheduleKeyDeletionResponse> {
-    return this.invoke("ScheduleKeyDeletion", input, options);
-  }
-
-  /** Creates a digital signature for a message using an asymmetric KMS key. */
-  sign(input: SignRequest, options?: RequestOptions): Promise<SignResponse> {
-    return this.invoke("Sign", input, options);
-  }
-
-  /** Adds or edits tags on a customer managed key. */
-  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse> {
-    return this.invoke("TagResource", input, options);
-  }
-
-  /** Deletes tags from a customer managed key. */
+  ): Promise<ScheduleKeyDeletionResponse>;
+  sign(input: SignRequest, options?: RequestOptions): Promise<SignResponse>;
+  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse>;
   untagResource(
     input: UntagResourceRequest,
     options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.invoke("UntagResource", input, options);
-  }
-
-  /** Associates an existing KMS alias with a different KMS key. */
-  updateAlias(input: UpdateAliasRequest, options?: RequestOptions): Promise<UpdateAliasResponse> {
-    return this.invoke("UpdateAlias", input, options);
-  }
-
-  /** Changes the properties of a custom key store. */
+  ): Promise<UntagResourceResponse>;
+  updateAlias(input: UpdateAliasRequest, options?: RequestOptions): Promise<UpdateAliasResponse>;
   updateCustomKeyStore(
     input: UpdateCustomKeyStoreRequest,
     options?: RequestOptions
-  ): Promise<UpdateCustomKeyStoreResponse> {
-    return this.invoke("UpdateCustomKeyStore", input, options);
-  }
-
-  /** Updates the description of a KMS key. */
+  ): Promise<UpdateCustomKeyStoreResponse>;
   updateKeyDescription(
     input: UpdateKeyDescriptionRequest,
     options?: RequestOptions
-  ): Promise<UpdateKeyDescriptionResponse> {
-    return this.invoke("UpdateKeyDescription", input, options);
-  }
-
-  /** Changes the primary key of a multi-Region key. */
+  ): Promise<UpdateKeyDescriptionResponse>;
   updatePrimaryRegion(
     input: UpdatePrimaryRegionRequest,
     options?: RequestOptions
-  ): Promise<UpdatePrimaryRegionResponse> {
-    return this.invoke("UpdatePrimaryRegion", input, options);
-  }
-
-  /** Verifies a digital signature generated by the Sign operation. */
-  verify(input: VerifyRequest, options?: RequestOptions): Promise<VerifyResponse> {
-    return this.invoke("Verify", input, options);
-  }
-
-  /** Verifies the HMAC for a message, HMAC KMS key, and MAC algorithm. */
-  verifyMac(input: VerifyMacRequest, options?: RequestOptions): Promise<VerifyMacResponse> {
-    return this.invoke("VerifyMac", input, options);
-  }
+  ): Promise<UpdatePrimaryRegionResponse>;
+  verify(input: VerifyRequest, options?: RequestOptions): Promise<VerifyResponse>;
+  verifyMac(input: VerifyMacRequest, options?: RequestOptions): Promise<VerifyMacResponse>;
 }
 
 /** Creates a client with the given configuration. */
