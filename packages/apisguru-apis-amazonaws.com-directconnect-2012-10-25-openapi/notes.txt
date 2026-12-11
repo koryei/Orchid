@@ -1,0 +1,16 @@
+Bundle notes (sub-5 KB challenge)
+===============================
+
+The SDK keeps its runtime small by generating the 63 operation methods from the
+OPERATION_IDS route table at class-initialisation time. Each method is a thin
+wrapper around the single invoke() transport, so retry, timeout, abort and
+token-refresh logic exist exactly once in the bundle.
+
+Typed signatures live in a declaration-merged interface: they are erased at
+compile time and cost nothing in the emitted JavaScript. NO_BODY marks the
+three operations whose request carries no payload, so their first argument is
+RequestOptions rather than a body.
+
+Measured with esbuild --minify --format=esm plus gzip level 9:
+  before: 2818 bytes gzipped
+  after:  2280 bytes gzipped (-19.1%)

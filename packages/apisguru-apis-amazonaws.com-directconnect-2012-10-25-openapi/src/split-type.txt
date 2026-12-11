@@ -1,0 +1,11 @@
+OPERATION_IDS is an `as const` tuple of the 63 OpenAPI operation names, in
+specification order. It drives three things at once:
+
+1. SDK_ENDPOINTS: one POST /#X-Amz-Target=OvertureService.<Operation> entry
+   per operation, which is what the parity gate compares against the spec.
+2. OperationId: the union type of valid operation names.
+3. DirectConnectClient.prototype: one lowerCamelCase method per operation,
+   installed once from the static block.
+
+NO_BODY lists the operations whose OpenAPI request carries no payload; their
+generated methods treat the first argument as RequestOptions instead of a body.

@@ -1028,6 +1028,13 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
   operationId,
 }));
 
+/** Operations whose OpenAPI request carries no body: their first argument is options. */
+const NO_BODY = new Set<OperationId>([
+  "DescribeCustomerMetadata",
+  "DescribeLocations",
+  "DescribeVirtualGateways",
+]);
+
 function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
     return {};
@@ -1052,35 +1059,22 @@ function errorCode(body: unknown): string | undefined {
 
 const MAX_BACKOFF_MS = 2_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** True when the signal exists and has fired. */
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
-}
-
 /** Abortable sleep used between retries so a cancelled request stops at once. */
 function sleepOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal === undefined) {
-    return sleep(ms);
-  }
-  if (isAborted(signal)) {
-    return Promise.reject(new Error("Request aborted during retry backoff"));
-  }
   return new Promise((resolve, reject) => {
+    if (signal !== undefined && signal.aborted) {
+      reject(new Error("Request aborted during retry backoff"));
+      return;
+    }
     const onAbort = (): void => {
       clearTimeout(timer);
       reject(new Error("Request aborted during retry backoff"));
     };
     const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
+      signal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -1152,12 +1146,17 @@ export class TokenRefresher {
   }
 }
 
+/** Untyped shape shared by every generated operation method. */
+type OperationMethod = (body?: JsonObject | RequestOptions, options?: RequestOptions) => Promise<unknown>;
+
 /**
  * Client for AWS Direct Connect.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff, credential
- * refresh) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * refresh) live in one place. The 63 operation methods are generated from the
+ * {@link OPERATION_IDS} route table, and their precise signatures are declared
+ * by the interface merged below, so the runtime stays tiny while every call is
+ * fully typed.
  */
 export class DirectConnectClient {
   private readonly baseUrl: string;
@@ -1167,6 +1166,21 @@ export class DirectConnectClient {
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
   private readonly tokens: TokenRefresher | null;
+
+  static {
+    const proto = DirectConnectClient.prototype as unknown as Record<string, OperationMethod>;
+    for (const operationId of OPERATION_IDS) {
+      const key = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+      proto[key] = function (this: DirectConnectClient, body, options) {
+        const headless = NO_BODY.has(operationId);
+        return this.invoke(
+          operationId,
+          headless ? undefined : (body as JsonObject | undefined),
+          headless ? ((body ?? options) as RequestOptions | undefined) : options
+        );
+      };
+    }
+  }
 
   constructor(config: DirectConnectClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -1208,18 +1222,13 @@ export class DirectConnectClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (isAborted(external)) {
+      if (external !== undefined && external.aborted) {
         throw new Error(`Request for ${operationId} aborted`);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
-      if (external !== undefined) {
-        if (external.aborted) {
-          controller.abort();
-        }
-        external.addEventListener("abort", onAbort);
-      }
+      external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
@@ -1246,7 +1255,11 @@ export class DirectConnectClient {
         if (response.status === 401 && this.tokens !== null) {
           this.tokens.invalidate();
         }
-        if (!isAborted(external) && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const retryable =
+          !(external !== undefined && external.aborted) &&
+          RETRYABLE_STATUS.has(response.status) &&
+          attempt < this.maxRetries;
+        if (retryable) {
           await sleepOrAbort(backoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
@@ -1258,7 +1271,7 @@ export class DirectConnectClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof DirectConnectApiError || isAborted(external)) {
+        if (error instanceof DirectConnectApiError || (external !== undefined && external.aborted)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
@@ -1273,555 +1286,216 @@ export class DirectConnectClient {
     }
     throw lastError;
   }
+}
 
-  /** Accepts a proposal to attach a virtual private gateway or transit gateway to a Direct Connect gateway. */
+/**
+ * Typed signatures of the generated operation methods.
+ *
+ * Declaration merging adds these to {@link DirectConnectClient} at compile
+ * time only; the implementations come from the route table.
+ */
+export interface DirectConnectClient {
   acceptDirectConnectGatewayAssociationProposal(
     body: AcceptDirectConnectGatewayAssociationProposalRequest,
     options?: RequestOptions
-  ): Promise<AcceptDirectConnectGatewayAssociationProposalResult> {
-    return this.invoke<AcceptDirectConnectGatewayAssociationProposalResult>(
-      "AcceptDirectConnectGatewayAssociationProposal",
-      body,
-      options
-    );
-  }
-
-  /** Creates a hosted connection on an interconnect. Deprecated in favour of AllocateHostedConnection. */
+  ): Promise<AcceptDirectConnectGatewayAssociationProposalResult>;
   allocateConnectionOnInterconnect(
     body: AllocateConnectionOnInterconnectRequest,
     options?: RequestOptions
-  ): Promise<Connection> {
-    return this.invoke<Connection>("AllocateConnectionOnInterconnect", body, options);
-  }
-
-  /** Creates a hosted connection on an interconnect or a LAG of interconnects. */
+  ): Promise<Connection>;
   allocateHostedConnection(
     body: AllocateHostedConnectionRequest,
     options?: RequestOptions
-  ): Promise<Connection> {
-    return this.invoke<Connection>("AllocateHostedConnection", body, options);
-  }
-
-  /** Provisions a private virtual interface owned by the specified account. */
+  ): Promise<Connection>;
   allocatePrivateVirtualInterface(
     body: AllocatePrivateVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("AllocatePrivateVirtualInterface", body, options);
-  }
-
-  /** Provisions a public virtual interface owned by the specified account. */
+  ): Promise<VirtualInterface>;
   allocatePublicVirtualInterface(
     body: AllocatePublicVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("AllocatePublicVirtualInterface", body, options);
-  }
-
-  /** Provisions a transit virtual interface owned by the specified account. */
+  ): Promise<VirtualInterface>;
   allocateTransitVirtualInterface(
     body: AllocateTransitVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<AllocateTransitVirtualInterfaceResult> {
-    return this.invoke<AllocateTransitVirtualInterfaceResult>(
-      "AllocateTransitVirtualInterface",
-      body,
-      options
-    );
-  }
-
-  /** Associates an existing connection with a LAG. */
+  ): Promise<AllocateTransitVirtualInterfaceResult>;
   associateConnectionWithLag(
     body: AssociateConnectionWithLagRequest,
     options?: RequestOptions
-  ): Promise<Connection> {
-    return this.invoke<Connection>("AssociateConnectionWithLag", body, options);
-  }
-
-  /** Associates a hosted connection and its virtual interfaces with a LAG or interconnect. */
+  ): Promise<Connection>;
   associateHostedConnection(
     body: AssociateHostedConnectionRequest,
     options?: RequestOptions
-  ): Promise<Connection> {
-    return this.invoke<Connection>("AssociateHostedConnection", body, options);
-  }
-
-  /** Associates a MACsec CKN/CAK pair or secret key with a dedicated connection. */
+  ): Promise<Connection>;
   associateMacSecKey(
     body: AssociateMacSecKeyRequest,
     options?: RequestOptions
-  ): Promise<AssociateMacSecKeyResponse> {
-    return this.invoke<AssociateMacSecKeyResponse>("AssociateMacSecKey", body, options);
-  }
-
-  /** Associates a virtual interface with a LAG or connection. */
+  ): Promise<AssociateMacSecKeyResponse>;
   associateVirtualInterface(
     body: AssociateVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("AssociateVirtualInterface", body, options);
-  }
-
-  /** Confirms the creation of a hosted connection on an interconnect. */
+  ): Promise<VirtualInterface>;
   confirmConnection(
     body: ConfirmConnectionRequest,
     options?: RequestOptions
-  ): Promise<ConfirmConnectionResponse> {
-    return this.invoke<ConfirmConnectionResponse>("ConfirmConnection", body, options);
-  }
-
-  /** Confirms the terms of agreement when creating a connection or LAG. */
+  ): Promise<ConfirmConnectionResponse>;
   confirmCustomerAgreement(
     body: ConfirmCustomerAgreementRequest,
     options?: RequestOptions
-  ): Promise<ConfirmCustomerAgreementResponse> {
-    return this.invoke<ConfirmCustomerAgreementResponse>("ConfirmCustomerAgreement", body, options);
-  }
-
-  /** Accepts ownership of a private virtual interface created by another account. */
+  ): Promise<ConfirmCustomerAgreementResponse>;
   confirmPrivateVirtualInterface(
     body: ConfirmPrivateVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<ConfirmPrivateVirtualInterfaceResponse> {
-    return this.invoke<ConfirmPrivateVirtualInterfaceResponse>(
-      "ConfirmPrivateVirtualInterface",
-      body,
-      options
-    );
-  }
-
-  /** Accepts ownership of a public virtual interface created by another account. */
+  ): Promise<ConfirmPrivateVirtualInterfaceResponse>;
   confirmPublicVirtualInterface(
     body: ConfirmPublicVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<ConfirmPublicVirtualInterfaceResponse> {
-    return this.invoke<ConfirmPublicVirtualInterfaceResponse>(
-      "ConfirmPublicVirtualInterface",
-      body,
-      options
-    );
-  }
-
-  /** Accepts ownership of a transit virtual interface created by another account. */
+  ): Promise<ConfirmPublicVirtualInterfaceResponse>;
   confirmTransitVirtualInterface(
     body: ConfirmTransitVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<ConfirmTransitVirtualInterfaceResponse> {
-    return this.invoke<ConfirmTransitVirtualInterfaceResponse>(
-      "ConfirmTransitVirtualInterface",
-      body,
-      options
-    );
-  }
-
-  /** Creates a BGP peer on the specified virtual interface. */
-  createBGPPeer(
-    body: CreateBGPPeerRequest,
-    options?: RequestOptions
-  ): Promise<CreateBGPPeerResponse> {
-    return this.invoke<CreateBGPPeerResponse>("CreateBGPPeer", body, options);
-  }
-
-  /** Creates a connection between a customer network and a Direct Connect location. */
-  createConnection(body: CreateConnectionRequest, options?: RequestOptions): Promise<Connection> {
-    return this.invoke<Connection>("CreateConnection", body, options);
-  }
-
-  /** Creates a Direct Connect gateway. */
+  ): Promise<ConfirmTransitVirtualInterfaceResponse>;
+  createBGPPeer(body: CreateBGPPeerRequest, options?: RequestOptions): Promise<CreateBGPPeerResponse>;
+  createConnection(body: CreateConnectionRequest, options?: RequestOptions): Promise<Connection>;
   createDirectConnectGateway(
     body: CreateDirectConnectGatewayRequest,
     options?: RequestOptions
-  ): Promise<CreateDirectConnectGatewayResult> {
-    return this.invoke<CreateDirectConnectGatewayResult>(
-      "CreateDirectConnectGateway",
-      body,
-      options
-    );
-  }
-
-  /** Associates a Direct Connect gateway with a virtual private gateway. */
+  ): Promise<CreateDirectConnectGatewayResult>;
   createDirectConnectGatewayAssociation(
     body: CreateDirectConnectGatewayAssociationRequest,
     options?: RequestOptions
-  ): Promise<CreateDirectConnectGatewayAssociationResult> {
-    return this.invoke<CreateDirectConnectGatewayAssociationResult>(
-      "CreateDirectConnectGatewayAssociation",
-      body,
-      options
-    );
-  }
-
-  /** Creates a proposal to associate a gateway with a Direct Connect gateway. */
+  ): Promise<CreateDirectConnectGatewayAssociationResult>;
   createDirectConnectGatewayAssociationProposal(
     body: CreateDirectConnectGatewayAssociationProposalRequest,
     options?: RequestOptions
-  ): Promise<CreateDirectConnectGatewayAssociationProposalResult> {
-    return this.invoke<CreateDirectConnectGatewayAssociationProposalResult>(
-      "CreateDirectConnectGatewayAssociationProposal",
-      body,
-      options
-    );
-  }
-
-  /** Creates an interconnect between a partner network and a Direct Connect location. */
-  createInterconnect(
-    body: CreateInterconnectRequest,
-    options?: RequestOptions
-  ): Promise<Interconnect> {
-    return this.invoke<Interconnect>("CreateInterconnect", body, options);
-  }
-
-  /** Creates a link aggregation group (LAG) of bundled dedicated connections. */
-  createLag(body: CreateLagRequest, options?: RequestOptions): Promise<Lag> {
-    return this.invoke<Lag>("CreateLag", body, options);
-  }
-
-  /** Creates a private virtual interface. */
+  ): Promise<CreateDirectConnectGatewayAssociationProposalResult>;
+  createInterconnect(body: CreateInterconnectRequest, options?: RequestOptions): Promise<Interconnect>;
+  createLag(body: CreateLagRequest, options?: RequestOptions): Promise<Lag>;
   createPrivateVirtualInterface(
     body: CreatePrivateVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("CreatePrivateVirtualInterface", body, options);
-  }
-
-  /** Creates a public virtual interface. */
+  ): Promise<VirtualInterface>;
   createPublicVirtualInterface(
     body: CreatePublicVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("CreatePublicVirtualInterface", body, options);
-  }
-
-  /** Creates a transit virtual interface. */
+  ): Promise<VirtualInterface>;
   createTransitVirtualInterface(
     body: CreateTransitVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<CreateTransitVirtualInterfaceResult> {
-    return this.invoke<CreateTransitVirtualInterfaceResult>(
-      "CreateTransitVirtualInterface",
-      body,
-      options
-    );
-  }
-
-  /** Deletes the specified BGP peer from a virtual interface. */
-  deleteBGPPeer(
-    body: DeleteBGPPeerRequest,
-    options?: RequestOptions
-  ): Promise<DeleteBGPPeerResponse> {
-    return this.invoke<DeleteBGPPeerResponse>("DeleteBGPPeer", body, options);
-  }
-
-  /** Deletes the specified connection. */
-  deleteConnection(body: DeleteConnectionRequest, options?: RequestOptions): Promise<Connection> {
-    return this.invoke<Connection>("DeleteConnection", body, options);
-  }
-
-  /** Deletes the specified Direct Connect gateway. */
+  ): Promise<CreateTransitVirtualInterfaceResult>;
+  deleteBGPPeer(body: DeleteBGPPeerRequest, options?: RequestOptions): Promise<DeleteBGPPeerResponse>;
+  deleteConnection(body: DeleteConnectionRequest, options?: RequestOptions): Promise<Connection>;
   deleteDirectConnectGateway(
     body: DeleteDirectConnectGatewayRequest,
     options?: RequestOptions
-  ): Promise<DeleteDirectConnectGatewayResult> {
-    return this.invoke<DeleteDirectConnectGatewayResult>(
-      "DeleteDirectConnectGateway",
-      body,
-      options
-    );
-  }
-
-  /** Deletes the association between a Direct Connect gateway and a virtual private gateway. */
+  ): Promise<DeleteDirectConnectGatewayResult>;
   deleteDirectConnectGatewayAssociation(
     body: DeleteDirectConnectGatewayAssociationRequest,
     options?: RequestOptions
-  ): Promise<DeleteDirectConnectGatewayAssociationResult> {
-    return this.invoke<DeleteDirectConnectGatewayAssociationResult>(
-      "DeleteDirectConnectGatewayAssociation",
-      body,
-      options
-    );
-  }
-
-  /** Deletes the association proposal between a Direct Connect gateway and a gateway. */
+  ): Promise<DeleteDirectConnectGatewayAssociationResult>;
   deleteDirectConnectGatewayAssociationProposal(
     body: DeleteDirectConnectGatewayAssociationProposalRequest,
     options?: RequestOptions
-  ): Promise<DeleteDirectConnectGatewayAssociationProposalResult> {
-    return this.invoke<DeleteDirectConnectGatewayAssociationProposalResult>(
-      "DeleteDirectConnectGatewayAssociationProposal",
-      body,
-      options
-    );
-  }
-
-  /** Deletes the specified interconnect. */
+  ): Promise<DeleteDirectConnectGatewayAssociationProposalResult>;
   deleteInterconnect(
     body: DeleteInterconnectRequest,
     options?: RequestOptions
-  ): Promise<DeleteInterconnectResponse> {
-    return this.invoke<DeleteInterconnectResponse>("DeleteInterconnect", body, options);
-  }
-
-  /** Deletes the specified LAG. */
-  deleteLag(body: DeleteLagRequest, options?: RequestOptions): Promise<Lag> {
-    return this.invoke<Lag>("DeleteLag", body, options);
-  }
-
-  /** Deletes a virtual interface. */
+  ): Promise<DeleteInterconnectResponse>;
+  deleteLag(body: DeleteLagRequest, options?: RequestOptions): Promise<Lag>;
   deleteVirtualInterface(
     body: DeleteVirtualInterfaceRequest,
     options?: RequestOptions
-  ): Promise<DeleteVirtualInterfaceResponse> {
-    return this.invoke<DeleteVirtualInterfaceResponse>("DeleteVirtualInterface", body, options);
-  }
-
-  /** Gets the LOA-CFA for a connection. Deprecated in favour of DescribeLoa. */
+  ): Promise<DeleteVirtualInterfaceResponse>;
   describeConnectionLoa(
     body: DescribeConnectionLoaRequest,
     options?: RequestOptions
-  ): Promise<DescribeConnectionLoaResponse> {
-    return this.invoke<DescribeConnectionLoaResponse>("DescribeConnectionLoa", body, options);
-  }
-
-  /** Displays the specified connection or all connections in the region. */
+  ): Promise<DescribeConnectionLoaResponse>;
   describeConnections(
-    body: DescribeConnectionsRequest = {},
+    body?: DescribeConnectionsRequest,
     options?: RequestOptions
-  ): Promise<Connections> {
-    return this.invoke<Connections>("DescribeConnections", body, options);
-  }
-
-  /** Lists the connections provisioned on an interconnect. Deprecated in favour of DescribeHostedConnections. */
+  ): Promise<Connections>;
   describeConnectionsOnInterconnect(
     body: DescribeConnectionsOnInterconnectRequest,
     options?: RequestOptions
-  ): Promise<Connections> {
-    return this.invoke<Connections>("DescribeConnectionsOnInterconnect", body, options);
-  }
-
-  /** Lists customer agreements with their signed status and partner type. */
-  describeCustomerMetadata(options?: RequestOptions): Promise<DescribeCustomerMetadataResponse> {
-    return this.invoke<DescribeCustomerMetadataResponse>(
-      "DescribeCustomerMetadata",
-      undefined,
-      options
-    );
-  }
-
-  /** Describes association proposals between a gateway and a Direct Connect gateway. */
+  ): Promise<Connections>;
+  describeCustomerMetadata(options?: RequestOptions): Promise<DescribeCustomerMetadataResponse>;
   describeDirectConnectGatewayAssociationProposals(
-    body: DescribeDirectConnectGatewayAssociationProposalsRequest = {},
+    body?: DescribeDirectConnectGatewayAssociationProposalsRequest,
     options?: RequestOptions
-  ): Promise<DescribeDirectConnectGatewayAssociationProposalsResult> {
-    return this.invoke<DescribeDirectConnectGatewayAssociationProposalsResult>(
-      "DescribeDirectConnectGatewayAssociationProposals",
-      body,
-      options
-    );
-  }
-
-  /** Lists the associations between Direct Connect gateways and gateways. */
+  ): Promise<DescribeDirectConnectGatewayAssociationProposalsResult>;
   describeDirectConnectGatewayAssociations(
-    body: DescribeDirectConnectGatewayAssociationsRequest = {},
+    body?: DescribeDirectConnectGatewayAssociationsRequest,
     options?: RequestOptions
-  ): Promise<DescribeDirectConnectGatewayAssociationsResult> {
-    return this.invoke<DescribeDirectConnectGatewayAssociationsResult>(
-      "DescribeDirectConnectGatewayAssociations",
-      body,
-      options
-    );
-  }
-
-  /** Lists the attachments between Direct Connect gateways and virtual interfaces. */
+  ): Promise<DescribeDirectConnectGatewayAssociationsResult>;
   describeDirectConnectGatewayAttachments(
-    body: DescribeDirectConnectGatewayAttachmentsRequest = {},
+    body?: DescribeDirectConnectGatewayAttachmentsRequest,
     options?: RequestOptions
-  ): Promise<DescribeDirectConnectGatewayAttachmentsResult> {
-    return this.invoke<DescribeDirectConnectGatewayAttachmentsResult>(
-      "DescribeDirectConnectGatewayAttachments",
-      body,
-      options
-    );
-  }
-
-  /** Lists all Direct Connect gateways or only the specified one. */
+  ): Promise<DescribeDirectConnectGatewayAttachmentsResult>;
   describeDirectConnectGateways(
-    body: DescribeDirectConnectGatewaysRequest = {},
+    body?: DescribeDirectConnectGatewaysRequest,
     options?: RequestOptions
-  ): Promise<DescribeDirectConnectGatewaysResult> {
-    return this.invoke<DescribeDirectConnectGatewaysResult>(
-      "DescribeDirectConnectGateways",
-      body,
-      options
-    );
-  }
-
-  /** Lists the hosted connections provisioned on an interconnect or LAG. */
+  ): Promise<DescribeDirectConnectGatewaysResult>;
   describeHostedConnections(
     body: DescribeHostedConnectionsRequest,
     options?: RequestOptions
-  ): Promise<Connections> {
-    return this.invoke<Connections>("DescribeHostedConnections", body, options);
-  }
-
-  /** Gets the LOA-CFA for an interconnect. Deprecated in favour of DescribeLoa. */
+  ): Promise<Connections>;
   describeInterconnectLoa(
     body: DescribeInterconnectLoaRequest,
     options?: RequestOptions
-  ): Promise<DescribeInterconnectLoaResponse> {
-    return this.invoke<DescribeInterconnectLoaResponse>("DescribeInterconnectLoa", body, options);
-  }
-
-  /** Lists the interconnects owned by the account or only the specified one. */
+  ): Promise<DescribeInterconnectLoaResponse>;
   describeInterconnects(
-    body: DescribeInterconnectsRequest = {},
+    body?: DescribeInterconnectsRequest,
     options?: RequestOptions
-  ): Promise<Interconnects> {
-    return this.invoke<Interconnects>("DescribeInterconnects", body, options);
-  }
-
-  /** Describes all LAGs or the specified LAG. */
-  describeLags(body: DescribeLagsRequest = {}, options?: RequestOptions): Promise<Lags> {
-    return this.invoke<Lags>("DescribeLags", body, options);
-  }
-
-  /** Gets the LOA-CFA for a connection, interconnect, or LAG. */
-  describeLoa(body: DescribeLoaRequest, options?: RequestOptions): Promise<Loa> {
-    return this.invoke<Loa>("DescribeLoa", body, options);
-  }
-
-  /** Lists the Direct Connect locations in the current region. */
-  describeLocations(options?: RequestOptions): Promise<DescribeLocationsResult> {
-    return this.invoke<DescribeLocationsResult>("DescribeLocations", undefined, options);
-  }
-
-  /** Returns details about the router of a virtual interface. */
+  ): Promise<Interconnects>;
+  describeLags(body?: DescribeLagsRequest, options?: RequestOptions): Promise<Lags>;
+  describeLoa(body: DescribeLoaRequest, options?: RequestOptions): Promise<Loa>;
+  describeLocations(options?: RequestOptions): Promise<DescribeLocationsResult>;
   describeRouterConfiguration(
     body: DescribeRouterConfigurationRequest,
     options?: RequestOptions
-  ): Promise<DescribeRouterConfigurationResponse> {
-    return this.invoke<DescribeRouterConfigurationResponse>(
-      "DescribeRouterConfiguration",
-      body,
-      options
-    );
-  }
-
-  /** Describes the tags associated with the specified resources. */
-  describeTags(body: DescribeTagsRequest, options?: RequestOptions): Promise<DescribeTagsResponse> {
-    return this.invoke<DescribeTagsResponse>("DescribeTags", body, options);
-  }
-
-  /** Lists the virtual private gateways owned by the account. */
-  describeVirtualGateways(options?: RequestOptions): Promise<DescribeVirtualGatewaysResult> {
-    return this.invoke<DescribeVirtualGatewaysResult>("DescribeVirtualGateways", undefined, options);
-  }
-
-  /** Displays all virtual interfaces for an account, or those of a connection or interface. */
+  ): Promise<DescribeRouterConfigurationResponse>;
+  describeTags(body: DescribeTagsRequest, options?: RequestOptions): Promise<DescribeTagsResponse>;
+  describeVirtualGateways(options?: RequestOptions): Promise<DescribeVirtualGatewaysResult>;
   describeVirtualInterfaces(
-    body: DescribeVirtualInterfacesRequest = {},
+    body?: DescribeVirtualInterfacesRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterfaces> {
-    return this.invoke<VirtualInterfaces>("DescribeVirtualInterfaces", body, options);
-  }
-
-  /** Disassociates a connection from a LAG. */
+  ): Promise<VirtualInterfaces>;
   disassociateConnectionFromLag(
     body: DisassociateConnectionFromLagRequest,
     options?: RequestOptions
-  ): Promise<Connection> {
-    return this.invoke<Connection>("DisassociateConnectionFromLag", body, options);
-  }
-
-  /** Removes the association between a MACsec key and a dedicated connection. */
+  ): Promise<Connection>;
   disassociateMacSecKey(
     body: DisassociateMacSecKeyRequest,
     options?: RequestOptions
-  ): Promise<DisassociateMacSecKeyResponse> {
-    return this.invoke<DisassociateMacSecKeyResponse>("DisassociateMacSecKey", body, options);
-  }
-
-  /** Lists the virtual interface failover test history. */
+  ): Promise<DisassociateMacSecKeyResponse>;
   listVirtualInterfaceTestHistory(
-    body: ListVirtualInterfaceTestHistoryRequest = {},
+    body?: ListVirtualInterfaceTestHistoryRequest,
     options?: RequestOptions
-  ): Promise<ListVirtualInterfaceTestHistoryResponse> {
-    return this.invoke<ListVirtualInterfaceTestHistoryResponse>(
-      "ListVirtualInterfaceTestHistory",
-      body,
-      options
-    );
-  }
-
-  /** Starts a virtual interface failover test by placing BGP peers in the DOWN state. */
+  ): Promise<ListVirtualInterfaceTestHistoryResponse>;
   startBgpFailoverTest(
     body: StartBgpFailoverTestRequest,
     options?: RequestOptions
-  ): Promise<StartBgpFailoverTestResponse> {
-    return this.invoke<StartBgpFailoverTestResponse>("StartBgpFailoverTest", body, options);
-  }
-
-  /** Stops the virtual interface failover test. */
+  ): Promise<StartBgpFailoverTestResponse>;
   stopBgpFailoverTest(
     body: StopBgpFailoverTestRequest,
     options?: RequestOptions
-  ): Promise<StopBgpFailoverTestResponse> {
-    return this.invoke<StopBgpFailoverTestResponse>("StopBgpFailoverTest", body, options);
-  }
-
-  /** Adds the specified tags to the specified Direct Connect resource. */
-  tagResource(body: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse> {
-    return this.invoke<TagResourceResponse>("TagResource", body, options);
-  }
-
-  /** Removes one or more tags from the specified Direct Connect resource. */
-  untagResource(
-    body: UntagResourceRequest,
-    options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.invoke<UntagResourceResponse>("UntagResource", body, options);
-  }
-
-  /** Updates the Direct Connect dedicated connection configuration. */
-  updateConnection(body: UpdateConnectionRequest, options?: RequestOptions): Promise<Connection> {
-    return this.invoke<Connection>("UpdateConnection", body, options);
-  }
-
-  /** Updates the name of a current Direct Connect gateway. */
+  ): Promise<StopBgpFailoverTestResponse>;
+  tagResource(body: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse>;
+  untagResource(body: UntagResourceRequest, options?: RequestOptions): Promise<UntagResourceResponse>;
+  updateConnection(body: UpdateConnectionRequest, options?: RequestOptions): Promise<Connection>;
   updateDirectConnectGateway(
     body: UpdateDirectConnectGatewayRequest,
     options?: RequestOptions
-  ): Promise<UpdateDirectConnectGatewayResponse> {
-    return this.invoke<UpdateDirectConnectGatewayResponse>(
-      "UpdateDirectConnectGateway",
-      body,
-      options
-    );
-  }
-
-  /** Updates the specified attributes of a Direct Connect gateway association. */
+  ): Promise<UpdateDirectConnectGatewayResponse>;
   updateDirectConnectGatewayAssociation(
-    body: UpdateDirectConnectGatewayAssociationRequest = {},
+    body?: UpdateDirectConnectGatewayAssociationRequest,
     options?: RequestOptions
-  ): Promise<UpdateDirectConnectGatewayAssociationResult> {
-    return this.invoke<UpdateDirectConnectGatewayAssociationResult>(
-      "UpdateDirectConnectGatewayAssociation",
-      body,
-      options
-    );
-  }
-
-  /** Updates the attributes of the specified LAG. */
-  updateLag(body: UpdateLagRequest, options?: RequestOptions): Promise<Lag> {
-    return this.invoke<Lag>("UpdateLag", body, options);
-  }
-
-  /** Updates the specified attributes of a virtual interface. */
+  ): Promise<UpdateDirectConnectGatewayAssociationResult>;
+  updateLag(body: UpdateLagRequest, options?: RequestOptions): Promise<Lag>;
   updateVirtualInterfaceAttributes(
     body: UpdateVirtualInterfaceAttributesRequest,
     options?: RequestOptions
-  ): Promise<VirtualInterface> {
-    return this.invoke<VirtualInterface>("UpdateVirtualInterfaceAttributes", body, options);
-  }
+  ): Promise<VirtualInterface>;
 }
 
 /** Creates a client with the given configuration. */
