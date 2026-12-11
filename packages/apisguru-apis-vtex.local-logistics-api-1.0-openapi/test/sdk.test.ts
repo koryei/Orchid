@@ -85,7 +85,7 @@ describe("LogisticsClient", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse([dock]));
     const client = createClient({ baseUrl: base, appKey: "key-1", appToken: "token-1", fetch });
 
-    const docks = await client.listDocks();
+    const docks = await client.byId<typeof dock[]>("all_docks");
 
     expect(docks).toHaveLength(1);
     expect(docks[0]?.id).toBe("1a8bce3");
@@ -99,9 +99,9 @@ describe("LogisticsClient", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse([]));
     const client = createClient({ baseUrl: base, fetch });
 
-    await client.getCapacityTimeFrames("skus_quantity", "143e313", {
-      rangeStart: "2021-05-03",
-      rangeEnd: "2021-05-04",
+    await client.byId("get_capacity_time_frames", {
+      path: { capacityType: "skus_quantity", shippingPolicyId: "143e313" },
+      query: { rangeStart: "2021-05-03", rangeEnd: "2021-05-04" },
     });
 
     expect(calls[0]?.url).toBe(
@@ -113,7 +113,10 @@ describe("LogisticsClient", () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 200 }));
     const client = createClient({ baseUrl: base, fetch });
 
-    await client.createOrUpdateHoliday("1", { name: "Natal", startDate: "2016-12-25" });
+    await client.byId("create_update_holiday", {
+      path: { holidayId: "1" },
+      body: { name: "Natal", startDate: "2016-12-25" },
+    });
 
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.url).toBe(`${base}/api/logistics/pvt/configuration/holidays/1`);
@@ -126,7 +129,9 @@ describe("LogisticsClient", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse(payload));
     const client = createClient({ baseUrl: base, fetch });
 
-    const inventory = await client.getInventoryBySku("2390059");
+    const inventory = await client.byId<{ skuId: string; balance: { totalQuantity: number }[] }>("inventory_by_sku", {
+      path: { skuId: "2390059" },
+    });
 
     expect(inventory.skuId).toBe("2390059");
     expect(inventory.balance[0]?.totalQuantity).toBe(101);
@@ -139,7 +144,7 @@ describe("LogisticsClient", () => {
     );
     const client = createClient({ baseUrl: base, fetch, baseDelayMs: 1 });
 
-    const docks = await client.listDocks();
+    const docks = await client.byId<typeof dock[]>("all_docks");
 
     expect(docks).toHaveLength(1);
     expect(calls).toHaveLength(2);
@@ -151,7 +156,7 @@ describe("LogisticsClient", () => {
     );
     const client = createClient({ baseUrl: base, fetch, baseDelayMs: 1 });
 
-    const result = await client.getDockById("1a8bce3");
+    const result = await client.byId<typeof dock>("dock_by_id", { path: { dockId: "1a8bce3" } });
 
     expect(result.id).toBe("1a8bce3");
     expect(calls).toHaveLength(2);
@@ -163,7 +168,7 @@ describe("LogisticsClient", () => {
     );
     const client = createClient({ baseUrl: base, fetch, baseDelayMs: 1 });
 
-    const error = await client.listDocks().catch((err: unknown) => err);
+    const error = await client.byId("all_docks").catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(401);
@@ -174,7 +179,7 @@ describe("LogisticsClient", () => {
   it("aborts a request that exceeds the timeout", async () => {
     const client = new LogisticsClient({ baseUrl: base, fetch: hangingFetch, timeoutMs: 5, maxRetries: 0 });
 
-    const error = await client.listHolidays().catch((err: unknown) => err);
+    const error = await client.byId("all_holidays").catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).name).toBe("AbortError");
@@ -182,11 +187,13 @@ describe("LogisticsClient", () => {
 
   it("rejects unsafe base URLs and path parameters", async () => {
     const ssrf = createClient({ baseUrl: "ftp://logistics.example.test" });
-    const ssrfError = await ssrf.listDocks().catch((err: unknown) => err);
+    const ssrfError = await ssrf.byId("all_docks").catch((err: unknown) => err);
     expect((ssrfError as Error).message).toContain("Unsupported protocol");
 
     const traversal = createClient({ baseUrl: base });
-    const traversalError = await traversal.getDockById("../secrets").catch((err: unknown) => err);
+    const traversalError = await traversal
+      .byId("dock_by_id", { path: { dockId: "../secrets" } })
+      .catch((err: unknown) => err);
     expect((traversalError as Error).message).toContain("Unsafe path parameter");
   });
 });
@@ -208,7 +215,7 @@ describe("MCP_TOOLS", () => {
     const client = createClient({ baseUrl: base, fetch });
     const server = createMcpServer(client);
 
-    const result = await server.callTool("get_dock_by_id", { dockId: "1a8bce3" });
+    const result = await server.callTool("dock_by_id", { dockId: "1a8bce3" });
 
     expect(result).toEqual(dock);
     expect(calls[0]?.url).toBe(`${base}/api/logistics/pvt/configuration/docks/1a8bce3`);
@@ -218,9 +225,9 @@ describe("MCP_TOOLS", () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 200 }));
     const client = createClient({ baseUrl: base, fetch });
 
-    const result = await callTool(client, "delete_warehouse", { warehouseId: "15bfc76" });
+    const result = await callTool(client, "remove_warehouse", { warehouseId: "15bfc76" });
 
-    expect(result).toEqual({ deleted: true });
+    expect(result).toEqual({ ok: true });
     expect(calls[0]?.method).toBe("DELETE");
     expect(calls[0]?.url).toBe(`${base}/api/logistics/pvt/configuration/warehouses/15bfc76`);
   });
@@ -229,7 +236,20 @@ describe("MCP_TOOLS", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
     const client = createClient({ baseUrl: base, fetch });
 
-    const error = await callTool(client, "create_or_update_holiday", { holidayId: "" }).catch((err: unknown) => err);
+    const error = await callTool(client, "create_update_holiday", { holidayId: "" }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a body that fails the operation refinement", async () => {
+    const { fetch, calls } = mockFetch(() => jsonResponse({}));
+    const client = createClient({ baseUrl: base, fetch });
+
+    const error = await callTool(client, "create_update_holiday", {
+      holidayId: "1",
+      body: { name: "Natal" },
+    }).catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(Error);
     expect(calls).toHaveLength(0);

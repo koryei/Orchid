@@ -6,13 +6,18 @@ export {
   DEFAULT_BASE_URL,
   ENDPOINTS,
   LogisticsClient,
+  OPERATION_IDS,
   SDK_ENDPOINTS,
+  checkedQuery,
   createClient,
+  pathParams,
 } from "./client";
 export type {
   AuthValue,
+  CallOptions,
   EndpointSpec,
   LogisticsClientConfig,
+  PathParams,
   QueryParams,
   QueryValue,
   RequestOptions,
@@ -34,6 +39,7 @@ export {
 } from "./security";
 export { MCP_TOOLS, callTool, createMcpServer, findTool } from "./mcp";
 export type { McpServer, McpTool } from "./mcp";
+export { QUERIES, REFINEMENTS, TOOL_DESCRIPTIONS } from "./mcp-routes";
 export type {
   BusinessHour,
   CapacityReservation,

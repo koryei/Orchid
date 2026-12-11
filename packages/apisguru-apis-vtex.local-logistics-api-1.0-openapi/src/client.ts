@@ -1,34 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the VTEX Logistics API (v1.0).
  *
- * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
- * Every origin, path segment, header and payload crosses a hardening boundary
- * implemented in `./security`.
+ * Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every operation is one row of {@link SDK_ENDPOINTS}; the client is a single
+ * generic request pipeline parameterised by that table.
  */
-import type {
-  CapacityReservation,
-  Dock,
-  DockInput,
-  FreightValue,
-  HolidayInput,
-  InventoryEntry,
-  InventoryUpdateInput,
-  JsonObject,
-  JsonValue,
-  PickupPoint,
-  PickupPointInput,
-  PolygonInput,
-  Reservation,
-  ReservationInput,
-  ShippingPolicy,
-  SkuInventory,
-  SlaItemInput,
-  SlaResult,
-  SupplyLot,
-  SupplyLotInput,
-  Warehouse,
-  WarehouseInput,
-} from "./types";
 import {
   SecurityError,
   assertBoundedPayload,
@@ -80,10 +56,13 @@ export type QueryValue =
   | null
   | undefined
   | readonly (string | number)[]
-  | JsonObject;
+  | Record<string, unknown>;
 
 /** Query parameters of a request. */
 export type QueryParams = Record<string, QueryValue>;
+
+/** Path parameter values of a request. */
+export type PathParams = Record<string, string | number | boolean>;
 
 /** Error thrown for non-2xx responses and malformed payloads. */
 export class ApiError extends Error {
@@ -98,283 +77,92 @@ export class ApiError extends Error {
   }
 }
 
-const E = {
-  capacityTimeFrames: {
-    method: "GET",
-    path: "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames",
-    operationId: "getCapacityTimeFrames",
-  },
-  capacityWindowUsage: {
-    method: "GET",
-    path: "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames/{windowDay}F{windowStartTime}T{windowEndTime}",
-    operationId: "getCapacityWindowUsage",
-  },
-  addBlockedDeliveryWindows: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/carriers/{carrierId}/adddayofweekblocked",
-    operationId: "AddBlockedDeliveryWindows",
-  },
-  blockedDeliveryWindows: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/carriers/{carrierId}/getdayofweekblocked",
-    operationId: "RetrieveBlockedDeliveryWindows",
-  },
-  removeBlockedDeliveryWindows: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/carriers/{carrierId}/removedayofweekblocked",
-    operationId: "RemoveBlockedDeliveryWindows",
-  },
-  docks: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/docks",
-    operationId: "AllDocks",
-  },
-  createDock: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/docks",
-    operationId: "Create/UpdateDock",
-  },
-  dockById: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/docks/{dockId}",
-    operationId: "DockById",
-  },
-  deleteDock: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/configuration/docks/{dockId}",
-    operationId: "Dock",
-  },
-  activateDock: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/docks/{dockId}/activation",
-    operationId: "ActivateDock",
-  },
-  deactivateDock: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/docks/{dockId}/deactivation",
-    operationId: "DeactivateDock",
-  },
-  updateFreightValues: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/freights/{carrierId}/values/update",
-    operationId: "Create/UpdateFreightValues",
-  },
-  freightValues: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/freights/{carrierId}/{cep}/values",
-    operationId: "FreightValues",
-  },
-  polygons: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/geoshape",
-    operationId: "PagedPolygons",
-  },
-  createPolygon: {
-    method: "PUT",
-    path: "/api/logistics/pvt/configuration/geoshape",
-    operationId: "CreateUpdatePolygon",
-  },
-  polygonById: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/geoshape/{polygonName}",
-    operationId: "PolygonbyId",
-  },
-  deletePolygon: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/configuration/geoshape/{polygonName}",
-    operationId: "DeletePolygon",
-  },
-  holidays: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/holidays",
-    operationId: "AllHolidays",
-  },
-  holidayById: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/holidays/{holidayId}",
-    operationId: "HolidayById",
-  },
-  updateHoliday: {
-    method: "PUT",
-    path: "/api/logistics/pvt/configuration/holidays/{holidayId}",
-    operationId: "Create/UpdateHoliday",
-  },
-  deleteHoliday: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/configuration/holidays/{holidayId}",
-    operationId: "Holiday",
-  },
-  pickupPoints: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/pickuppoints",
-    operationId: "ListAllPickupPpoints",
-  },
-  searchPickupPoints: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/pickuppoints/_search",
-    operationId: "Getpaged",
-  },
-  pickupPointById: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}",
-    operationId: "GetById",
-  },
-  updatePickupPoint: {
-    method: "PUT",
-    path: "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}",
-    operationId: "CreateUpdatePickupPoint",
-  },
-  deletePickupPoint: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}",
-    operationId: "Delete",
-  },
-  warehouses: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/warehouses",
-    operationId: "AllWarehouses",
-  },
-  createWarehouse: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/warehouses",
-    operationId: "Create/UpdateWarehouse",
-  },
-  warehouseById: {
-    method: "GET",
-    path: "/api/logistics/pvt/configuration/warehouses/{warehouseId}",
-    operationId: "WarehouseById",
-  },
-  deleteWarehouse: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/configuration/warehouses/{warehouseId}",
-    operationId: "RemoveWarehouse",
-  },
-  activateWarehouse: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/warehouses/{warehouseId}/activation",
-    operationId: "ActivateWarehouse",
-  },
-  deactivateWarehouse: {
-    method: "POST",
-    path: "/api/logistics/pvt/configuration/warehouses/{warehouseId}/deactivation",
-    operationId: "DeactivateWarehouse",
-  },
-  dispatchedInventory: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/items/{itemId}/warehouses/{warehouseId}/dispatched",
-    operationId: "Getinventorywithdispatchedreservations",
-  },
-  inventoryPerDock: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/docks/{dockId}",
-    operationId: "Inventoryperdock",
-  },
-  inventoryPerDockAndWarehouse: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/docks/{dockId}/warehouses/{warehouseId}",
-    operationId: "Inventoryperdockandwarehouse",
-  },
-  inventoryPerWarehouse: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}",
-    operationId: "Inventoryperwarehouse",
-  },
-  supplyLots: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots",
-    operationId: "GetSupplyLots",
-  },
-  saveSupplyLot: {
-    method: "PUT",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots/{supplyLotId}",
-    operationId: "SaveSupplyLot",
-  },
-  transferSupplyLot: {
-    method: "POST",
-    path: "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots/{supplyLotId}/transfer",
-    operationId: "TransferSupplyLot",
-  },
-  createReservation: {
-    method: "POST",
-    path: "/api/logistics/pvt/inventory/reservations",
-    operationId: "CreateReservation",
-  },
-  reservationById: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/reservations/{reservationId}",
-    operationId: "ReservationById",
-  },
-  acknowledgeReservation: {
-    method: "POST",
-    path: "/api/logistics/pvt/inventory/reservations/{reservationId}/acknowledge",
-    operationId: "AcknowledgmentReservation",
-  },
-  cancelReservation: {
-    method: "POST",
-    path: "/api/logistics/pvt/inventory/reservations/{reservationId}/cancel",
-    operationId: "CancelReservation",
-  },
-  confirmReservation: {
-    method: "POST",
-    path: "/api/logistics/pvt/inventory/reservations/{reservationId}/confirm",
-    operationId: "ConfirmReservation",
-  },
-  reservationByWarehouseAndSku: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/reservations/{warehouseId}/{skuId}",
-    operationId: "ReservationbyWarehouseandSku",
-  },
-  inventoryBySku: {
-    method: "GET",
-    path: "/api/logistics/pvt/inventory/skus/{skuId}",
-    operationId: "InventoryBySku",
-  },
-  updateInventoryBySkuAndWarehouse: {
-    method: "PUT",
-    path: "/api/logistics/pvt/inventory/skus/{skuId}/warehouses/{warehouseId}",
-    operationId: "UpdateInventoryBySkuandWarehouse",
-  },
-  shippingPolicies: {
-    method: "GET",
-    path: "/api/logistics/pvt/shipping-policies",
-    operationId: "listShippingPolicies",
-  },
-  createShippingPolicy: {
-    method: "POST",
-    path: "/api/logistics/pvt/shipping-policies",
-    operationId: "createShippingPolicy",
-  },
-  shippingPolicyById: {
-    method: "GET",
-    path: "/api/logistics/pvt/shipping-policies/{id}",
-    operationId: "getShippingPolicyById",
-  },
-  updateShippingPolicy: {
-    method: "PUT",
-    path: "/api/logistics/pvt/shipping-policies/{id}",
-    operationId: "updateShippingPolicy",
-  },
-  deleteShippingPolicy: {
-    method: "DELETE",
-    path: "/api/logistics/pvt/shipping-policies/{id}",
-    operationId: "deleteShippingPolicy",
-  },
-  calculateSla: {
-    method: "POST",
-    path: "/api/logistics/pvt/shipping/calculate",
-    operationId: "CalculateSLA",
-  },
-} satisfies Record<string, EndpointSpec>;
+const T: readonly (readonly [string, string, string])[] = [
+  ["GET", "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames", "getCapacityTimeFrames"],
+  ["GET", "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames/{windowDay}F{windowStartTime}T{windowEndTime}", "getCapacityWindowUsage"],
+  ["POST", "/api/logistics/pvt/configuration/carriers/{carrierId}/adddayofweekblocked", "AddBlockedDeliveryWindows"],
+  ["GET", "/api/logistics/pvt/configuration/carriers/{carrierId}/getdayofweekblocked", "RetrieveBlockedDeliveryWindows"],
+  ["POST", "/api/logistics/pvt/configuration/carriers/{carrierId}/removedayofweekblocked", "RemoveBlockedDeliveryWindows"],
+  ["GET", "/api/logistics/pvt/configuration/docks", "AllDocks"],
+  ["POST", "/api/logistics/pvt/configuration/docks", "Create/UpdateDock"],
+  ["GET", "/api/logistics/pvt/configuration/docks/{dockId}", "DockById"],
+  ["DELETE", "/api/logistics/pvt/configuration/docks/{dockId}", "Dock"],
+  ["POST", "/api/logistics/pvt/configuration/docks/{dockId}/activation", "ActivateDock"],
+  ["POST", "/api/logistics/pvt/configuration/docks/{dockId}/deactivation", "DeactivateDock"],
+  ["POST", "/api/logistics/pvt/configuration/freights/{carrierId}/values/update", "Create/UpdateFreightValues"],
+  ["GET", "/api/logistics/pvt/configuration/freights/{carrierId}/{cep}/values", "FreightValues"],
+  ["GET", "/api/logistics/pvt/configuration/geoshape", "PagedPolygons"],
+  ["PUT", "/api/logistics/pvt/configuration/geoshape", "CreateUpdatePolygon"],
+  ["GET", "/api/logistics/pvt/configuration/geoshape/{polygonName}", "PolygonbyId"],
+  ["DELETE", "/api/logistics/pvt/configuration/geoshape/{polygonName}", "DeletePolygon"],
+  ["GET", "/api/logistics/pvt/configuration/holidays", "AllHolidays"],
+  ["GET", "/api/logistics/pvt/configuration/holidays/{holidayId}", "HolidayById"],
+  ["PUT", "/api/logistics/pvt/configuration/holidays/{holidayId}", "Create/UpdateHoliday"],
+  ["DELETE", "/api/logistics/pvt/configuration/holidays/{holidayId}", "Holiday"],
+  ["GET", "/api/logistics/pvt/configuration/pickuppoints", "ListAllPickupPpoints"],
+  ["GET", "/api/logistics/pvt/configuration/pickuppoints/_search", "Getpaged"],
+  ["GET", "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}", "GetById"],
+  ["PUT", "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}", "CreateUpdatePickupPoint"],
+  ["DELETE", "/api/logistics/pvt/configuration/pickuppoints/{pickupPointId}", "Delete"],
+  ["GET", "/api/logistics/pvt/configuration/warehouses", "AllWarehouses"],
+  ["POST", "/api/logistics/pvt/configuration/warehouses", "Create/UpdateWarehouse"],
+  ["GET", "/api/logistics/pvt/configuration/warehouses/{warehouseId}", "WarehouseById"],
+  ["DELETE", "/api/logistics/pvt/configuration/warehouses/{warehouseId}", "RemoveWarehouse"],
+  ["POST", "/api/logistics/pvt/configuration/warehouses/{warehouseId}/activation", "ActivateWarehouse"],
+  ["POST", "/api/logistics/pvt/configuration/warehouses/{warehouseId}/deactivation", "DeactivateWarehouse"],
+  ["GET", "/api/logistics/pvt/inventory/items/{itemId}/warehouses/{warehouseId}/dispatched", "Getinventorywithdispatchedreservations"],
+  ["GET", "/api/logistics/pvt/inventory/items/{skuId}/docks/{dockId}", "Inventoryperdock"],
+  ["GET", "/api/logistics/pvt/inventory/items/{skuId}/docks/{dockId}/warehouses/{warehouseId}", "Inventoryperdockandwarehouse"],
+  ["GET", "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}", "Inventoryperwarehouse"],
+  ["GET", "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots", "GetSupplyLots"],
+  ["PUT", "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots/{supplyLotId}", "SaveSupplyLot"],
+  ["POST", "/api/logistics/pvt/inventory/items/{skuId}/warehouses/{warehouseId}/supplyLots/{supplyLotId}/transfer", "TransferSupplyLot"],
+  ["POST", "/api/logistics/pvt/inventory/reservations", "CreateReservation"],
+  ["GET", "/api/logistics/pvt/inventory/reservations/{reservationId}", "ReservationById"],
+  ["POST", "/api/logistics/pvt/inventory/reservations/{reservationId}/acknowledge", "AcknowledgmentReservation"],
+  ["POST", "/api/logistics/pvt/inventory/reservations/{reservationId}/cancel", "CancelReservation"],
+  ["POST", "/api/logistics/pvt/inventory/reservations/{reservationId}/confirm", "ConfirmReservation"],
+  ["GET", "/api/logistics/pvt/inventory/reservations/{warehouseId}/{skuId}", "ReservationbyWarehouseandSku"],
+  ["GET", "/api/logistics/pvt/inventory/skus/{skuId}", "InventoryBySku"],
+  ["PUT", "/api/logistics/pvt/inventory/skus/{skuId}/warehouses/{warehouseId}", "UpdateInventoryBySkuandWarehouse"],
+  ["GET", "/api/logistics/pvt/shipping-policies", "listShippingPolicies"],
+  ["POST", "/api/logistics/pvt/shipping-policies", "createShippingPolicy"],
+  ["GET", "/api/logistics/pvt/shipping-policies/{id}", "getShippingPolicyById"],
+  ["PUT", "/api/logistics/pvt/shipping-policies/{id}", "updateShippingPolicy"],
+  ["DELETE", "/api/logistics/pvt/shipping-policies/{id}", "deleteShippingPolicy"],
+  ["POST", "/api/logistics/pvt/shipping/calculate", "CalculateSLA"],
+];
+
+function spec(row: readonly [string, string, string]): EndpointSpec {
+  return { method: row[0], path: row[1], operationId: row[2] };
+}
+
+function key(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+}
 
 /** Manifest of every OpenAPI operation implemented by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(E);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = T.map(spec);
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** Endpoint table keyed by the snake_case name of each operationId. */
+export const ENDPOINTS: Readonly<Record<string, EndpointSpec>> = Object.fromEntries(
+  SDK_ENDPOINTS.map((endpoint) => [key(endpoint.operationId), endpoint]),
+);
+
+/** Operation id of a table row. */
+export const OPERATION_IDS: readonly string[] = T.map((row) => row[2]);
+
+/** Path parameter names declared by an endpoint template. */
+export function pathParams(template: string): readonly string[] {
+  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] as string);
+}
+
+const RETRYABLE = new Set([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
-const MAX_SAFE_DELAY_MS = 60_000;
+const MAX_DELAY_MS = 60_000;
 
 function sleep(ms: number): Promise<void> {
-  const bounded = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_SAFE_DELAY_MS) : 0;
+  const bounded = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_DELAY_MS) : 0;
   return new Promise((resolve) => setTimeout(resolve, bounded));
 }
 
@@ -390,16 +178,17 @@ function parsePayload(text: string): unknown {
 function errorMessage(body: unknown): string | undefined {
   if (body && typeof body === "object") {
     const record = body as Record<string, unknown>;
-    for (const key of ["message", "error", "detail"]) {
-      const value = record[key];
+    for (const name of ["message", "error", "detail"]) {
+      const value = record[name];
       if (typeof value === "string" && value.length > 0) return value.slice(0, 512);
     }
   }
   return undefined;
 }
 
-interface CallOptions extends RequestOptions {
-  path?: Record<string, string | number | boolean>;
+/** Options of a single {@link LogisticsClient.request} call. */
+export interface CallOptions extends RequestOptions {
+  path?: PathParams;
   query?: QueryParams;
   body?: unknown;
 }
@@ -414,46 +203,39 @@ export class LogisticsClient {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   }
 
-  private async authValue(value: AuthValue | undefined): Promise<string | undefined> {
+  private async auth(value: AuthValue | undefined): Promise<string | undefined> {
     if (value === undefined) return undefined;
     const resolved = typeof value === "function" ? await value() : value;
     return resolved.length > 0 ? resolved : undefined;
   }
 
-  private buildUrl(
-    endpoint: EndpointSpec,
-    pathParams?: Record<string, string | number | boolean>,
-    query?: QueryParams,
-  ): string {
+  private buildUrl(endpoint: EndpointSpec, path?: PathParams, query?: QueryParams): string {
     const origin = assertSafeOrigin(this.baseUrl);
-    const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
-      const value = pathParams?.[key];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
+    const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+      const value = path?.[name];
+      if (value === undefined) throw new Error(`Missing required path parameter: ${name}`);
       return assertSafePathSegment(value);
     });
     const url = new URL(`${this.baseUrl}${resolved}`);
     if (url.origin !== origin.origin || url.protocol !== origin.protocol) {
       throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (isForbiddenKey(key)) {
-        throw new SecurityError(`Forbidden query parameter: ${key}`);
-      }
+    for (const [name, value] of Object.entries(query ?? {})) {
+      if (isForbiddenKey(name)) throw new SecurityError(`Forbidden query parameter: ${name}`);
       if (value === undefined || value === null) continue;
       if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+        for (const item of value) url.searchParams.append(name, String(item));
       } else if (typeof value === "object") {
-        url.searchParams.set(key, JSON.stringify(value));
+        url.searchParams.set(name, JSON.stringify(value));
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(name, String(value));
       }
     }
     return url.toString();
   }
 
-  private async call<T>(endpoint: EndpointSpec, options: CallOptions = {}): Promise<T> {
+  /** Execute one OpenAPI operation through the shared retry pipeline. */
+  async request<T = unknown>(endpoint: EndpointSpec, options: CallOptions = {}): Promise<T> {
     const fetchFn = this.config.fetch ?? globalThis.fetch;
     const maxRetries = Math.max(0, Math.min(this.config.maxRetries ?? 2, 10));
     const baseDelayMs = Math.max(0, this.config.baseDelayMs ?? 50);
@@ -466,12 +248,12 @@ export class LogisticsClient {
       const headers = new Headers();
       headers.set("Accept", "application/json");
       for (const source of [this.config.headers ?? {}, options.headers ?? {}]) {
-        for (const [key, value] of Object.entries(source)) {
-          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
+        for (const [name, value] of Object.entries(source)) {
+          headers.set(assertSafeHeaderName(name), assertSafeHeaderValue(value));
         }
       }
-      const appKey = await this.authValue(this.config.appKey);
-      const appToken = await this.authValue(this.config.appToken);
+      const appKey = await this.auth(this.config.appKey);
+      const appToken = await this.auth(this.config.appToken);
       if (appKey) headers.set("X-VTEX-API-AppKey", assertSafeHeaderValue(appKey));
       if (appToken) headers.set("X-VTEX-API-AppToken", assertSafeHeaderValue(appToken));
       if (payload !== undefined && !headers.has("Content-Type")) {
@@ -491,10 +273,8 @@ export class LogisticsClient {
           signal: controller.signal,
         });
         const body = parsePayload(await response.text());
-        if (response.ok) {
-          return body as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
+        if (response.ok) return body as T;
+        if (RETRYABLE.has(response.status) && attempt < maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
           const delay =
             Number.isFinite(retryAfter) && retryAfter > 0
@@ -507,12 +287,8 @@ export class LogisticsClient {
         throw new ApiError(message, response.status, body);
       } catch (error) {
         if (error instanceof SecurityError) throw error;
-        if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
-          throw error;
-        }
-        if (attempt >= maxRetries) {
-          throw error;
-        }
+        if (error instanceof ApiError && !RETRYABLE.has(error.status) && error.status < 500) throw error;
+        if (attempt >= maxRetries) throw error;
         await sleep(baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
@@ -521,330 +297,18 @@ export class LogisticsClient {
     }
   }
 
-  /** Search capacity reservations in time range. */
-  getCapacityTimeFrames(
-    capacityType: string,
-    shippingPolicyId: string,
-    query: { rangeStart: string; rangeEnd: string },
-    options?: RequestOptions,
-  ): Promise<CapacityReservation[]> {
-    return this.call<CapacityReservation[]>(E.capacityTimeFrames, {
-      ...options,
-      path: { capacityType, shippingPolicyId },
-      query: { rangeStart: query.rangeStart, rangeEnd: query.rangeEnd },
-    });
+  /** Call an operation by its table index. */
+  op<T = unknown>(index: number, options: CallOptions = {}): Promise<T> {
+    const endpoint = SDK_ENDPOINTS[index];
+    if (endpoint === undefined) throw new Error(`Unknown operation index: ${index}`);
+    return this.request<T>(endpoint, options);
   }
 
-  /** Get capacity reservation usage by window. */
-  getCapacityWindowUsage(
-    capacityType: string,
-    shippingPolicyId: string,
-    windowDay: string,
-    windowStartTime: string,
-    windowEndTime: string,
-    options?: RequestOptions,
-  ): Promise<CapacityReservation> {
-    return this.call<CapacityReservation>(E.capacityWindowUsage, {
-      ...options,
-      path: { capacityType, shippingPolicyId, windowDay, windowStartTime, windowEndTime },
-    });
-  }
-
-  /** Add blocked delivery windows. */
-  addBlockedDeliveryWindows(carrierId: string, body: JsonValue, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.addBlockedDeliveryWindows, { ...options, path: { carrierId }, body });
-  }
-
-  /** Retrieve blocked delivery windows. */
-  getBlockedDeliveryWindows(carrierId: string, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.blockedDeliveryWindows, { ...options, path: { carrierId } });
-  }
-
-  /** Remove blocked delivery windows. */
-  removeBlockedDeliveryWindows(carrierId: string, body: JsonValue, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.removeBlockedDeliveryWindows, { ...options, path: { carrierId }, body });
-  }
-
-  /** List all docks. */
-  listDocks(options?: RequestOptions): Promise<Dock[]> {
-    return this.call<Dock[]>(E.docks, options);
-  }
-
-  /** Create or update a dock. */
-  createOrUpdateDock(body: DockInput, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.createDock, { ...options, body });
-  }
-
-  /** List dock by ID. */
-  getDockById(dockId: string, options?: RequestOptions): Promise<Dock> {
-    return this.call<Dock>(E.dockById, { ...options, path: { dockId } });
-  }
-
-  /** Delete dock. */
-  deleteDock(dockId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deleteDock, { ...options, path: { dockId } });
-  }
-
-  /** Activate dock. */
-  activateDock(dockId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.activateDock, { ...options, path: { dockId } });
-  }
-
-  /** Deactivate dock. */
-  deactivateDock(dockId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deactivateDock, { ...options, path: { dockId } });
-  }
-
-  /** Create or update freight values. */
-  createOrUpdateFreightValues(
-    carrierId: string,
-    body: readonly FreightValue[] | JsonValue,
-    options?: RequestOptions,
-  ): Promise<void> {
-    return this.call<void>(E.updateFreightValues, { ...options, path: { carrierId }, body });
-  }
-
-  /** List freight values. */
-  getFreightValues(carrierId: string, cep: string, options?: RequestOptions): Promise<FreightValue[]> {
-    return this.call<FreightValue[]>(E.freightValues, { ...options, path: { carrierId, cep } });
-  }
-
-  /** List paged polygons. */
-  listPagedPolygons(query: { page: string; perPage: string }, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.polygons, { ...options, query: { page: query.page, perPage: query.perPage } });
-  }
-
-  /** Create or update polygon. */
-  createOrUpdatePolygon(body: PolygonInput, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.createPolygon, { ...options, body });
-  }
-
-  /** List polygon by ID. */
-  getPolygonById(polygonName: string, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.polygonById, { ...options, path: { polygonName } });
-  }
-
-  /** Delete polygon. */
-  deletePolygon(polygonName: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deletePolygon, { ...options, path: { polygonName } });
-  }
-
-  /** List all holidays. */
-  listHolidays(options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.holidays, options);
-  }
-
-  /** List holiday by ID. */
-  getHolidayById(holidayId: string, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.holidayById, { ...options, path: { holidayId } });
-  }
-
-  /** Create or update holiday. */
-  createOrUpdateHoliday(holidayId: string, body: HolidayInput, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.updateHoliday, { ...options, path: { holidayId }, body });
-  }
-
-  /** Delete holiday. */
-  deleteHoliday(holidayId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deleteHoliday, { ...options, path: { holidayId } });
-  }
-
-  /** List all pickup points. */
-  listPickupPoints(options?: RequestOptions): Promise<PickupPoint[]> {
-    return this.call<PickupPoint[]>(E.pickupPoints, options);
-  }
-
-  /** List paged pickup points. */
-  searchPickupPoints(
-    query: { page: string; pageSize: string; keyword: string },
-    options?: RequestOptions,
-  ): Promise<JsonValue> {
-    return this.call<JsonValue>(E.searchPickupPoints, {
-      ...options,
-      query: { page: query.page, pageSize: query.pageSize, keyword: query.keyword },
-    });
-  }
-
-  /** List pickup point by ID. */
-  getPickupPointById(pickupPointId: string, options?: RequestOptions): Promise<PickupPoint> {
-    return this.call<PickupPoint>(E.pickupPointById, { ...options, path: { pickupPointId } });
-  }
-
-  /** Create or update pickup point. */
-  createOrUpdatePickupPoint(
-    pickupPointId: string,
-    body: PickupPointInput,
-    options?: RequestOptions,
-  ): Promise<PickupPoint> {
-    return this.call<PickupPoint>(E.updatePickupPoint, { ...options, path: { pickupPointId }, body });
-  }
-
-  /** Delete pickup point. */
-  deletePickupPoint(pickupPointId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deletePickupPoint, { ...options, path: { pickupPointId } });
-  }
-
-  /** List all warehouses. */
-  listWarehouses(options?: RequestOptions): Promise<Warehouse[]> {
-    return this.call<Warehouse[]>(E.warehouses, options);
-  }
-
-  /** Create or update warehouse. */
-  createOrUpdateWarehouse(body: WarehouseInput, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.createWarehouse, { ...options, body });
-  }
-
-  /** List warehouse by ID. */
-  getWarehouseById(warehouseId: string, options?: RequestOptions): Promise<Warehouse> {
-    return this.call<Warehouse>(E.warehouseById, { ...options, path: { warehouseId } });
-  }
-
-  /** Remove warehouse. */
-  deleteWarehouse(warehouseId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deleteWarehouse, { ...options, path: { warehouseId } });
-  }
-
-  /** Activate warehouse. */
-  activateWarehouse(warehouseId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.activateWarehouse, { ...options, path: { warehouseId } });
-  }
-
-  /** Deactivate warehouse. */
-  deactivateWarehouse(warehouseId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deactivateWarehouse, { ...options, path: { warehouseId } });
-  }
-
-  /** List inventory with dispatched reservations. */
-  getDispatchedInventory(itemId: string, warehouseId: string, options?: RequestOptions): Promise<InventoryEntry[]> {
-    return this.call<InventoryEntry[]>(E.dispatchedInventory, { ...options, path: { itemId, warehouseId } });
-  }
-
-  /** List inventory per dock. */
-  getInventoryPerDock(skuId: string, dockId: string, options?: RequestOptions): Promise<InventoryEntry[]> {
-    return this.call<InventoryEntry[]>(E.inventoryPerDock, { ...options, path: { skuId, dockId } });
-  }
-
-  /** List inventory per dock and warehouse. */
-  getInventoryPerDockAndWarehouse(
-    skuId: string,
-    dockId: string,
-    warehouseId: string,
-    options?: RequestOptions,
-  ): Promise<InventoryEntry[]> {
-    return this.call<InventoryEntry[]>(E.inventoryPerDockAndWarehouse, {
-      ...options,
-      path: { skuId, dockId, warehouseId },
-    });
-  }
-
-  /** List inventory per warehouse. */
-  getInventoryPerWarehouse(skuId: string, warehouseId: string, options?: RequestOptions): Promise<InventoryEntry[]> {
-    return this.call<InventoryEntry[]>(E.inventoryPerWarehouse, { ...options, path: { skuId, warehouseId } });
-  }
-
-  /** List supply lots. */
-  getSupplyLots(skuId: string, warehouseId: string, options?: RequestOptions): Promise<SupplyLot[]> {
-    return this.call<SupplyLot[]>(E.supplyLots, { ...options, path: { skuId, warehouseId } });
-  }
-
-  /** Save supply lot. */
-  saveSupplyLot(
-    skuId: string,
-    warehouseId: string,
-    supplyLotId: string,
-    body: SupplyLotInput,
-    options?: RequestOptions,
-  ): Promise<void> {
-    return this.call<void>(E.saveSupplyLot, { ...options, path: { skuId, warehouseId, supplyLotId }, body });
-  }
-
-  /** Transfer supply lot. */
-  transferSupplyLot(
-    skuId: string,
-    warehouseId: string,
-    supplyLotId: string,
-    options?: RequestOptions,
-  ): Promise<void> {
-    return this.call<void>(E.transferSupplyLot, { ...options, path: { skuId, warehouseId, supplyLotId } });
-  }
-
-  /** Create reservation. */
-  createReservation(body: ReservationInput, options?: RequestOptions): Promise<Reservation> {
-    return this.call<Reservation>(E.createReservation, { ...options, body });
-  }
-
-  /** List reservation by ID. */
-  getReservationById(reservationId: string, options?: RequestOptions): Promise<Reservation> {
-    return this.call<Reservation>(E.reservationById, { ...options, path: { reservationId } });
-  }
-
-  /** Acknowledgment reservation. */
-  acknowledgeReservation(reservationId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.acknowledgeReservation, { ...options, path: { reservationId } });
-  }
-
-  /** Cancel reservation. */
-  cancelReservation(reservationId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.cancelReservation, { ...options, path: { reservationId } });
-  }
-
-  /** Confirm reservation. */
-  confirmReservation(reservationId: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.confirmReservation, { ...options, path: { reservationId } });
-  }
-
-  /** List reservation by warehouse and SKU. */
-  getReservationByWarehouseAndSku(warehouseId: string, skuId: string, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.reservationByWarehouseAndSku, { ...options, path: { warehouseId, skuId } });
-  }
-
-  /** List inventory by SKU. */
-  getInventoryBySku(skuId: string, options?: RequestOptions): Promise<SkuInventory> {
-    return this.call<SkuInventory>(E.inventoryBySku, { ...options, path: { skuId } });
-  }
-
-  /** Update inventory by SKU and warehouse. */
-  updateInventoryBySkuAndWarehouse(
-    skuId: string,
-    warehouseId: string,
-    body: InventoryUpdateInput,
-    options?: RequestOptions,
-  ): Promise<void> {
-    return this.call<void>(E.updateInventoryBySkuAndWarehouse, {
-      ...options,
-      path: { skuId, warehouseId },
-      body,
-    });
-  }
-
-  /** List shipping policies. */
-  listShippingPolicies(query: { page: string; perPage: string }, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.shippingPolicies, { ...options, query: checkedQuery(query) });
-  }
-
-  /** Create shipping policy. */
-  createShippingPolicy(body: JsonObject, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.createShippingPolicy, { ...options, body });
-  }
-
-  /** Retrieve shipping policy by ID. */
-  getShippingPolicyById(id: string, options?: RequestOptions): Promise<ShippingPolicy> {
-    return this.call<ShippingPolicy>(E.shippingPolicyById, { ...options, path: { id } });
-  }
-
-  /** Update shipping policy. */
-  updateShippingPolicy(id: string, body: JsonObject, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.updateShippingPolicy, { ...options, path: { id }, body });
-  }
-
-  /** Delete shipping policies by ID. */
-  deleteShippingPolicy(id: string, options?: RequestOptions): Promise<void> {
-    return this.call<void>(E.deleteShippingPolicy, { ...options, path: { id } });
-  }
-
-  /** Calculate SLA. */
-  calculateSla(body: readonly SlaItemInput[], options?: RequestOptions): Promise<SlaResult[][]> {
-    return this.call<SlaResult[][]>(E.calculateSla, { ...options, body });
+  /** Call an operation by its operationId or snake_case name. */
+  byId<T = unknown>(id: string, options: CallOptions = {}): Promise<T> {
+    const endpoint = ENDPOINTS[key(id)] ?? ENDPOINTS[id];
+    if (endpoint === undefined) throw new Error(`Unknown operation: ${id}`);
+    return this.request<T>(endpoint, options);
   }
 }
 
@@ -853,15 +317,10 @@ export function createClient(config: LogisticsClientConfig = {}): LogisticsClien
   return new LogisticsClient(config);
 }
 
-/** Endpoint table shared by the SDK and the semantic MCP server. */
-export const ENDPOINTS = E;
-
 /** Reject prototype-polluting query keys before they reach the URL. */
-function checkedQuery(query: Record<string, QueryValue>): QueryParams {
-  for (const key of Object.keys(query)) {
-    if (isForbiddenKey(key)) {
-      throw new SecurityError(`Forbidden query parameter: ${key}`);
-    }
+export function checkedQuery(query: QueryParams): QueryParams {
+  for (const name of Object.keys(query)) {
+    if (isForbiddenKey(name)) throw new SecurityError(`Forbidden query parameter: ${name}`);
   }
   return query;
 }

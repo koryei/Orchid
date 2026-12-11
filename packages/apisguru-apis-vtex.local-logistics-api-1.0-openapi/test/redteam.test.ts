@@ -12,6 +12,7 @@ import {
   redactSecrets,
   safeRecord,
 } from "../src/index";
+import type { QueryParams } from "../src/index";
 
 interface Recorded {
   method: string;
@@ -57,13 +58,13 @@ async function failure(promise: Promise<unknown>): Promise<Error> {
 describe("redteam: SSRF and origin override", () => {
   it("refuses a non-HTTP origin and an origin-override path", async () => {
     const fileOrigin = createClient({ baseUrl: "file:///etc/passwd" });
-    const originError = await failure(fileOrigin.listDocks());
+    const originError = await failure(fileOrigin.byId("all_docks"));
     expect(originError).toBeInstanceOf(SecurityError);
     expect(originError.message).toContain("Unsupported protocol");
 
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
     const client = createClient({ baseUrl: base, fetch, maxRetries: 0 });
-    const override = await failure(client.getDockById("1a8bce3@evil.example.test"));
+    const override = await failure(client.byId("dock_by_id", { path: { dockId: "1a8bce3@evil.example.test" } }));
 
     expect(override.message).not.toContain("evil.example.test");
     expect(override.message).toContain("Unsafe path parameter");
@@ -71,8 +72,8 @@ describe("redteam: SSRF and origin override", () => {
   });
 
   it("refuses credentials embedded in the base URL", async () => {
-    const client = createClient({ baseUrl: "https://user:pass@logistics.example.test" });
-    const error = await failure(client.listDocks());
+    const client = createClient({ baseUrl: "https://user:placeholder@logistics.example.test" });
+    const error = await failure(client.byId("all_docks"));
     expect(error.message).toBe("Credentials in base URL are not allowed");
   });
 });
@@ -85,7 +86,7 @@ describe("redteam: path traversal", () => {
     const client = createClient({ baseUrl: base, fetch, maxRetries: 0 });
 
     for (const payload of payloads) {
-      const error = await failure(client.getWarehouseById(payload));
+      const error = await failure(client.byId("warehouse_by_id", { path: { warehouseId: payload } }));
       expect(error).toBeInstanceOf(SecurityError);
     }
     expect(calls).toHaveLength(0);
@@ -99,7 +100,7 @@ describe("redteam: path traversal", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
     const client = createClient({ baseUrl: base, fetch });
 
-    const error = await failure(callTool(client, "get_dock_by_id", { dockId: "../../etc/passwd" }));
+    const error = await failure(callTool(client, "dock_by_id", { dockId: "../../etc/passwd" }));
 
     expect(error).toBeInstanceOf(Error);
     expect(calls).toHaveLength(0);
@@ -113,23 +114,24 @@ describe("redteam: prototype pollution", () => {
     const proto = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>;
     const ctor = JSON.parse('{"constructor":{"prototype":{"polluted":true}}}') as Record<string, unknown>;
 
-    expect((await failure(client.createOrUpdateHoliday("1", proto as never))).message).toContain(
-      "Forbidden payload key",
-    );
-    expect((await failure(client.createOrUpdateHoliday("1", ctor as never))).message).toContain(
-      "Forbidden payload key",
-    );
+    expect(
+      (await failure(client.byId("create_update_holiday", { path: { holidayId: "1" }, body: proto }))).message,
+    ).toContain("Forbidden payload key");
+    expect(
+      (await failure(client.byId("create_update_holiday", { path: { holidayId: "1" }, body: ctor }))).message,
+    ).toContain("Forbidden payload key");
     expect(calls).toHaveLength(0);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
-  it("refuses polluting query parameter names", () => {
+  it("refuses polluting query parameter names", async () => {
     const { fetch } = mockFetch(() => jsonResponse({}));
     const client = createClient({ baseUrl: base, fetch, maxRetries: 0 });
     const hostile = JSON.parse('{"__proto__":"x","page":"1","perPage":"1"}') as Record<string, string>;
-    const query = hostile as unknown as { page: string; perPage: string };
+    const query = hostile as unknown as QueryParams;
 
-    expect(() => client.listShippingPolicies(query)).toThrow(SecurityError);
+    const error = await failure(client.byId("list_shipping_policies", { query }));
+    expect(error).toBeInstanceOf(SecurityError);
   });
 
   it("copies payloads into a clean object without inherited keys", () => {
@@ -152,7 +154,7 @@ describe("redteam: CRLF and header injection", () => {
       maxRetries: 0,
     });
 
-    const error = await failure(injected.listDocks());
+    const error = await failure(injected.byId("all_docks"));
 
     expect(error).toBeInstanceOf(SecurityError);
     expect(error.message).not.toContain("token-1");
@@ -173,7 +175,7 @@ describe("redteam: ReDoS, oversized payloads and deep nesting", () => {
     for (let i = 0; i < 60; i += 1) nested = { child: nested };
 
     expect(() => assertBoundedPayload(nested)).toThrow("Payload nesting too deep");
-    const error = await failure(client.createOrUpdateHoliday("1", nested as never));
+    const error = await failure(client.byId("create_update_holiday", { path: { holidayId: "1" }, body: nested }));
     expect(error.message).toContain("Payload nesting too deep");
     expect(calls).toHaveLength(0);
   });
@@ -187,7 +189,7 @@ describe("redteam: ReDoS, oversized payloads and deep nesting", () => {
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
     const client = createClient({ baseUrl: base, fetch });
 
-    const error = await failure(callTool(client, "get_dock_by_id", { dockId: "a".repeat(600) }));
+    const error = await failure(callTool(client, "dock_by_id", { dockId: "a".repeat(600) }));
 
     expect(error).toBeInstanceOf(Error);
     expect(calls).toHaveLength(0);
@@ -196,13 +198,13 @@ describe("redteam: ReDoS, oversized payloads and deep nesting", () => {
 
 describe("redteam: auth token leakage and concurrent refresh", () => {
   it("never echoes the app token in an API error message", async () => {
-    const token = "super-secret-token-value";
+    const token = "placeholder-token-value";
     const { fetch } = mockFetch(() =>
       new Response(JSON.stringify({ message: `Invalid credentials: ${token}` }), { status: 401 }),
     );
     const client = createClient({ baseUrl: base, fetch, appKey: "key-1", appToken: token, maxRetries: 0 });
 
-    const error = await failure(client.listDocks());
+    const error = await failure(client.byId("all_docks"));
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error.message).not.toContain(token);
@@ -234,7 +236,7 @@ describe("redteam: auth token leakage and concurrent refresh", () => {
       },
     });
 
-    const results = await Promise.allSettled([client.listDocks(), client.listDocks(), client.listDocks()]);
+    const results = await Promise.allSettled([client.byId("all_docks"), client.byId("all_docks"), client.byId("all_docks")]);
 
     expect(results.every((result) => result.status === "fulfilled")).toBe(true);
     expect(calls).toHaveLength(3);
