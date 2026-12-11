@@ -418,12 +418,44 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://platform.climate.com";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
 const DEFAULT_BINARY_ACCEPT = "*/*";
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 20_000;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const TRAVERSAL_PATTERN = /(?:^|[\\/])(?:\.{1,2})(?:[\\/]|$)|%2e|%2f|%5c|%252e/i;
+const UNSAFE_SEGMENT_PATTERN = /[\\/\u0000-\u001f\u007f]/;
+const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const REDACTED = "[redacted]";
+
+function containsCrlf(value: string): boolean {
+  return /[\r\n\u0000]/.test(value);
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (containsCrlf(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Replace every occurrence of a live credential with a placeholder so that
+ * error messages, logs and MCP tool results can never leak a token.
+ */
+export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let output = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      output = output.split(secret).join(REDACTED);
+    }
+  }
+  return output;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
@@ -471,17 +503,95 @@ function parseBody(text: string): unknown {
   }
 }
 
+/**
+ * Reject prototype-pollution payloads (`__proto__`, `constructor`,
+ * `prototype`) and oversized / deeply nested JSON before anything is
+ * serialised or merged into an object.
+ */
+export function assertSafeJson(value: unknown, label = "payload"): void {
+  const bytes = JSON.stringify(value) ?? "";
+  if (bytes.length > MAX_BODY_BYTES) {
+    throw new Error(`Refusing oversized ${label} (${bytes.length} bytes)`);
+  }
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let visited = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const { node, depth } = entry;
+    visited += 1;
+    if (visited > MAX_JSON_NODES) {
+      throw new Error(`Refusing oversized ${label} (too many nodes)`);
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      throw new Error(`Refusing deeply nested ${label}`);
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const key of Object.keys(node as Record<string, unknown>)) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") {
+          throw new Error(`Refusing unsafe key in ${label}: ${key}`);
+        }
+        stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+      }
+    }
+  }
+}
+
+function assertSafePathValue(rawKey: string, value: string): string {
+  if (TRAVERSAL_PATTERN.test(value)) {
+    throw new Error(`Unsafe path parameter: ${rawKey}`);
+  }
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      throw new Error(`Malformed path parameter: ${rawKey}`);
+    }
+  })();
+  if (UNSAFE_SEGMENT_PATTERN.test(decoded) || TRAVERSAL_PATTERN.test(decoded)) {
+    throw new Error(`Unsafe path parameter: ${rawKey}`);
+  }
+  if (decoded === "." || decoded === "..") {
+    throw new Error(`Unsafe path parameter: ${rawKey}`);
+  }
+  return decoded;
+}
+
 function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const value = params[rawKey];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${rawKey}`);
     }
-    if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
-      throw new Error(`Unsafe path parameter: ${rawKey}`);
-    }
-    return encodeURIComponent(sanitizeHeaderValue(value));
+    return encodeURIComponent(assertSafePathValue(rawKey, sanitizeHeaderValue(value)));
   });
+}
+
+function parseBaseUrl(baseUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (parsed.search.length > 0 || parsed.hash.length > 0) {
+    throw new Error("Base URL must not carry a query string or fragment");
+  }
+  return parsed;
 }
 
 interface SendOptions {
@@ -494,6 +604,11 @@ interface SendOptions {
 
 /**
  * Typed client for the Climate FieldView Platform APIs.
+ *
+ * Every request is pinned to the configured origin: path parameters are
+ * validated and percent-encoded, header names and values are checked for
+ * CRLF injection, JSON bodies are screened for prototype-pollution keys and
+ * oversized/deeply nested payloads, and credentials are redacted from errors.
  *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.CLIMATE_TOKEN });
@@ -514,7 +629,9 @@ export class OrchidClient {
   private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    parseBaseUrl(baseUrl);
+    this.baseUrl = baseUrl;
     this.apiKey = options.apiKey;
     this.accessToken = options.accessToken;
     this.tokenProvider = options.tokenProvider;
@@ -530,14 +647,27 @@ export class OrchidClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (
+      relative.startsWith("//") ||
+      relative.includes("\\") ||
+      relative.includes("?") ||
+      relative.includes("#") ||
+      /(?:^|\/)\.\.?(?:\/|$)/.test(relative) ||
+      /%2e|%2f|%5c/i.test(relative)
+    ) {
+      throw new Error("Unsafe request path");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== new URL(base).origin || url.username.length > 0 || url.password.length > 0) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new Error(`Refusing unsafe query key: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -548,6 +678,43 @@ export class OrchidClient {
   /** OAuth2 token currently cached by the client (after a refresh). */
   get currentToken(): string | undefined {
     return this.token ?? this.accessToken;
+  }
+
+  /** Credentials that must never appear in an error message or log line. */
+  private secrets(): readonly (string | undefined)[] {
+    return [this.token, this.accessToken, this.apiKey];
+  }
+
+  /**
+   * Force an OAuth2 token refresh.
+   *
+   * Single-flight: every concurrent caller (and every 401 retry issued while a
+   * refresh is running) awaits the same in-flight promise, so a burst of
+   * requests can never trigger more than one token exchange. A rejected
+   * refresh clears the lock so the next call can retry, and a malformed token
+   * is rejected instead of being cached.
+   */
+  refreshToken(): Promise<string> {
+    if (this.pendingToken !== null) {
+      return this.pendingToken;
+    }
+    if (!this.tokenProvider) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    const pending = this.tokenProvider()
+      .then((value) => {
+        if (typeof value !== "string" || value.length === 0) {
+          throw new Error("Token provider returned an empty token");
+        }
+        const safe = sanitizeHeaderValue(value);
+        this.token = safe;
+        return safe;
+      })
+      .finally(() => {
+        this.pendingToken = null;
+      });
+    this.pendingToken = pending;
+    return pending;
   }
 
   /** `POST /v4/boundaries` — upload a boundary geometry. */
@@ -830,32 +997,6 @@ export class OrchidClient {
     });
   }
 
-  /**
-   * Force an OAuth2 token refresh.
-   *
-   * Single-flight: every concurrent caller (and every 401 retry issued while a
-   * refresh is running) awaits the same in-flight promise, so a burst of
-   * requests can never trigger more than one token exchange.
-   */
-  refreshToken(): Promise<string> {
-    if (this.pendingToken !== null) {
-      return this.pendingToken;
-    }
-    if (!this.tokenProvider) {
-      return Promise.reject(new Error("No token provider configured"));
-    }
-    const pending = this.tokenProvider()
-      .then((value) => {
-        this.token = sanitizeHeaderValue(value);
-        return this.token;
-      })
-      .finally(() => {
-        this.pendingToken = null;
-      });
-    this.pendingToken = pending;
-    return pending;
-  }
-
   private limitHeader(limit: number | undefined): string | undefined {
     if (limit === undefined) {
       return undefined;
@@ -895,7 +1036,7 @@ export class OrchidClient {
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new ApiError("Malformed JSON response", response.status, text);
+      throw new ApiError("Malformed JSON response", response.status, redactSecrets(text, this.secrets()));
     }
   }
 
@@ -912,6 +1053,9 @@ export class OrchidClient {
 
   private async send(method: string, path: string, options: SendOptions): Promise<Response> {
     const url = this.buildUrl(path, options.query);
+    if (options.json !== undefined) {
+      assertSafeJson(options.json, "request body");
+    }
     let lastError: unknown = null;
     let attemptedRefresh = false;
 
@@ -951,7 +1095,11 @@ export class OrchidClient {
           continue;
         }
         const text = await response.text();
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseBody(text));
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${path}`,
+          response.status,
+          redactSecrets(text, this.secrets()) === text ? parseBody(text) : REDACTED
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -964,7 +1112,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
-        throw error;
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed", this.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -972,7 +1120,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, this.secrets()));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -980,7 +1128,7 @@ export class OrchidClient {
   private async buildHeaders(extra: Record<string, string | undefined> | undefined): Promise<Headers> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
     }
     if (this.apiKey !== undefined) {
       headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
@@ -994,7 +1142,7 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(extra ?? {})) {
       if (value !== undefined) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
       }
     }
     return headers;

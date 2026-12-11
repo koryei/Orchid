@@ -66,3 +66,14 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { assertSafeJson, redactSecrets } from "./client";
+
+export {
+  assertSafeMcpInput,
+  createHardenedMcpServer,
+  createHardenedMcpTools,
+  hardenTool,
+  safeRecord,
+  type InputLimits,
+} from "./guard";
