@@ -475,6 +475,17 @@ export type HeaderParams = Record<string, string>;
 /** Any object usable as a query-string parameter bag. */
 export type QueryInput = object;
 
+/** One low-level request description accepted by {@link OrchidClient.dispatch}. */
+export interface Dispatch {
+  method: string;
+  path: string;
+  pathParams?: PathParams;
+  query?: QueryInput;
+  headers?: HeaderParams;
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
 /** Error thrown for non-2xx responses (message is redacted of credentials). */
 export class ApiError extends Error {
   readonly status: number;
@@ -643,6 +654,25 @@ export class OrchidClient {
       }
     }
     return url;
+  }
+
+  /**
+   * Dispatch one request by method and path.
+   *
+   * This is the single generic entry point every generated operation method
+   * (and every MCP tool handler) funnels through, which keeps the client
+   * table-driven and small.
+   */
+  dispatch<T>(request: Dispatch): Promise<T> {
+    return this.call<T>(
+      request.method,
+      request.path,
+      request.signal === undefined ? undefined : { signal: request.signal },
+      request.pathParams,
+      request.query,
+      request.headers,
+      request.body
+    );
   }
 
   // ---------------------------------------------------------------- admin
