@@ -12,121 +12,50 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Storage/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/checkNameAvailability",
-    operationId: "StorageAccounts_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/locations/{location}/usages",
-    operationId: "Usages_ListByLocation",
-  },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus", operationId: "Skus_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts",
-    operationId: "StorageAccounts_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts",
-    operationId: "StorageAccounts_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_GetProperties",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListAccountSas",
-    operationId: "StorageAccounts_ListAccountSAS",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListServiceSas",
-    operationId: "StorageAccounts_ListServiceSAS",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/failover",
-    operationId: "StorageAccounts_Failover",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/listKeys",
-    operationId: "StorageAccounts_ListKeys",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/managementPolicies/{managementPolicyName}",
-    operationId: "ManagementPolicies_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/managementPolicies/{managementPolicyName}",
-    operationId: "ManagementPolicies_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/managementPolicies/{managementPolicyName}",
-    operationId: "ManagementPolicies_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateEndpointConnections/{privateEndpointConnectionName}",
-    operationId: "PrivateEndpointConnections_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateEndpointConnections/{privateEndpointConnectionName}",
-    operationId: "PrivateEndpointConnections_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateEndpointConnections/{privateEndpointConnectionName}",
-    operationId: "PrivateEndpointConnections_Put",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateLinkResources",
-    operationId: "PrivateLinkResources_ListByStorageAccount",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/regenerateKey",
-    operationId: "StorageAccounts_RegenerateKey",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/restoreBlobRanges",
-    operationId: "StorageAccounts_RestoreBlobRanges",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/revokeUserDelegationKeys",
-    operationId: "StorageAccounts_RevokeUserDelegationKeys",
-  },
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-06-01";
+const PROVIDER = "/providers/Microsoft.Storage";
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Storage";
+const ACCOUNTS =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts";
+const ACCOUNT = `${ACCOUNTS}/{accountName}`;
+const POLICY = `${ACCOUNT}/managementPolicies/{managementPolicyName}`;
+const CONNECTION = `${ACCOUNT}/privateEndpointConnections/{privateEndpointConnectionName}`;
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${PROVIDER}/operations`, "Operations_List"],
+  ["POST", `${SUB}/checkNameAvailability`, "StorageAccounts_CheckNameAvailability"],
+  ["GET", `${SUB}/locations/{location}/usages`, "Usages_ListByLocation"],
+  ["GET", `${SUB}/skus`, "Skus_List"],
+  ["GET", `${SUB}/storageAccounts`, "StorageAccounts_List"],
+  ["GET", ACCOUNTS, "StorageAccounts_ListByResourceGroup"],
+  ["DELETE", ACCOUNT, "StorageAccounts_Delete"],
+  ["GET", ACCOUNT, "StorageAccounts_GetProperties"],
+  ["PATCH", ACCOUNT, "StorageAccounts_Update"],
+  ["PUT", ACCOUNT, "StorageAccounts_Create"],
+  ["POST", `${ACCOUNT}/ListAccountSas`, "StorageAccounts_ListAccountSAS"],
+  ["POST", `${ACCOUNT}/ListServiceSas`, "StorageAccounts_ListServiceSAS"],
+  ["POST", `${ACCOUNT}/failover`, "StorageAccounts_Failover"],
+  ["POST", `${ACCOUNT}/listKeys`, "StorageAccounts_ListKeys"],
+  ["DELETE", POLICY, "ManagementPolicies_Delete"],
+  ["GET", POLICY, "ManagementPolicies_Get"],
+  ["PUT", POLICY, "ManagementPolicies_CreateOrUpdate"],
+  ["DELETE", CONNECTION, "PrivateEndpointConnections_Delete"],
+  ["GET", CONNECTION, "PrivateEndpointConnections_Get"],
+  ["PUT", CONNECTION, "PrivateEndpointConnections_Put"],
+  ["GET", `${ACCOUNT}/privateLinkResources`, "PrivateLinkResources_ListByStorageAccount"],
+  ["POST", `${ACCOUNT}/regenerateKey`, "StorageAccounts_RegenerateKey"],
+  ["POST", `${ACCOUNT}/restoreBlobRanges`, "StorageAccounts_RestoreBlobRanges"],
+  ["POST", `${ACCOUNT}/revokeUserDelegationKeys`, "StorageAccounts_RevokeUserDelegationKeys"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -468,37 +397,13 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-06-01";
-const OPERATIONS_PATH = "/providers/Microsoft.Storage/operations";
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Storage";
-const ACCOUNTS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts";
-const ACCOUNT_PATH = `${ACCOUNTS_PATH}/{accountName}`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-function sleep(ms: number): Promise<void> {
+function pause(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
+function parse(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -522,46 +427,46 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly v: string;
+  private readonly k: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.v = options.apiVersion ?? API_VERSION;
+    this.k = options.accessToken;
+    this.h = options.headers ?? {};
+    this.t = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(path: string, params: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+    const values = params as Record<string, PathValue>;
+    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = values[key] ?? (key === "subscriptionId" ? this.subscriptionId : undefined);
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      const raw = String(value);
+      if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+        throw new Error(`Unsafe path parameter: ${raw}`);
+      }
+      return encodeURIComponent(raw);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const root = base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${base.origin}${root}${resolved.startsWith("/") ? "" : "/"}${resolved}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -574,419 +479,224 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.Storage/operations` — list provider operations. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      OPERATIONS_PATH,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.send<OperationListResult>("GET", `${PROVIDER}/operations`, o);
   }
 
   /** `POST .../checkNameAvailability` — check whether a storage account name is available. */
-  async checkNameAvailability(
+  checkNameAvailability(
     body: StorageAccountCheckNameAvailabilityParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
-    return this.request<CheckNameAvailabilityResult>(
-      "POST",
-      `${SUBSCRIPTION_PATH}/checkNameAvailability`,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<CheckNameAvailabilityResult>("POST", `${SUB}/checkNameAvailability`, o, {}, body);
   }
 
   /** `GET .../locations/{location}/usages` — usage count and limit for a location. */
-  async listUsages(location: string, options: RequestOptions = {}): Promise<UsageListResult> {
-    return this.request<UsageListResult>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/locations/{location}/usages`,
-      { location },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listUsages(location: string, o: RequestOptions = {}): Promise<UsageListResult> {
+    return this.send<UsageListResult>("GET", `${SUB}/locations/{location}/usages`, o, { location });
   }
 
   /** `GET .../skus` — list the storage SKUs available to the subscription. */
-  async listSkus(options: RequestOptions = {}): Promise<StorageSkuListResult> {
-    return this.request<StorageSkuListResult>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/skus`,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listSkus(o: RequestOptions = {}): Promise<StorageSkuListResult> {
+    return this.send<StorageSkuListResult>("GET", `${SUB}/skus`, o);
   }
 
   /** `GET .../storageAccounts` — list every storage account in the subscription. */
-  async listStorageAccounts(options: RequestOptions = {}): Promise<StorageAccountListResult> {
-    return this.request<StorageAccountListResult>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/storageAccounts`,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listStorageAccounts(o: RequestOptions = {}): Promise<StorageAccountListResult> {
+    return this.send<StorageAccountListResult>("GET", `${SUB}/storageAccounts`, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../storageAccounts` — list accounts in a group. */
-  async listByResourceGroup(resourceGroupName: string, options: RequestOptions = {}): Promise<StorageAccountListResult> {
-    return this.request<StorageAccountListResult>(
-      "GET",
-      ACCOUNTS_PATH,
-      { resourceGroupName },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listByResourceGroup(resourceGroupName: string, o: RequestOptions = {}): Promise<StorageAccountListResult> {
+    return this.send<StorageAccountListResult>("GET", ACCOUNTS, o, { resourceGroupName });
   }
 
   /** `GET .../storageAccounts/{accountName}` — get one storage account. */
-  async getAccount(params: AccountParams, expand?: string, options: RequestOptions = {}): Promise<StorageAccount> {
-    return this.request<StorageAccount>(
-      "GET",
-      ACCOUNT_PATH,
-      { ...params },
-      { $expand: expand, "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getAccount(params: AccountParams, expand?: string, o: RequestOptions = {}): Promise<StorageAccount> {
+    return this.send<StorageAccount>("GET", ACCOUNT, o, params, undefined, { $expand: expand });
   }
 
   /** `PUT .../storageAccounts/{accountName}` — create or update a storage account. */
-  async createAccount(
+  createAccount(
     params: AccountParams,
     body: StorageAccountCreateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<StorageAccount> {
-    return this.request<StorageAccount>(
-      "PUT",
-      ACCOUNT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<StorageAccount>("PUT", ACCOUNT, o, params, body);
   }
 
   /** `PATCH .../storageAccounts/{accountName}` — update a storage account. */
-  async updateAccount(
+  updateAccount(
     params: AccountParams,
     body: StorageAccountUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<StorageAccount> {
-    return this.request<StorageAccount>(
-      "PATCH",
-      ACCOUNT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<StorageAccount>("PATCH", ACCOUNT, o, params, body);
   }
 
   /** `DELETE .../storageAccounts/{accountName}` — delete a storage account. */
-  async deleteAccount(params: AccountParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      ACCOUNT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async deleteAccount(params: AccountParams, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", ACCOUNT, o, params);
   }
 
   /** `POST .../ListAccountSas` — list account SAS credentials. */
-  async listAccountSas(
+  listAccountSas(
     params: AccountParams,
     body: AccountSasParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ListAccountSasResponse> {
-    return this.request<ListAccountSasResponse>(
-      "POST",
-      `${ACCOUNT_PATH}/ListAccountSas`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<ListAccountSasResponse>("POST", `${ACCOUNT}/ListAccountSas`, o, params, body);
   }
 
   /** `POST .../ListServiceSas` — list service SAS credentials. */
-  async listServiceSas(
+  listServiceSas(
     params: AccountParams,
     body: ServiceSasParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ListServiceSasResponse> {
-    return this.request<ListServiceSasResponse>(
-      "POST",
-      `${ACCOUNT_PATH}/ListServiceSas`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<ListServiceSasResponse>("POST", `${ACCOUNT}/ListServiceSas`, o, params, body);
   }
 
   /** `POST .../failover` — trigger a failover for a storage account. */
-  async failover(params: AccountParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${ACCOUNT_PATH}/failover`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async failover(params: AccountParams, o: RequestOptions = {}): Promise<void> {
+    await this.send("POST", `${ACCOUNT}/failover`, o, params);
   }
 
   /** `POST .../listKeys` — list the access keys of a storage account. */
-  async listKeys(
+  listKeys(
     params: AccountParams,
     expand?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<StorageAccountListKeysResult> {
-    return this.request<StorageAccountListKeysResult>(
-      "POST",
-      `${ACCOUNT_PATH}/listKeys`,
-      { ...params },
-      { $expand: expand, "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<StorageAccountListKeysResult>("POST", `${ACCOUNT}/listKeys`, o, params, undefined, {
+      $expand: expand,
+    });
   }
 
   /** `POST .../regenerateKey` — regenerate one access key. */
-  async regenerateKey(
+  regenerateKey(
     params: AccountParams,
     body: StorageAccountRegenerateKeyParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<StorageAccountListKeysResult> {
-    return this.request<StorageAccountListKeysResult>(
-      "POST",
-      `${ACCOUNT_PATH}/regenerateKey`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<StorageAccountListKeysResult>("POST", `${ACCOUNT}/regenerateKey`, o, params, body);
   }
 
   /** `GET .../managementPolicies/{managementPolicyName}` — get a management policy. */
-  async getManagementPolicy(params: ManagementPolicyParams, options: RequestOptions = {}): Promise<ManagementPolicy> {
-    return this.request<ManagementPolicy>(
-      "GET",
-      `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getManagementPolicy(params: ManagementPolicyParams, o: RequestOptions = {}): Promise<ManagementPolicy> {
+    return this.send<ManagementPolicy>("GET", POLICY, o, params);
   }
 
   /** `PUT .../managementPolicies/{managementPolicyName}` — set a management policy. */
-  async createManagementPolicy(
+  createManagementPolicy(
     params: ManagementPolicyParams,
     body: ManagementPolicy,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ManagementPolicy> {
-    return this.request<ManagementPolicy>(
-      "PUT",
-      `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<ManagementPolicy>("PUT", POLICY, o, params, body);
   }
 
   /** `DELETE .../managementPolicies/{managementPolicyName}` — delete a management policy. */
-  async deleteManagementPolicy(params: ManagementPolicyParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async deleteManagementPolicy(params: ManagementPolicyParams, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", POLICY, o, params);
   }
 
   /** `GET .../privateEndpointConnections/{privateEndpointConnectionName}`. */
-  async getPrivateEndpointConnection(
+  getPrivateEndpointConnection(
     params: PrivateEndpointConnectionParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PrivateEndpointConnection> {
-    return this.request<PrivateEndpointConnection>(
-      "GET",
-      `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<PrivateEndpointConnection>("GET", CONNECTION, o, params);
   }
 
   /** `PUT .../privateEndpointConnections/{privateEndpointConnectionName}`. */
-  async putPrivateEndpointConnection(
+  putPrivateEndpointConnection(
     params: PrivateEndpointConnectionParams,
     body: PrivateEndpointConnection,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PrivateEndpointConnection> {
-    return this.request<PrivateEndpointConnection>(
-      "PUT",
-      `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<PrivateEndpointConnection>("PUT", CONNECTION, o, params, body);
   }
 
   /** `DELETE .../privateEndpointConnections/{privateEndpointConnectionName}`. */
   async deletePrivateEndpointConnection(
     params: PrivateEndpointConnectionParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.send("DELETE", CONNECTION, o, params);
   }
 
   /** `GET .../privateLinkResources` — private link resources of a storage account. */
-  async listPrivateLinkResources(
+  listPrivateLinkResources(
     params: AccountParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PrivateLinkResourceListResult> {
-    return this.request<PrivateLinkResourceListResult>(
-      "GET",
-      `${ACCOUNT_PATH}/privateLinkResources`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<PrivateLinkResourceListResult>("GET", `${ACCOUNT}/privateLinkResources`, o, params);
   }
 
   /** `POST .../restoreBlobRanges` — restore blobs in the specified ranges. */
-  async restoreBlobRanges(
+  restoreBlobRanges(
     params: AccountParams,
     body: BlobRestoreParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<BlobRestoreStatus> {
-    return this.request<BlobRestoreStatus>(
-      "POST",
-      `${ACCOUNT_PATH}/restoreBlobRanges`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<BlobRestoreStatus>("POST", `${ACCOUNT}/restoreBlobRanges`, o, params, body);
   }
 
   /** `POST .../revokeUserDelegationKeys` — revoke user delegation keys. */
-  async revokeUserDelegationKeys(params: AccountParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${ACCOUNT_PATH}/revokeUserDelegationKeys`,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async revokeUserDelegationKeys(params: AccountParams, o: RequestOptions = {}): Promise<void> {
+    await this.send("POST", `${ACCOUNT}/revokeUserDelegationKeys`, o, params);
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private async request<T>(
+  private async send<T>(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    path: string,
+    options: RequestOptions,
+    params: object = {},
+    body?: unknown,
+    query: Record<string, QueryValue> = {}
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, query);
+    const url = this.buildUrl(path, params, { ...query, "api-version": options.apiVersion ?? this.v });
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.t);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const headers = new Headers(this.h);
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = typeof this.k === "function" ? await this.k() : this.k;
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", `Bearer ${token}`);
         }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parse(await response.text(), response.ok, response.status);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.r) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          await pause(after > 0 ? Math.min(after * 1000, 2_000) : this.d * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.r) {
+          throw error;
         }
-        throw error;
+        await pause(this.d * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
