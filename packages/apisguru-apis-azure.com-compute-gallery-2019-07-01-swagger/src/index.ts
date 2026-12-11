@@ -5,6 +5,7 @@ export {
   createClient,
   type ApiErrorBody,
   type ApiVersionParam,
+  type CallParams,
   type ClientOptions,
   type CloudError,
   type Disallowed,
@@ -24,12 +25,9 @@ export {
   type GalleryApplicationVersionPublishingProfile,
   type GalleryApplicationVersionUpdate,
   type GalleryArtifactPublishingProfileBase,
-  type GalleryArtifactVersionSource,
   type GalleryDataDiskImage,
   type GalleryDiskImage,
-  type GalleryIdentifier,
   type GalleryImage,
-  type GalleryImageIdentifier,
   type GalleryImageList,
   type GalleryImageParams,
   type GalleryImageProperties,
@@ -46,8 +44,8 @@ export {
   type GalleryProperties,
   type GalleryUpdate,
   type ImagePurchasePlan,
-  type InnerError,
   type OperatingSystemType,
+  type PathParams,
   type ProvisioningState,
   type QueryValue,
   type RecommendedMachineConfiguration,
@@ -60,7 +58,6 @@ export {
   type StorageAccountType,
   type SubscriptionParams,
   type TargetRegion,
-  type UserArtifactSource,
 } from "./client";
 
 export {

@@ -2,6 +2,10 @@
  * Zero-dependency TypeScript SDK for the Azure Shared Image Gallery service
  * (`apisguru-apis-azure.com-compute-gallery-2019-07-01-swagger`).
  *
+ * Every operation is one short row of {@link ROWS}; the typed methods, the
+ * `SDK_ENDPOINTS` manifest and the URL/query construction are all derived from
+ * that table, so the bundle stays small while covering 100% of the spec.
+ *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every untrusted value (path parameter, header, query entry, JSON body) passes
  * through the hardening guards in `./guards` before it reaches the network.
@@ -35,10 +39,17 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-const SUB_GALLERIES = "/subscriptions/{subscriptionId}/providers/Microsoft.Compute/galleries";
-const RG_GALLERIES =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries";
-const GALLERY = `${RG_GALLERIES}/{galleryName}`;
+/**
+ * One operation row: `[method name, HTTP verb, OpenAPI path, operationId, kind]`
+ * where kind `0` is a plain request, `1` carries a JSON body and `2` accepts the
+ * `$expand` query parameter.
+ */
+type Row = readonly [string, string, string, string, number];
+
+const SUB = "/subscriptions/{subscriptionId}";
+const SUB_GALLERIES = `${SUB}/providers/Microsoft.Compute/galleries`;
+const GALLERIES = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries`;
+const GALLERY = `${GALLERIES}/{galleryName}`;
 const APPLICATIONS = `${GALLERY}/applications`;
 const APPLICATION = `${APPLICATIONS}/{galleryApplicationName}`;
 const APPLICATION_VERSIONS = `${APPLICATION}/versions`;
@@ -49,34 +60,47 @@ const IMAGE_VERSIONS = `${IMAGE}/versions`;
 const IMAGE_VERSION = `${IMAGE_VERSIONS}/{galleryImageVersionName}`;
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: SUB_GALLERIES, operationId: "Galleries_List" },
-  { method: "GET", path: RG_GALLERIES, operationId: "Galleries_ListByResourceGroup" },
-  { method: "DELETE", path: GALLERY, operationId: "Galleries_Delete" },
-  { method: "GET", path: GALLERY, operationId: "Galleries_Get" },
-  { method: "PATCH", path: GALLERY, operationId: "Galleries_Update" },
-  { method: "PUT", path: GALLERY, operationId: "Galleries_CreateOrUpdate" },
-  { method: "GET", path: APPLICATIONS, operationId: "GalleryApplications_ListByGallery" },
-  { method: "DELETE", path: APPLICATION, operationId: "GalleryApplications_Delete" },
-  { method: "GET", path: APPLICATION, operationId: "GalleryApplications_Get" },
-  { method: "PATCH", path: APPLICATION, operationId: "GalleryApplications_Update" },
-  { method: "PUT", path: APPLICATION, operationId: "GalleryApplications_CreateOrUpdate" },
-  { method: "GET", path: APPLICATION_VERSIONS, operationId: "GalleryApplicationVersions_ListByGalleryApplication" },
-  { method: "DELETE", path: APPLICATION_VERSION, operationId: "GalleryApplicationVersions_Delete" },
-  { method: "GET", path: APPLICATION_VERSION, operationId: "GalleryApplicationVersions_Get" },
-  { method: "PATCH", path: APPLICATION_VERSION, operationId: "GalleryApplicationVersions_Update" },
-  { method: "PUT", path: APPLICATION_VERSION, operationId: "GalleryApplicationVersions_CreateOrUpdate" },
-  { method: "GET", path: IMAGES, operationId: "GalleryImages_ListByGallery" },
-  { method: "DELETE", path: IMAGE, operationId: "GalleryImages_Delete" },
-  { method: "GET", path: IMAGE, operationId: "GalleryImages_Get" },
-  { method: "PATCH", path: IMAGE, operationId: "GalleryImages_Update" },
-  { method: "PUT", path: IMAGE, operationId: "GalleryImages_CreateOrUpdate" },
-  { method: "GET", path: IMAGE_VERSIONS, operationId: "GalleryImageVersions_ListByGalleryImage" },
-  { method: "DELETE", path: IMAGE_VERSION, operationId: "GalleryImageVersions_Delete" },
-  { method: "GET", path: IMAGE_VERSION, operationId: "GalleryImageVersions_Get" },
-  { method: "PATCH", path: IMAGE_VERSION, operationId: "GalleryImageVersions_Update" },
-  { method: "PUT", path: IMAGE_VERSION, operationId: "GalleryImageVersions_CreateOrUpdate" },
+const ROWS: readonly Row[] = [
+  ["galleriesList", "GET", SUB_GALLERIES, "Galleries_List", 0],
+  ["galleriesListByResourceGroup", "GET", GALLERIES, "Galleries_ListByResourceGroup", 0],
+  ["galleriesDelete", "DELETE", GALLERY, "Galleries_Delete", 0],
+  ["galleriesGet", "GET", GALLERY, "Galleries_Get", 0],
+  ["galleriesUpdate", "PATCH", GALLERY, "Galleries_Update", 1],
+  ["galleriesCreateOrUpdate", "PUT", GALLERY, "Galleries_CreateOrUpdate", 1],
+  ["galleryApplicationsList", "GET", APPLICATIONS, "GalleryApplications_ListByGallery", 0],
+  ["galleryApplicationsDelete", "DELETE", APPLICATION, "GalleryApplications_Delete", 0],
+  ["galleryApplicationsGet", "GET", APPLICATION, "GalleryApplications_Get", 0],
+  ["galleryApplicationsUpdate", "PATCH", APPLICATION, "GalleryApplications_Update", 1],
+  ["galleryApplicationsCreateOrUpdate", "PUT", APPLICATION, "GalleryApplications_CreateOrUpdate", 1],
+  [
+    "galleryApplicationVersionsList",
+    "GET",
+    APPLICATION_VERSIONS,
+    "GalleryApplicationVersions_ListByGalleryApplication",
+    0,
+  ],
+  ["galleryApplicationVersionsDelete", "DELETE", APPLICATION_VERSION, "GalleryApplicationVersions_Delete", 0],
+  ["galleryApplicationVersionsGet", "GET", APPLICATION_VERSION, "GalleryApplicationVersions_Get", 2],
+  ["galleryApplicationVersionsUpdate", "PATCH", APPLICATION_VERSION, "GalleryApplicationVersions_Update", 1],
+  ["galleryApplicationVersionsCreateOrUpdate", "PUT", APPLICATION_VERSION, "GalleryApplicationVersions_CreateOrUpdate", 1],
+  ["galleryImagesList", "GET", IMAGES, "GalleryImages_ListByGallery", 0],
+  ["galleryImagesDelete", "DELETE", IMAGE, "GalleryImages_Delete", 0],
+  ["galleryImagesGet", "GET", IMAGE, "GalleryImages_Get", 0],
+  ["galleryImagesUpdate", "PATCH", IMAGE, "GalleryImages_Update", 1],
+  ["galleryImagesCreateOrUpdate", "PUT", IMAGE, "GalleryImages_CreateOrUpdate", 1],
+  ["galleryImageVersionsList", "GET", IMAGE_VERSIONS, "GalleryImageVersions_ListByGalleryImage", 0],
+  ["galleryImageVersionsDelete", "DELETE", IMAGE_VERSION, "GalleryImageVersions_Delete", 0],
+  ["galleryImageVersionsGet", "GET", IMAGE_VERSION, "GalleryImageVersions_Get", 2],
+  ["galleryImageVersionsUpdate", "PATCH", IMAGE_VERSION, "GalleryImageVersions_Update", 1],
+  ["galleryImageVersionsCreateOrUpdate", "PUT", IMAGE_VERSION, "GalleryImageVersions_CreateOrUpdate", 1],
 ];
+
+/** Manifest of every operation: `{ method, path, operationId }`. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => ({
+  method: row[1],
+  path: row[2],
+  operationId: row[3],
+}));
 
 /** Provisioning state reported by the gallery resources. */
 export type ProvisioningState = "Creating" | "Updating" | "Failed" | "Succeeded" | "Deleting" | "Migrating";
@@ -87,15 +111,10 @@ export type StorageAccountType = "Standard_LRS" | "Standard_ZRS";
 /** Operating system supported by a gallery artifact. */
 export type OperatingSystemType = "Windows" | "Linux";
 
-/** Unique name that Azure generates for a Shared Image Gallery. */
-export interface GalleryIdentifier {
-  readonly uniqueName?: string;
-}
-
 /** Properties of a Shared Image Gallery. */
 export interface GalleryProperties {
   readonly description?: string;
-  readonly identifier?: GalleryIdentifier;
+  readonly identifier?: { readonly uniqueName?: string };
   readonly provisioningState?: ProvisioningState;
 }
 
@@ -150,12 +169,6 @@ export interface GalleryApplicationList {
   readonly value: readonly GalleryApplication[];
 }
 
-/** The source artifact of a gallery Application Version. */
-export interface UserArtifactSource {
-  readonly fileName: string;
-  readonly mediaLink: string;
-}
-
 /** Describes a target region for replication. */
 export interface TargetRegion {
   readonly name: string;
@@ -177,7 +190,7 @@ export interface GalleryArtifactPublishingProfileBase {
 export interface GalleryApplicationVersionPublishingProfile extends GalleryArtifactPublishingProfileBase {
   readonly contentType?: string;
   readonly enableHealthCheck?: boolean;
-  readonly source?: UserArtifactSource;
+  readonly source?: { readonly fileName: string; readonly mediaLink: string };
 }
 
 /** Regional replication status of a gallery artifact. */
@@ -217,16 +230,11 @@ export interface GalleryApplicationVersionList {
   readonly value: readonly GalleryApplicationVersion[];
 }
 
-/** Source of a gallery artifact version (disk, snapshot or image uri). */
-export interface GalleryArtifactVersionSource {
-  readonly id?: string;
-}
-
 /** Base class of a gallery disk image. */
 export interface GalleryDiskImage {
   readonly hostCaching?: "None" | "ReadOnly" | "ReadWrite";
   readonly sizeInGB?: number;
-  readonly source?: GalleryArtifactVersionSource;
+  readonly source?: { readonly id?: string };
 }
 
 /** A gallery data disk image. */
@@ -238,7 +246,7 @@ export interface GalleryDataDiskImage extends GalleryDiskImage {
 export interface GalleryImageVersionStorageProfile {
   readonly dataDiskImages?: readonly GalleryDataDiskImage[];
   readonly osDiskImage?: GalleryDiskImage;
-  readonly source?: GalleryArtifactVersionSource;
+  readonly source?: { readonly id?: string };
 }
 
 /** Properties of a gallery Image Version. */
@@ -263,13 +271,6 @@ export interface GalleryImageVersionUpdate extends ResourceEnvelope {
 export interface GalleryImageVersionList {
   readonly nextLink?: string;
   readonly value: readonly GalleryImageVersion[];
-}
-
-/** Identifier of a gallery Image Definition. */
-export interface GalleryImageIdentifier {
-  readonly offer: string;
-  readonly publisher: string;
-  readonly sku: string;
 }
 
 /** Describes the disallowed disk types. */
@@ -303,7 +304,7 @@ export interface GalleryImageProperties {
   readonly endOfLifeDate?: string;
   readonly eula?: string;
   readonly hyperVGeneration?: "V1" | "V2";
-  readonly identifier?: GalleryImageIdentifier;
+  readonly identifier?: { readonly offer: string; readonly publisher: string; readonly sku: string };
   readonly osState?: "Generalized" | "Specialized";
   readonly osType?: OperatingSystemType;
   readonly privacyStatementUri?: string;
@@ -329,17 +330,11 @@ export interface GalleryImageList {
   readonly value: readonly GalleryImage[];
 }
 
-/** Inner error details. */
-export interface InnerError {
-  readonly errordetail?: string;
-  readonly exceptiontype?: string;
-}
-
 /** API error details. */
 export interface ApiErrorBody {
   readonly code?: string;
   readonly details?: readonly ApiErrorBody[];
-  readonly innererror?: InnerError;
+  readonly innererror?: { readonly errordetail?: string; readonly exceptiontype?: string };
   readonly message?: string;
   readonly target?: string;
 }
@@ -398,7 +393,6 @@ export interface GalleryApplicationVersionGetParams extends GalleryApplicationVe
 
 /** Options accepted by gallery Image Version reads. */
 export interface GalleryImageVersionGetParams extends GalleryImageVersionParams {
-  /** The expand expression to apply on the operation. */
   expand?: "ReplicationStatus";
 }
 
@@ -425,6 +419,15 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+}
+
+/** Path parameters addressed by placeholder name (validated by the guards). */
+export type PathParams = Record<string, string | undefined>;
+
+/** Extra parameters understood by the table-driven entry point. */
+export interface CallParams extends ApiVersionParam {
+  readonly expand?: "ReplicationStatus";
+  readonly [key: string]: string | undefined;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -464,39 +467,12 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function galleriesPath(p: ResourceGroupParams): string {
-  return (
-    `/subscriptions/${safePathParam(p.subscriptionId, "subscriptionId")}` +
-    `/resourceGroups/${safePathParam(p.resourceGroupName, "resourceGroupName")}` +
-    "/providers/Microsoft.Compute/galleries"
-  );
-}
-
-function galleryPath(p: GalleryParams): string {
-  return `${galleriesPath(p)}/${safePathParam(p.galleryName, "galleryName")}`;
-}
-
-function applicationPath(p: GalleryApplicationParams): string {
-  return `${galleryPath(p)}/applications/${safePathParam(p.galleryApplicationName, "galleryApplicationName")}`;
-}
-
-function applicationVersionPath(p: GalleryApplicationVersionParams): string {
-  return (
-    `${applicationPath(p)}/versions/` +
-    safePathParam(p.galleryApplicationVersionName, "galleryApplicationVersionName")
-  );
-}
-
-function imagePath(p: GalleryImageParams): string {
-  return `${galleryPath(p)}/images/${safePathParam(p.galleryImageName, "galleryImageName")}`;
-}
-
-function imageVersionPath(p: GalleryImageVersionParams): string {
-  return `${imagePath(p)}/versions/${safePathParam(p.galleryImageVersionName, "galleryImageVersionName")}`;
-}
-
 /**
  * Typed client for the Azure Shared Image Gallery service.
+ *
+ * Every operation of the OpenAPI document is available both as a generic
+ * `call(operationId, params, body?, options?)` entry point and as the named
+ * method matching the operation (`client.galleriesList(...)`, ...).
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -526,6 +502,47 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+
+    // One named method per table row: (params, body?, options?) or (params, options?).
+    const self = this as unknown as Record<string, unknown>;
+    for (const row of ROWS) {
+      const hasBody = row[4] === 1;
+      self[row[0]] = (
+        params: CallParams,
+        second?: unknown,
+        third?: RequestOptions
+      ): Promise<unknown> =>
+        this.call(
+          row[3],
+          params,
+          hasBody ? second : undefined,
+          hasBody ? third : (second as RequestOptions | undefined)
+        );
+    }
+  }
+
+  /**
+   * Invoke any operation by its `operationId`, interpolating `{placeholders}`
+   * from `params` and sending `body` for operations that accept one.
+   */
+  async call<T = unknown>(
+    operationId: string,
+    params: CallParams = {},
+    body?: unknown,
+    options: RequestOptions = {}
+  ): Promise<T> {
+    const row = ROWS.find((entry) => entry[3] === operationId);
+    if (row === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const query: Record<string, QueryValue> = { "api-version": params.apiVersion ?? this.apiVersion };
+    if (row[4] === 2) {
+      query["$expand"] = params.expand;
+    }
+    const path = row[2].replace(/\{(\w+)\}/g, (_match: string, key: string) =>
+      safePathParam(params[key] ?? "", key)
+    );
+    return this.request<T>(row[1], path, query, row[4] === 1 ? body : undefined, options);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -547,310 +564,6 @@ export class OrchidClient {
       }
     }
     return url;
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Compute/galleries` — list galleries under a subscription. */
-  async galleriesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<GalleryList> {
-    return this.request<GalleryList>("GET", `/subscriptions/${safePathParam(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Compute/galleries`, this.versionQuery(params), undefined, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries` — list galleries under a resource group. */
-  async galleriesListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryList> {
-    return this.request<GalleryList>("GET", galleriesPath(params), this.versionQuery(params), undefined, options);
-  }
-
-  /** `GET .../galleries/{galleryName}` — retrieve a Shared Image Gallery. */
-  async galleriesGet(params: GalleryParams, options: RequestOptions = {}): Promise<Gallery> {
-    return this.request<Gallery>("GET", galleryPath(params), this.versionQuery(params), undefined, options);
-  }
-
-  /** `PUT .../galleries/{galleryName}` — create or update a Shared Image Gallery. */
-  async galleriesCreateOrUpdate(
-    params: GalleryParams,
-    body: Gallery,
-    options: RequestOptions = {}
-  ): Promise<Gallery> {
-    return this.request<Gallery>("PUT", galleryPath(params), this.versionQuery(params), body, options);
-  }
-
-  /** `PATCH .../galleries/{galleryName}` — update a Shared Image Gallery. */
-  async galleriesUpdate(
-    params: GalleryParams,
-    body: GalleryUpdate,
-    options: RequestOptions = {}
-  ): Promise<Gallery> {
-    return this.request<Gallery>("PATCH", galleryPath(params), this.versionQuery(params), body, options);
-  }
-
-  /** `DELETE .../galleries/{galleryName}` — delete a Shared Image Gallery. */
-  async galleriesDelete(params: GalleryParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", galleryPath(params), this.versionQuery(params), undefined, options);
-  }
-
-  /** `GET .../galleries/{galleryName}/applications` — list gallery Application Definitions. */
-  async galleryApplicationsList(
-    params: GalleryParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplicationList> {
-    return this.request<GalleryApplicationList>(
-      "GET",
-      `${galleryPath(params)}/applications`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../applications/{galleryApplicationName}` — retrieve a gallery Application Definition. */
-  async galleryApplicationsGet(
-    params: GalleryApplicationParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplication> {
-    return this.request<GalleryApplication>(
-      "GET",
-      applicationPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../applications/{galleryApplicationName}` — create or update a gallery Application Definition. */
-  async galleryApplicationsCreateOrUpdate(
-    params: GalleryApplicationParams,
-    body: GalleryApplication,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplication> {
-    return this.request<GalleryApplication>(
-      "PUT",
-      applicationPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../applications/{galleryApplicationName}` — update a gallery Application Definition. */
-  async galleryApplicationsUpdate(
-    params: GalleryApplicationParams,
-    body: GalleryApplicationUpdate,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplication> {
-    return this.request<GalleryApplication>(
-      "PATCH",
-      applicationPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../applications/{galleryApplicationName}` — delete a gallery Application Definition. */
-  async galleryApplicationsDelete(
-    params: GalleryApplicationParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      applicationPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../applications/{galleryApplicationName}/versions` — list gallery Application Versions. */
-  async galleryApplicationVersionsList(
-    params: GalleryApplicationParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplicationVersionList> {
-    return this.request<GalleryApplicationVersionList>(
-      "GET",
-      `${applicationPath(params)}/versions`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../versions/{galleryApplicationVersionName}` — retrieve a gallery Application Version. */
-  async galleryApplicationVersionsGet(
-    params: GalleryApplicationVersionGetParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplicationVersion> {
-    return this.request<GalleryApplicationVersion>(
-      "GET",
-      applicationVersionPath(params),
-      this.expandQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../versions/{galleryApplicationVersionName}` — create or update a gallery Application Version. */
-  async galleryApplicationVersionsCreateOrUpdate(
-    params: GalleryApplicationVersionParams,
-    body: GalleryApplicationVersion,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplicationVersion> {
-    return this.request<GalleryApplicationVersion>(
-      "PUT",
-      applicationVersionPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../versions/{galleryApplicationVersionName}` — update a gallery Application Version. */
-  async galleryApplicationVersionsUpdate(
-    params: GalleryApplicationVersionParams,
-    body: GalleryApplicationVersionUpdate,
-    options: RequestOptions = {}
-  ): Promise<GalleryApplicationVersion> {
-    return this.request<GalleryApplicationVersion>(
-      "PATCH",
-      applicationVersionPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../versions/{galleryApplicationVersionName}` — delete a gallery Application Version. */
-  async galleryApplicationVersionsDelete(
-    params: GalleryApplicationVersionParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      applicationVersionPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../galleries/{galleryName}/images` — list gallery Image Definitions. */
-  async galleryImagesList(params: GalleryParams, options: RequestOptions = {}): Promise<GalleryImageList> {
-    return this.request<GalleryImageList>(
-      "GET",
-      `${galleryPath(params)}/images`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../images/{galleryImageName}` — retrieve a gallery Image Definition. */
-  async galleryImagesGet(params: GalleryImageParams, options: RequestOptions = {}): Promise<GalleryImage> {
-    return this.request<GalleryImage>("GET", imagePath(params), this.versionQuery(params), undefined, options);
-  }
-
-  /** `PUT .../images/{galleryImageName}` — create or update a gallery Image Definition. */
-  async galleryImagesCreateOrUpdate(
-    params: GalleryImageParams,
-    body: GalleryImage,
-    options: RequestOptions = {}
-  ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PUT", imagePath(params), this.versionQuery(params), body, options);
-  }
-
-  /** `PATCH .../images/{galleryImageName}` — update a gallery Image Definition. */
-  async galleryImagesUpdate(
-    params: GalleryImageParams,
-    body: GalleryImageUpdate,
-    options: RequestOptions = {}
-  ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PATCH", imagePath(params), this.versionQuery(params), body, options);
-  }
-
-  /** `DELETE .../images/{galleryImageName}` — delete a gallery Image Definition. */
-  async galleryImagesDelete(params: GalleryImageParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", imagePath(params), this.versionQuery(params), undefined, options);
-  }
-
-  /** `GET .../images/{galleryImageName}/versions` — list gallery Image Versions. */
-  async galleryImageVersionsList(
-    params: GalleryImageParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryImageVersionList> {
-    return this.request<GalleryImageVersionList>(
-      "GET",
-      `${imagePath(params)}/versions`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../versions/{galleryImageVersionName}` — retrieve a gallery Image Version. */
-  async galleryImageVersionsGet(
-    params: GalleryImageVersionGetParams,
-    options: RequestOptions = {}
-  ): Promise<GalleryImageVersion> {
-    return this.request<GalleryImageVersion>(
-      "GET",
-      imageVersionPath(params),
-      this.expandQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../versions/{galleryImageVersionName}` — create or update a gallery Image Version. */
-  async galleryImageVersionsCreateOrUpdate(
-    params: GalleryImageVersionParams,
-    body: GalleryImageVersion,
-    options: RequestOptions = {}
-  ): Promise<GalleryImageVersion> {
-    return this.request<GalleryImageVersion>(
-      "PUT",
-      imageVersionPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../versions/{galleryImageVersionName}` — update a gallery Image Version. */
-  async galleryImageVersionsUpdate(
-    params: GalleryImageVersionParams,
-    body: GalleryImageVersionUpdate,
-    options: RequestOptions = {}
-  ): Promise<GalleryImageVersion> {
-    return this.request<GalleryImageVersion>(
-      "PATCH",
-      imageVersionPath(params),
-      this.versionQuery(params),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../versions/{galleryImageVersionName}` — delete a gallery Image Version. */
-  async galleryImageVersionsDelete(
-    params: GalleryImageVersionParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      imageVersionPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  private versionQuery(params: ApiVersionParam): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
-  }
-
-  private expandQuery(params: ApiVersionParam & { expand?: string }): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion, $expand: params.expand };
   }
 
   /** Resolve the bearer token through a single-flight refresh (no duplicate mints). */
@@ -955,3 +668,91 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Typed named methods, one per table row (merged into {@link OrchidClient}). */
+export interface OrchidMethods {
+  galleriesList(params: SubscriptionParams, options?: RequestOptions): Promise<GalleryList>;
+  galleriesListByResourceGroup(
+    params: ResourceGroupParams,
+    options?: RequestOptions
+  ): Promise<GalleryList>;
+  galleriesDelete(params: GalleryParams, options?: RequestOptions): Promise<void>;
+  galleriesGet(params: GalleryParams, options?: RequestOptions): Promise<Gallery>;
+  galleriesUpdate(params: GalleryParams, body: GalleryUpdate, options?: RequestOptions): Promise<Gallery>;
+  galleriesCreateOrUpdate(params: GalleryParams, body: Gallery, options?: RequestOptions): Promise<Gallery>;
+  galleryApplicationsList(
+    params: GalleryParams,
+    options?: RequestOptions
+  ): Promise<GalleryApplicationList>;
+  galleryApplicationsDelete(params: GalleryApplicationParams, options?: RequestOptions): Promise<void>;
+  galleryApplicationsGet(
+    params: GalleryApplicationParams,
+    options?: RequestOptions
+  ): Promise<GalleryApplication>;
+  galleryApplicationsUpdate(
+    params: GalleryApplicationParams,
+    body: GalleryApplicationUpdate,
+    options?: RequestOptions
+  ): Promise<GalleryApplication>;
+  galleryApplicationsCreateOrUpdate(
+    params: GalleryApplicationParams,
+    body: GalleryApplication,
+    options?: RequestOptions
+  ): Promise<GalleryApplication>;
+  galleryApplicationVersionsList(
+    params: GalleryApplicationParams,
+    options?: RequestOptions
+  ): Promise<GalleryApplicationVersionList>;
+  galleryApplicationVersionsDelete(
+    params: GalleryApplicationVersionParams,
+    options?: RequestOptions
+  ): Promise<void>;
+  galleryApplicationVersionsGet(
+    params: GalleryApplicationVersionGetParams,
+    options?: RequestOptions
+  ): Promise<GalleryApplicationVersion>;
+  galleryApplicationVersionsUpdate(
+    params: GalleryApplicationVersionParams,
+    body: GalleryApplicationVersionUpdate,
+    options?: RequestOptions
+  ): Promise<GalleryApplicationVersion>;
+  galleryApplicationVersionsCreateOrUpdate(
+    params: GalleryApplicationVersionParams,
+    body: GalleryApplicationVersion,
+    options?: RequestOptions
+  ): Promise<GalleryApplicationVersion>;
+  galleryImagesList(params: GalleryParams, options?: RequestOptions): Promise<GalleryImageList>;
+  galleryImagesDelete(params: GalleryImageParams, options?: RequestOptions): Promise<void>;
+  galleryImagesGet(params: GalleryImageParams, options?: RequestOptions): Promise<GalleryImage>;
+  galleryImagesUpdate(
+    params: GalleryImageParams,
+    body: GalleryImageUpdate,
+    options?: RequestOptions
+  ): Promise<GalleryImage>;
+  galleryImagesCreateOrUpdate(
+    params: GalleryImageParams,
+    body: GalleryImage,
+    options?: RequestOptions
+  ): Promise<GalleryImage>;
+  galleryImageVersionsList(
+    params: GalleryImageParams,
+    options?: RequestOptions
+  ): Promise<GalleryImageVersionList>;
+  galleryImageVersionsDelete(params: GalleryImageVersionParams, options?: RequestOptions): Promise<void>;
+  galleryImageVersionsGet(
+    params: GalleryImageVersionGetParams,
+    options?: RequestOptions
+  ): Promise<GalleryImageVersion>;
+  galleryImageVersionsUpdate(
+    params: GalleryImageVersionParams,
+    body: GalleryImageVersionUpdate,
+    options?: RequestOptions
+  ): Promise<GalleryImageVersion>;
+  galleryImageVersionsCreateOrUpdate(
+    params: GalleryImageVersionParams,
+    body: GalleryImageVersion,
+    options?: RequestOptions
+  ): Promise<GalleryImageVersion>;
+}
+
+export interface OrchidClient extends OrchidMethods {}

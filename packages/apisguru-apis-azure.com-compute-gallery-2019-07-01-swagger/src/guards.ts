@@ -127,58 +127,27 @@ export function safeQueryEntry(key: string, value: string): void {
   }
 }
 
-function depthOf(value: unknown, current = 0, seen: Set<object> = new Set()): number {
+/**
+ * Walk an untrusted JSON value once: reject cycles, prototype-polluting keys,
+ * control characters in keys, excessive width and excessive nesting depth.
+ * Returns the deepest nesting level reached.
+ */
+function inspect(value: unknown, current = 0, seen: Set<object> = new Set()): number {
   if (current > MAX_BODY_DEPTH) {
     return current;
   }
-  if (Array.isArray(value)) {
-    if (seen.has(value)) {
-      throw new GuardError("CYCLIC_BODY", "Request body contains a cycle");
-    }
-    seen.add(value);
-    let deepest = current;
-    for (const item of value) {
-      deepest = Math.max(deepest, depthOf(item, current + 1, seen));
-    }
-    seen.delete(value);
-    return deepest;
-  }
-  if (value !== null && typeof value === "object") {
-    if (seen.has(value)) {
-      throw new GuardError("CYCLIC_BODY", "Request body contains a cycle");
-    }
-    seen.add(value);
-    let deepest = current;
-    for (const item of Object.values(value as Record<string, unknown>)) {
-      deepest = Math.max(deepest, depthOf(item, current + 1, seen));
-    }
-    seen.delete(value);
-    return deepest;
-  }
-  return current;
-}
-
-function assertSafeKeys(value: unknown, seen: Set<object> = new Set()): void {
-  if (Array.isArray(value)) {
-    if (seen.has(value)) {
-      throw new GuardError("CYCLIC_BODY", "Request body contains a cycle");
-    }
-    seen.add(value);
-    for (const item of value) {
-      assertSafeKeys(item, seen);
-    }
-    seen.delete(value);
-    return;
-  }
   if (value === null || typeof value !== "object") {
-    return;
+    return current;
   }
   if (seen.has(value)) {
     throw new GuardError("CYCLIC_BODY", "Request body contains a cycle");
   }
   seen.add(value);
-  const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > MAX_OBJECT_KEYS) {
+  let deepest = current;
+  const entries = Array.isArray(value)
+    ? value.map((item) => [String(item), item] as const)
+    : Object.entries(value as Record<string, unknown>);
+  if (!Array.isArray(value) && entries.length > MAX_OBJECT_KEYS) {
     throw new GuardError("OBJECT_TOO_WIDE", `Object exceeds ${MAX_OBJECT_KEYS} keys`);
   }
   for (const [key, item] of entries) {
@@ -188,9 +157,10 @@ function assertSafeKeys(value: unknown, seen: Set<object> = new Set()): void {
     if (/[\u0000-\u001f]/.test(key)) {
       throw new GuardError("CONTROL_CHAR_KEY", "Object key contains control characters");
     }
-    assertSafeKeys(item, seen);
+    deepest = Math.max(deepest, inspect(item, current + 1, seen));
   }
   seen.delete(value);
+  return deepest;
 }
 
 /**
@@ -198,8 +168,7 @@ function assertSafeKeys(value: unknown, seen: Set<object> = new Set()): void {
  * excessive depth, excessive width and oversized payloads.
  */
 export function safeJsonBody(body: unknown): string {
-  assertSafeKeys(body);
-  if (depthOf(body) > MAX_BODY_DEPTH) {
+  if (inspect(body) > MAX_BODY_DEPTH) {
     throw new GuardError("BODY_TOO_DEEP", `Request body exceeds ${MAX_BODY_DEPTH} levels of nesting`);
   }
   let text: string;
@@ -221,7 +190,10 @@ export function safeJsonBody(body: unknown): string {
 export function redactSecrets(message: string): string {
   return message
     .replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "$1 [REDACTED]")
-    .replace(/\b(access_token|refresh_token|id_token|client_secret|sig|api[-_]?key|key|password)=([^&\s"']+)/gi, "$1=[REDACTED]")
+    .replace(
+      /\b(access_token|refresh_token|id_token|client_secret|sig|api[-_]?key|key|password)=([^&\s"']+)/gi,
+      "$1=[REDACTED]"
+    )
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "[REDACTED]");
 }
 
@@ -260,8 +232,7 @@ export function describeUntrustedBody(body: unknown): string {
  * keys, cycles, excessive width and excessive nesting depth.
  */
 export function assertSafeInput(value: unknown): void {
-  assertSafeKeys(value);
-  if (depthOf(value) > MAX_BODY_DEPTH) {
+  if (inspect(value) > MAX_BODY_DEPTH) {
     throw new GuardError("INPUT_TOO_DEEP", `Input exceeds ${MAX_BODY_DEPTH} levels of nesting`);
   }
 }

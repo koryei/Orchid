@@ -1,19 +1,5 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type ClientOptions,
-  type Gallery,
-  type GalleryApplication,
-  type GalleryApplicationList,
-  type GalleryApplicationVersion,
-  type GalleryApplicationVersionList,
-  type GalleryImage,
-  type GalleryImageList,
-  type GalleryImageVersion,
-  type GalleryImageVersionList,
-  type GalleryList,
-} from "./client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, type CallParams, type ClientOptions } from "./client";
 import { boundedRedacted, describeUntrustedBody, isUnsafeName } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
@@ -48,22 +34,11 @@ export interface McpServer {
   callTool(name: string, input: unknown): Promise<McpToolResult>;
 }
 
+type Shape = z.ZodRawShape;
+type ObjectSchema = z.ZodObject<Shape>;
+
 const SERVER_NAME = "apisguru-apis-azure.com-compute-gallery-2019-07-01-swagger";
 const SERVER_VERSION = "0.0.1";
-
-const SUB_GALLERIES = "/subscriptions/{subscriptionId}/providers/Microsoft.Compute/galleries";
-const RG_GALLERIES =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries";
-const GALLERY = `${RG_GALLERIES}/{galleryName}`;
-const APPLICATIONS = `${GALLERY}/applications`;
-const APPLICATION = `${APPLICATIONS}/{galleryApplicationName}`;
-const APPLICATION_VERSIONS = `${APPLICATION}/versions`;
-const APPLICATION_VERSION = `${APPLICATION_VERSIONS}/{galleryApplicationVersionName}`;
-const IMAGES = `${GALLERY}/images`;
-const IMAGE = `${IMAGES}/{galleryImageName}`;
-const IMAGE_VERSIONS = `${IMAGE}/versions`;
-const IMAGE_VERSION = `${IMAGE_VERSIONS}/{galleryImageVersionName}`;
-
 const MAX_NAME_LENGTH = 80;
 const MAX_TEXT_LENGTH = 4_096;
 
@@ -94,106 +69,63 @@ const subscriptionIdSchema = z
   .describe("Subscription credentials which uniquely identify Microsoft Azure subscription");
 
 const resourceGroupNameSchema = resourceName("resourceGroupName").describe("The name of the resource group");
-
 const galleryNameSchema = resourceName("galleryName").describe(
   "The name of the Shared Image Gallery (max 80 chars, alphanumerics with dots)"
 );
-
 const galleryApplicationNameSchema = resourceName("galleryApplicationName").describe(
   "The name of the gallery Application Definition (max 80 chars)"
 );
-
 const galleryApplicationVersionNameSchema = resourceName("galleryApplicationVersionName").describe(
   "The name of the gallery Application Version, e.g. 1.0.0"
 );
-
 const galleryImageNameSchema = resourceName("galleryImageName").describe(
   "The name of the gallery Image Definition (max 80 chars)"
 );
-
 const galleryImageVersionNameSchema = resourceName("galleryImageVersionName").describe(
   "The name of the gallery Image Version, e.g. 1.0.0"
 );
-
 const expandSchema = z
   .enum(["ReplicationStatus"])
   .optional()
   .describe("The expand expression to apply on the operation");
-
 const provisioningStateSchema = z
   .enum(["Creating", "Updating", "Failed", "Succeeded", "Deleting", "Migrating"])
   .describe("The provisioning state, which only appears in the response");
-
 const storageAccountTypeSchema = z.enum(["Standard_LRS", "Standard_ZRS"]);
-
 const osTypeSchema = z.enum(["Windows", "Linux"]);
-
 const boundedTextSchema = z.string().max(MAX_TEXT_LENGTH);
-
 const tagRecordSchema = z.record(z.string().max(MAX_NAME_LENGTH)).describe("ARM resource tags");
+const countSchema = z.number().int().min(0).max(100).optional();
+const regionListSchema = z
+  .array(
+    z
+      .object({
+        name: boundedTextSchema.min(1),
+        regionalReplicaCount: countSchema,
+        storageAccountType: storageAccountTypeSchema.optional(),
+      })
+      .strict()
+  )
+  .max(64);
 
-const subscriptionParamsSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
+const baseShape: Shape = { subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema };
+const groupShape: Shape = { ...baseShape, resourceGroupName: resourceGroupNameSchema };
+const galleryShape: Shape = { ...groupShape, galleryName: galleryNameSchema };
+const applicationShape: Shape = { ...galleryShape, galleryApplicationName: galleryApplicationNameSchema };
+const applicationVersionShape: Shape = {
+  ...applicationShape,
+  galleryApplicationVersionName: galleryApplicationVersionNameSchema,
+};
+const imageShape: Shape = { ...galleryShape, galleryImageName: galleryImageNameSchema };
+const imageVersionShape: Shape = { ...imageShape, galleryImageVersionName: galleryImageVersionNameSchema };
 
-const resourceGroupParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const galleryParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    galleryName: galleryNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const galleryApplicationParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    galleryName: galleryNameSchema,
-    galleryApplicationName: galleryApplicationNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const galleryApplicationVersionParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    galleryName: galleryNameSchema,
-    galleryApplicationName: galleryApplicationNameSchema,
-    galleryApplicationVersionName: galleryApplicationVersionNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const galleryImageParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    galleryName: galleryNameSchema,
-    galleryImageName: galleryImageNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const galleryImageVersionParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    galleryName: galleryNameSchema,
-    galleryImageName: galleryImageNameSchema,
-    galleryImageVersionName: galleryImageVersionNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const subscriptionParamsSchema = z.object(baseShape).strict();
+const resourceGroupParamsSchema = z.object(groupShape).strict();
+const galleryParamsSchema = z.object(galleryShape).strict();
+const galleryApplicationParamsSchema = z.object(applicationShape).strict();
+const galleryApplicationVersionParamsSchema = z.object(applicationVersionShape).strict();
+const galleryImageParamsSchema = z.object(imageShape).strict();
+const galleryImageVersionParamsSchema = z.object(imageVersionShape).strict();
 
 const galleryPropertiesSchema = z
   .object({
@@ -217,9 +149,6 @@ const galleryUpdateBodySchema = z
     properties: galleryPropertiesSchema.optional(),
   })
   .strict();
-
-const galleryBodyParamsSchema = galleryParamsSchema.extend({ body: galleryBodySchema }).strict();
-const galleryUpdateBodyParamsSchema = galleryParamsSchema.extend({ body: galleryUpdateBodySchema }).strict();
 
 const applicationPropertiesSchema = z
   .object({
@@ -247,32 +176,15 @@ const applicationUpdateBodySchema = z
   })
   .strict();
 
-const applicationBodyParamsSchema = galleryApplicationParamsSchema
-  .extend({ body: applicationBodySchema })
-  .strict();
-const applicationUpdateBodyParamsSchema = galleryApplicationParamsSchema
-  .extend({ body: applicationUpdateBodySchema })
-  .strict();
-
 const artifactSourceSchema = z.object({ id: boundedTextSchema.min(1) }).strict();
-
-const targetRegionSchema = z
-  .object({
-    name: boundedTextSchema.min(1),
-    regionalReplicaCount: z.number().int().min(0).max(100).optional(),
-    storageAccountType: storageAccountTypeSchema.optional(),
-  })
-  .strict();
-
-const targetRegionListSchema = z.array(targetRegionSchema).max(64);
 
 const publishingProfileSchema = z
   .object({
     endOfLifeDate: boundedTextSchema.optional(),
     excludeFromLatest: z.boolean().optional(),
-    replicaCount: z.number().int().min(0).max(100).optional(),
+    replicaCount: countSchema,
     storageAccountType: storageAccountTypeSchema.optional(),
-    targetRegions: targetRegionListSchema.optional(),
+    targetRegions: regionListSchema.optional(),
     contentType: boundedTextSchema.optional(),
     enableHealthCheck: z.boolean().optional(),
     source: z
@@ -321,13 +233,6 @@ const applicationVersionUpdateBodySchema = z
   })
   .strict();
 
-const applicationVersionBodyParamsSchema = galleryApplicationVersionParamsSchema
-  .extend({ body: applicationVersionBodySchema })
-  .strict();
-const applicationVersionUpdateBodyParamsSchema = galleryApplicationVersionParamsSchema
-  .extend({ body: applicationVersionUpdateBodySchema })
-  .strict();
-
 const identifierSchema = z
   .object({
     offer: boundedTextSchema.min(1),
@@ -335,6 +240,8 @@ const identifierSchema = z
     sku: boundedTextSchema.min(1),
   })
   .strict();
+
+const rangeSchema = z.object({ max: z.number().int().optional(), min: z.number().int().optional() }).strict();
 
 const imagePropertiesSchema = z
   .object({
@@ -356,19 +263,7 @@ const imagePropertiesSchema = z
       })
       .strict()
       .optional(),
-    recommended: z
-      .object({
-        memory: z
-          .object({ max: z.number().int().optional(), min: z.number().int().optional() })
-          .strict()
-          .optional(),
-        vCPUs: z
-          .object({ max: z.number().int().optional(), min: z.number().int().optional() })
-          .strict()
-          .optional(),
-      })
-      .strict()
-      .optional(),
+    recommended: z.object({ memory: rangeSchema.optional(), vCPUs: rangeSchema.optional() }).strict().optional(),
     releaseNoteUri: boundedTextSchema.optional(),
   })
   .strict();
@@ -388,9 +283,6 @@ const imageUpdateBodySchema = z
   })
   .strict();
 
-const imageBodyParamsSchema = galleryImageParamsSchema.extend({ body: imageBodySchema }).strict();
-const imageUpdateBodyParamsSchema = galleryImageParamsSchema.extend({ body: imageUpdateBodySchema }).strict();
-
 const diskImageSchema = z
   .object({
     hostCaching: z.enum(["None", "ReadOnly", "ReadWrite"]).optional(),
@@ -405,9 +297,9 @@ const imageVersionPropertiesSchema = z
       .object({
         endOfLifeDate: boundedTextSchema.optional(),
         excludeFromLatest: z.boolean().optional(),
-        replicaCount: z.number().int().min(0).max(100).optional(),
+        replicaCount: countSchema,
         storageAccountType: storageAccountTypeSchema.optional(),
-        targetRegions: targetRegionListSchema.optional(),
+        targetRegions: regionListSchema.optional(),
       })
       .strict()
       .optional(),
@@ -441,18 +333,36 @@ const imageVersionUpdateBodySchema = z
   })
   .strict();
 
-const imageVersionBodyParamsSchema = galleryImageVersionParamsSchema
-  .extend({ body: imageVersionBodySchema })
-  .strict();
-const imageVersionUpdateBodyParamsSchema = galleryImageVersionParamsSchema
-  .extend({ body: imageVersionUpdateBodySchema })
-  .strict();
+/** Parameter schema per scope, keyed by the deepest placeholder of the path. */
+const PARAM_SCHEMAS: Readonly<Record<string, ObjectSchema>> = {
+  subscriptionId: subscriptionParamsSchema,
+  resourceGroupName: resourceGroupParamsSchema,
+  galleryName: galleryParamsSchema,
+  galleryApplicationName: galleryApplicationParamsSchema,
+  galleryApplicationVersionName: galleryApplicationVersionParamsSchema,
+  galleryImageName: galleryImageParamsSchema,
+  galleryImageVersionName: galleryImageVersionParamsSchema,
+};
 
-const applicationVersionGetParamsSchema = galleryApplicationVersionParamsSchema
-  .extend({ expand: expandSchema })
-  .strict();
+/** Extra parameter schemas for the two `$expand` reads. */
+const EXPAND_SCHEMAS: Readonly<Record<string, ObjectSchema>> = {
+  GalleryApplicationVersions_Get: galleryApplicationVersionParamsSchema.extend({ expand: expandSchema }).strict(),
+  GalleryImageVersions_Get: galleryImageVersionParamsSchema.extend({ expand: expandSchema }).strict(),
+};
 
-const imageVersionGetParamsSchema = galleryImageVersionParamsSchema.extend({ expand: expandSchema }).strict();
+/** JSON request body schema per write operation. */
+const BODY_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  Galleries_CreateOrUpdate: galleryBodySchema,
+  Galleries_Update: galleryUpdateBodySchema,
+  GalleryApplications_CreateOrUpdate: applicationBodySchema,
+  GalleryApplications_Update: applicationUpdateBodySchema,
+  GalleryApplicationVersions_CreateOrUpdate: applicationVersionBodySchema,
+  GalleryApplicationVersions_Update: applicationVersionUpdateBodySchema,
+  GalleryImages_CreateOrUpdate: imageBodySchema,
+  GalleryImages_Update: imageUpdateBodySchema,
+  GalleryImageVersions_CreateOrUpdate: imageVersionBodySchema,
+  GalleryImageVersions_Update: imageVersionUpdateBodySchema,
+};
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -484,285 +394,51 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function execute<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  call: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
-  }
-  try {
-    return textResult(await call(parsed));
-  } catch (error) {
-    return errorResult(error);
-  }
+/** `GalleryImageVersions_CreateOrUpdate` -> `gallery_image_versions_create_or_update`. */
+function toolName(operationId: string): string {
+  return operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase();
 }
 
-interface ToolSpec<Schema extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly call: (parsed: z.infer<Schema>) => Promise<unknown>;
-}
-
-function defineTool<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpTool<Schema> {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    operationId: spec.operationId,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown) => execute(spec.inputSchema, input, spec.call),
-  };
+/** Parameter schema of one operation: path scope, `$expand` and JSON body. */
+function schemaFor(operationId: string, path: string): ObjectSchema {
+  const expand = EXPAND_SCHEMAS[operationId];
+  if (expand !== undefined) {
+    return expand;
+  }
+  const placeholders = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
+  const scope = PARAM_SCHEMAS[placeholders[placeholders.length - 1] ?? "subscriptionId"] ?? subscriptionParamsSchema;
+  const body = BODY_SCHEMAS[operationId];
+  return body === undefined ? scope : scope.extend({ body }).strict();
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    defineTool({
-      name: "galleries_list",
-      description: `List galleries under a subscription from GET ${SUB_GALLERIES}.`,
-      method: "GET",
-      path: SUB_GALLERIES,
-      operationId: "Galleries_List",
-      inputSchema: subscriptionParamsSchema,
-      call: (p): Promise<GalleryList> => client.galleriesList(p),
-    }),
-    defineTool({
-      name: "galleries_list_by_resource_group",
-      description: `List galleries under a resource group from GET ${RG_GALLERIES}.`,
-      method: "GET",
-      path: RG_GALLERIES,
-      operationId: "Galleries_ListByResourceGroup",
-      inputSchema: resourceGroupParamsSchema,
-      call: (p): Promise<GalleryList> => client.galleriesListByResourceGroup(p),
-    }),
-    defineTool({
-      name: "galleries_get",
-      description: `Retrieve information about a Shared Image Gallery from GET ${GALLERY}.`,
-      method: "GET",
-      path: GALLERY,
-      operationId: "Galleries_Get",
-      inputSchema: galleryParamsSchema,
-      call: (p): Promise<Gallery> => client.galleriesGet(p),
-    }),
-    defineTool({
-      name: "galleries_create_or_update",
-      description: `Create or update a Shared Image Gallery from PUT ${GALLERY}.`,
-      method: "PUT",
-      path: GALLERY,
-      operationId: "Galleries_CreateOrUpdate",
-      inputSchema: galleryBodyParamsSchema,
-      call: (p): Promise<Gallery> => client.galleriesCreateOrUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "galleries_update",
-      description: `Update a Shared Image Gallery from PATCH ${GALLERY}.`,
-      method: "PATCH",
-      path: GALLERY,
-      operationId: "Galleries_Update",
-      inputSchema: galleryUpdateBodyParamsSchema,
-      call: (p): Promise<Gallery> => client.galleriesUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "galleries_delete",
-      description: `Delete a Shared Image Gallery from DELETE ${GALLERY}.`,
-      method: "DELETE",
-      path: GALLERY,
-      operationId: "Galleries_Delete",
-      inputSchema: galleryParamsSchema,
-      call: (p): Promise<void> => client.galleriesDelete(p),
-    }),
-    defineTool({
-      name: "gallery_applications_list_by_gallery",
-      description: `List gallery Application Definitions in a gallery from GET ${APPLICATIONS}.`,
-      method: "GET",
-      path: APPLICATIONS,
-      operationId: "GalleryApplications_ListByGallery",
-      inputSchema: galleryParamsSchema,
-      call: (p): Promise<GalleryApplicationList> => client.galleryApplicationsList(p),
-    }),
-    defineTool({
-      name: "gallery_applications_get",
-      description: `Retrieve a gallery Application Definition from GET ${APPLICATION}.`,
-      method: "GET",
-      path: APPLICATION,
-      operationId: "GalleryApplications_Get",
-      inputSchema: galleryApplicationParamsSchema,
-      call: (p): Promise<GalleryApplication> => client.galleryApplicationsGet(p),
-    }),
-    defineTool({
-      name: "gallery_applications_create_or_update",
-      description: `Create or update a gallery Application Definition from PUT ${APPLICATION}.`,
-      method: "PUT",
-      path: APPLICATION,
-      operationId: "GalleryApplications_CreateOrUpdate",
-      inputSchema: applicationBodyParamsSchema,
-      call: (p): Promise<GalleryApplication> => client.galleryApplicationsCreateOrUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_applications_update",
-      description: `Update a gallery Application Definition from PATCH ${APPLICATION}.`,
-      method: "PATCH",
-      path: APPLICATION,
-      operationId: "GalleryApplications_Update",
-      inputSchema: applicationUpdateBodyParamsSchema,
-      call: (p): Promise<GalleryApplication> => client.galleryApplicationsUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_applications_delete",
-      description: `Delete a gallery Application Definition from DELETE ${APPLICATION}.`,
-      method: "DELETE",
-      path: APPLICATION,
-      operationId: "GalleryApplications_Delete",
-      inputSchema: galleryApplicationParamsSchema,
-      call: (p): Promise<void> => client.galleryApplicationsDelete(p),
-    }),
-    defineTool({
-      name: "gallery_application_versions_list_by_gallery_application",
-      description: `List gallery Application Versions in a gallery Application Definition from GET ${APPLICATION_VERSIONS}.`,
-      method: "GET",
-      path: APPLICATION_VERSIONS,
-      operationId: "GalleryApplicationVersions_ListByGalleryApplication",
-      inputSchema: galleryApplicationParamsSchema,
-      call: (p): Promise<GalleryApplicationVersionList> => client.galleryApplicationVersionsList(p),
-    }),
-    defineTool({
-      name: "gallery_application_versions_get",
-      description: `Retrieve a gallery Application Version from GET ${APPLICATION_VERSION}.`,
-      method: "GET",
-      path: APPLICATION_VERSION,
-      operationId: "GalleryApplicationVersions_Get",
-      inputSchema: applicationVersionGetParamsSchema,
-      call: (p): Promise<GalleryApplicationVersion> => client.galleryApplicationVersionsGet(p),
-    }),
-    defineTool({
-      name: "gallery_application_versions_create_or_update",
-      description: `Create or update a gallery Application Version from PUT ${APPLICATION_VERSION}.`,
-      method: "PUT",
-      path: APPLICATION_VERSION,
-      operationId: "GalleryApplicationVersions_CreateOrUpdate",
-      inputSchema: applicationVersionBodyParamsSchema,
-      call: (p): Promise<GalleryApplicationVersion> =>
-        client.galleryApplicationVersionsCreateOrUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_application_versions_update",
-      description: `Update a gallery Application Version from PATCH ${APPLICATION_VERSION}.`,
-      method: "PATCH",
-      path: APPLICATION_VERSION,
-      operationId: "GalleryApplicationVersions_Update",
-      inputSchema: applicationVersionUpdateBodyParamsSchema,
-      call: (p): Promise<GalleryApplicationVersion> => client.galleryApplicationVersionsUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_application_versions_delete",
-      description: `Delete a gallery Application Version from DELETE ${APPLICATION_VERSION}.`,
-      method: "DELETE",
-      path: APPLICATION_VERSION,
-      operationId: "GalleryApplicationVersions_Delete",
-      inputSchema: galleryApplicationVersionParamsSchema,
-      call: (p): Promise<void> => client.galleryApplicationVersionsDelete(p),
-    }),
-    defineTool({
-      name: "gallery_images_list_by_gallery",
-      description: `List gallery Image Definitions in a gallery from GET ${IMAGES}.`,
-      method: "GET",
-      path: IMAGES,
-      operationId: "GalleryImages_ListByGallery",
-      inputSchema: galleryParamsSchema,
-      call: (p): Promise<GalleryImageList> => client.galleryImagesList(p),
-    }),
-    defineTool({
-      name: "gallery_images_get",
-      description: `Retrieve a gallery Image Definition from GET ${IMAGE}.`,
-      method: "GET",
-      path: IMAGE,
-      operationId: "GalleryImages_Get",
-      inputSchema: galleryImageParamsSchema,
-      call: (p): Promise<GalleryImage> => client.galleryImagesGet(p),
-    }),
-    defineTool({
-      name: "gallery_images_create_or_update",
-      description: `Create or update a gallery Image Definition from PUT ${IMAGE}.`,
-      method: "PUT",
-      path: IMAGE,
-      operationId: "GalleryImages_CreateOrUpdate",
-      inputSchema: imageBodyParamsSchema,
-      call: (p): Promise<GalleryImage> => client.galleryImagesCreateOrUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_images_update",
-      description: `Update a gallery Image Definition from PATCH ${IMAGE}.`,
-      method: "PATCH",
-      path: IMAGE,
-      operationId: "GalleryImages_Update",
-      inputSchema: imageUpdateBodyParamsSchema,
-      call: (p): Promise<GalleryImage> => client.galleryImagesUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_images_delete",
-      description: `Delete a gallery Image Definition from DELETE ${IMAGE}.`,
-      method: "DELETE",
-      path: IMAGE,
-      operationId: "GalleryImages_Delete",
-      inputSchema: galleryImageParamsSchema,
-      call: (p): Promise<void> => client.galleryImagesDelete(p),
-    }),
-    defineTool({
-      name: "gallery_image_versions_list_by_gallery_image",
-      description: `List gallery Image Versions in a gallery Image Definition from GET ${IMAGE_VERSIONS}.`,
-      method: "GET",
-      path: IMAGE_VERSIONS,
-      operationId: "GalleryImageVersions_ListByGalleryImage",
-      inputSchema: galleryImageParamsSchema,
-      call: (p): Promise<GalleryImageVersionList> => client.galleryImageVersionsList(p),
-    }),
-    defineTool({
-      name: "gallery_image_versions_get",
-      description: `Retrieve a gallery Image Version from GET ${IMAGE_VERSION}.`,
-      method: "GET",
-      path: IMAGE_VERSION,
-      operationId: "GalleryImageVersions_Get",
-      inputSchema: imageVersionGetParamsSchema,
-      call: (p): Promise<GalleryImageVersion> => client.galleryImageVersionsGet(p),
-    }),
-    defineTool({
-      name: "gallery_image_versions_create_or_update",
-      description: `Create or update a gallery Image Version from PUT ${IMAGE_VERSION}.`,
-      method: "PUT",
-      path: IMAGE_VERSION,
-      operationId: "GalleryImageVersions_CreateOrUpdate",
-      inputSchema: imageVersionBodyParamsSchema,
-      call: (p): Promise<GalleryImageVersion> => client.galleryImageVersionsCreateOrUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_image_versions_update",
-      description: `Update a gallery Image Version from PATCH ${IMAGE_VERSION}.`,
-      method: "PATCH",
-      path: IMAGE_VERSION,
-      operationId: "GalleryImageVersions_Update",
-      inputSchema: imageVersionUpdateBodyParamsSchema,
-      call: (p): Promise<GalleryImageVersion> => client.galleryImageVersionsUpdate(p, p.body),
-    }),
-    defineTool({
-      name: "gallery_image_versions_delete",
-      description: `Delete a gallery Image Version from DELETE ${IMAGE_VERSION}.`,
-      method: "DELETE",
-      path: IMAGE_VERSION,
-      operationId: "GalleryImageVersions_Delete",
-      inputSchema: galleryImageVersionParamsSchema,
-      call: (p): Promise<void> => client.galleryImageVersionsDelete(p),
-    }),
-  ];
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const inputSchema = schemaFor(endpoint.operationId, endpoint.path);
+    return {
+      name: toolName(endpoint.operationId),
+      description: `${endpoint.operationId.replace(/_/g, " ")} via ${endpoint.method} ${endpoint.path}.`,
+      method: endpoint.method,
+      path: endpoint.path,
+      operationId: endpoint.operationId,
+      inputSchema,
+      handler: async (input: unknown): Promise<McpToolResult> => {
+        const parsed = inputSchema.safeParse(input);
+        if (!parsed.success) {
+          return errorResult(parsed.error);
+        }
+        const fields = parsed.data as CallParams & { body?: unknown };
+        try {
+          return textResult(await client.call(endpoint.operationId, fields, fields.body ?? undefined));
+        } catch (error) {
+          return errorResult(error);
+        }
+      },
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
