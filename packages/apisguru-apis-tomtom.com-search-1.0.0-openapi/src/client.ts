@@ -3,7 +3,21 @@
  * (`apisguru-apis-tomtom.com-search-1.0.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path parameter, query parameter, JSON body, header,
+ * API key) is validated before it can reach the network.
  */
+
+import {
+  assertBaseUrl,
+  assertPayloadSize,
+  hasControlChars,
+  isAllowedProtocol,
+  isUnsafeKey,
+  sanitizeHeaderValue,
+  sanitizePathValue,
+  sanitizeQueryValue,
+  serializeBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -374,13 +388,8 @@ const DEFAULT_EXT = "json";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([a-zA-Z]+)\}/g;
 const PATH_ONLY_KEYS = new Set<string>(["versionNumber", "ext"]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const SECRET_PARAM = /key|token|secret|password|authorization/i;
+const REDACTED = "[REDACTED]";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -400,7 +409,38 @@ function queryOf(params: Record<string, ParamValue>): Record<string, ParamValue>
   for (const [key, value] of Object.entries(params)) {
     if (PATH_ONLY_KEYS.has(key)) continue;
     if (value === undefined || value === null || value === "") continue;
+    if (isUnsafeKey(key)) {
+      throw new Error("Unsafe query parameter name rejected");
+    }
     out[key] = value;
+  }
+  return out;
+}
+
+function redactUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SECRET_PARAM.test(key)) {
+        parsed.searchParams.set(key, REDACTED);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return REDACTED;
+  }
+}
+
+function redactBody(body: unknown): unknown {
+  if (body === null || typeof body !== "object") {
+    return body;
+  }
+  if (Array.isArray(body)) {
+    return body.map((entry) => redactBody(entry));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    out[key] = SECRET_PARAM.test(key) ? REDACTED : redactBody(value);
   }
   return out;
 }
@@ -410,10 +450,15 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
+    assertPayloadSize(text);
+  } catch {
+    throw new ApiError("Response payload too large", ok ? 200 : 413, undefined);
+  }
+  try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
     return text;
   }
@@ -447,26 +492,31 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, ParamValue>): URL {
-    if (path.startsWith("//")) {
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const base = assertBaseUrl(this.baseUrl);
+    let url: URL;
+    try {
+      url = new URL(`${base}${path}`);
+    } catch {
+      throw new Error("Invalid request URL");
+    }
+    if (!isAllowedProtocol(url)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") continue;
+      if (isUnsafeKey(key)) {
+        throw new Error("Unsafe query parameter name rejected");
       }
+      url.searchParams.set(key, sanitizeQueryValue(String(value)));
     }
     if (this.apiKey !== undefined && this.apiKey !== "") {
-      url.searchParams.set("key", this.apiKey);
+      url.searchParams.set("key", sanitizeQueryValue(this.apiKey));
     }
     return url;
   }
@@ -724,7 +774,7 @@ export class OrchidClient {
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(String(value));
+      return encodeURIComponent(sanitizePathValue(key, String(value)));
     });
   }
 
@@ -750,7 +800,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serializeBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -761,6 +811,9 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (hasControlChars(key) || key.trim() === "") {
+            throw new Error("Invalid header name");
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -779,7 +832,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${redactUrl(url.toString())}`,
+          response.status,
+          redactBody(parsed)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -799,13 +856,14 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${method} ${redactUrl(url.toString())}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After") ?? "0";
+    const seconds = /^\d+$/.test(raw) ? Number(raw) : 0;
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
   }
