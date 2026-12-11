@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, NetworkSecurityClient, SDK_ENDPOINTS, type EndpointSpec } from "./client";
+import { ApiError, NetworkSecurityClient, SDK_ENDPOINTS, redactSecrets, type EndpointSpec } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,6 +36,37 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-networksecurity-v1beta1-openapi";
 const SERVER_VERSION = "0.0.1";
 
+/** Bounds enforced by every MCP schema so a hostile payload cannot exhaust the server. */
+export const MCP_LIMITS = {
+  nameLength: 512,
+  shortNameLength: 256,
+  textLength: 4_096,
+  descriptionLength: 2_048,
+  tokenLength: 4_096,
+  arrayItems: 256,
+  itemLength: 1_024,
+  labelEntries: 64,
+  labelKeyLength: 63,
+  labelValueLength: 63,
+  permissions: 128,
+  policyBindings: 64,
+  policyMembers: 256,
+} as const;
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const TRAVERSAL = /(?:^|[/\\])\.\.(?:[/\\]|$)|%2e|%2f|%5c|%00/i;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Reject control characters and line breaks before a value can reach a header. */
+function noLineBreaks(value: string): boolean {
+  return !CONTROL_CHARS.test(value) && !value.includes("\r") && !value.includes("\n");
+}
+
+/** Names must be traversal-free and free of control characters. */
+function safeName(value: string): boolean {
+  return noLineBreaks(value) && !TRAVERSAL.test(value);
+}
+
 /** Look up the OpenAPI operation metadata for an operation id. */
 function endpointOf(operationId: string): EndpointSpec {
   const found = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
@@ -50,13 +81,28 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Convert a failure into a tool error result.
+ *
+ * Credentials are redacted and validation details are reduced to field paths,
+ * so neither a rejected token nor a hostile input value is echoed back.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  let message: string;
+  if (error instanceof z.ZodError) {
+    const fields = error.issues
+      .slice(0, 5)
+      .map((issue) => (issue.path.length > 0 ? issue.path.join(".") : "input"))
+      .join(", ");
+    message = `Invalid input for: ${fields}`;
+  } else if (error instanceof ApiError) {
+    message = `${error.status}: ${redactSecrets(error.message)}`;
+  } else if (error instanceof Error) {
+    message = redactSecrets(error.message);
+  } else {
+    message = "Unknown error";
+  }
+  return { content: [{ type: "text", text: message }], isError: true };
 }
 
 /**
@@ -95,17 +141,54 @@ function bind<S extends z.ZodTypeAny>(
   };
 }
 
-const resourceName = z
+const boundedName = z
   .string()
   .min(1)
-  .describe("Resource name, e.g. projects/p/locations/global/addressGroups/group");
-const parentName = z.string().min(1).describe("Parent resource, e.g. projects/p/locations/global");
-const pageSize = z.number().int().positive().optional().describe("Maximum results per page");
-const pageToken = z.string().optional().describe("Continuation token from a previous response");
-const filterParam = z.string().optional().describe("Filter expression in AIP-160 syntax");
-const orderByParam = z.string().optional().describe("Sort order of the results");
-const requestIdParam = z.string().optional().describe("Idempotent request identifier (UUID)");
-const labelsParam = z.record(z.string(), z.string()).optional().describe("Label tags as key/value pairs");
+  .max(MCP_LIMITS.nameLength)
+  .refine(safeName, "Name must not contain control characters or path traversal sequences");
+
+const boundedText = (max: number): z.ZodType<string> =>
+  z
+    .string()
+    .max(max)
+    .refine(noLineBreaks, "Value must not contain control characters or line breaks");
+
+const boundedItem = z
+  .string()
+  .min(1)
+  .max(MCP_LIMITS.itemLength)
+  .refine(noLineBreaks, "Item must not contain control characters or line breaks");
+
+const boundedItems = z.array(boundedItem).max(MCP_LIMITS.arrayItems);
+
+const labelsSchema = z
+  .record(
+    z
+      .string()
+      .min(1)
+      .max(MCP_LIMITS.labelKeyLength)
+      .refine((key) => !FORBIDDEN_KEYS.has(key), "Unsafe label key"),
+    z
+      .string()
+      .max(MCP_LIMITS.labelValueLength)
+      .refine(noLineBreaks, "Label value must not contain control characters or line breaks")
+  )
+  .refine((labels) => Object.keys(labels).length <= MCP_LIMITS.labelEntries, "Too many labels");
+
+const resourceName = boundedName.describe("Resource name, e.g. projects/p/locations/global/addressGroups/group");
+const parentName = boundedName.describe("Parent resource, e.g. projects/p/locations/global");
+const pageSize = z.number().int().positive().max(1_000).optional().describe("Maximum results per page");
+const pageToken = boundedText(MCP_LIMITS.tokenLength).optional().describe("Continuation token from a previous response");
+const filterParam = boundedText(MCP_LIMITS.textLength).optional().describe("Filter expression in AIP-160 syntax");
+const orderByParam = boundedText(MCP_LIMITS.shortNameLength).optional().describe("Sort order of the results");
+const requestIdParam = boundedText(MCP_LIMITS.shortNameLength).optional().describe("Idempotent request identifier (UUID)");
+const labelsParam = labelsSchema.optional().describe("Label tags as key/value pairs");
+const shortIdParam = z
+  .string()
+  .min(1)
+  .max(MCP_LIMITS.shortNameLength)
+  .refine(safeName, "Identifier must not contain control characters or path traversal sequences")
+  .optional();
 
 const pageSchema = {
   pageSize,
@@ -121,7 +204,7 @@ const listSchema = {
 
 const itemsRequestSchema = z
   .object({
-    items: z.array(z.string().min(1)).describe("Items to add to or remove from the group"),
+    items: boundedItems.describe("Items to add to or remove from the group"),
     requestId: requestIdParam,
   })
   .strict();
@@ -135,10 +218,10 @@ const cloneItemsSchema = z
 
 const addressGroupBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the address group"),
-    description: z.string().optional().describe("Free-text description"),
-    capacity: z.number().int().optional().describe("Capacity of the address group"),
-    items: z.array(z.string()).optional().describe("IP/DNS items held by the group"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the address group"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    capacity: z.number().int().nonnegative().max(1_000_000).optional().describe("Capacity of the address group"),
+    items: boundedItems.optional().describe("IP/DNS items held by the group"),
     labels: labelsParam,
     type: z.enum(["TYPE_UNSPECIFIED", "IPV4", "IPV6"]).optional().describe("Address family of the group"),
   })
@@ -146,18 +229,18 @@ const addressGroupBodySchema = z
 
 const urlListBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the URL list"),
-    description: z.string().optional().describe("Free-text description"),
-    values: z.array(z.string()).optional().describe("FQDNs and URLs"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the URL list"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    values: boundedItems.optional().describe("FQDNs and URLs"),
   })
   .strict();
 
-const cancelOperationSchema = z.object({}).strict();
+const cancelOperationSchema = z.object({ requestId: requestIdParam }).strict();
 
 const authorizationPolicyBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the policy"),
-    description: z.string().optional().describe("Free-text description"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the policy"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
     action: z.enum(["ACTION_UNSPECIFIED", "ALLOW", "DENY"]).optional().describe("Action on rule match"),
     labels: labelsParam,
   })
@@ -165,48 +248,48 @@ const authorizationPolicyBodySchema = z
 
 const clientTlsPolicyBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the policy"),
-    description: z.string().optional().describe("Free-text description"),
-    sni: z.string().optional().describe("Server Name Indication presented during the handshake"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the policy"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    sni: boundedText(MCP_LIMITS.shortNameLength).optional().describe("Server Name Indication presented during the handshake"),
     labels: labelsParam,
   })
   .strict();
 
 const firewallEndpointAssociationBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the association"),
-    network: z.string().optional().describe("URL of the network being associated"),
-    firewallEndpoint: z.string().optional().describe("URL of the firewall endpoint being associated"),
-    tlsInspectionPolicy: z.string().optional().describe("URL of the TLS inspection policy"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the association"),
+    network: boundedText(MCP_LIMITS.nameLength).optional().describe("URL of the network being associated"),
+    firewallEndpoint: boundedText(MCP_LIMITS.nameLength).optional().describe("URL of the firewall endpoint being associated"),
+    tlsInspectionPolicy: boundedText(MCP_LIMITS.nameLength).optional().describe("URL of the TLS inspection policy"),
     labels: labelsParam,
   })
   .strict();
 
 const firewallEndpointBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the endpoint"),
-    description: z.string().optional().describe("Free-text description (max 2048 characters)"),
-    billingProjectId: z.string().optional().describe("Project billed for endpoint uptime"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the endpoint"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    billingProjectId: boundedText(MCP_LIMITS.shortNameLength).optional().describe("Project billed for endpoint uptime"),
     labels: labelsParam,
   })
   .strict();
 
 const gatewaySecurityPolicyBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the policy"),
-    description: z.string().optional().describe("Free-text description"),
-    tlsInspectionPolicy: z.string().optional().describe("TLS inspection policy used by rules that enable it"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the policy"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    tlsInspectionPolicy: boundedText(MCP_LIMITS.nameLength).optional().describe("TLS inspection policy used by rules that enable it"),
   })
   .strict();
 
 const gatewaySecurityPolicyRuleBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the rule"),
-    description: z.string().optional().describe("Free-text description"),
-    priority: z.number().int().optional().describe("Rule priority, lower is higher precedence"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the rule"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    priority: z.number().int().nonnegative().max(2_147_483_647).optional().describe("Rule priority, lower is higher precedence"),
     enabled: z.boolean().optional().describe("Whether the rule is enforced"),
-    sessionMatcher: z.string().optional().describe("CEL expression matching the session"),
-    applicationMatcher: z.string().optional().describe("CEL expression matching L7 criteria"),
+    sessionMatcher: boundedText(MCP_LIMITS.textLength).optional().describe("CEL expression matching the session"),
+    applicationMatcher: boundedText(MCP_LIMITS.textLength).optional().describe("CEL expression matching L7 criteria"),
     basicProfile: z.enum(["BASIC_PROFILE_UNSPECIFIED", "ALLOW", "DENY"]).optional().describe("Primitive action"),
     tlsInspectionEnabled: z.boolean().optional().describe("Whether TLS inspection applies to matched traffic"),
   })
@@ -214,17 +297,17 @@ const gatewaySecurityPolicyRuleBodySchema = z
 
 const securityProfileGroupBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the group"),
-    description: z.string().optional().describe("Free-text description (max 2048 characters)"),
-    threatPreventionProfile: z.string().optional().describe("Reference to a threat prevention profile"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the group"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    threatPreventionProfile: boundedText(MCP_LIMITS.nameLength).optional().describe("Reference to a threat prevention profile"),
     labels: labelsParam,
   })
   .strict();
 
 const securityProfileBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the profile"),
-    description: z.string().optional().describe("Free-text description (max 512 characters)"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the profile"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
     type: z.enum(["PROFILE_TYPE_UNSPECIFIED", "THREAT_PREVENTION"]).optional().describe("Configured profile type"),
     labels: labelsParam,
   })
@@ -232,8 +315,8 @@ const securityProfileBodySchema = z
 
 const serverTlsPolicyBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the policy"),
-    description: z.string().optional().describe("Free-text description"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the policy"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
     allowOpen: z.boolean().optional().describe("Whether plaintext connections are allowed"),
     labels: labelsParam,
   })
@@ -241,10 +324,10 @@ const serverTlsPolicyBodySchema = z
 
 const tlsInspectionPolicyBodySchema = z
   .object({
-    name: z.string().optional().describe("Resource name of the policy"),
-    description: z.string().optional().describe("Free-text description"),
-    caPool: z.string().optional().describe("CA pool used to issue interception certificates"),
-    trustConfig: z.string().optional().describe("Trust config used when connecting to the TLS server"),
+    name: boundedText(MCP_LIMITS.nameLength).optional().describe("Resource name of the policy"),
+    description: boundedText(MCP_LIMITS.descriptionLength).optional().describe("Free-text description"),
+    caPool: boundedText(MCP_LIMITS.nameLength).optional().describe("CA pool used to issue interception certificates"),
+    trustConfig: boundedText(MCP_LIMITS.nameLength).optional().describe("Trust config used when connecting to the TLS server"),
     excludePublicCaSet: z.boolean().optional().describe("Whether the default public CA set is excluded"),
     minTlsVersion: z
       .enum(["TLS_VERSION_UNSPECIFIED", "TLS_1_0", "TLS_1_1", "TLS_1_2", "TLS_1_3"])
@@ -254,38 +337,39 @@ const tlsInspectionPolicyBodySchema = z
       .enum(["PROFILE_UNSPECIFIED", "PROFILE_COMPATIBLE", "PROFILE_MODERN", "PROFILE_RESTRICTED", "PROFILE_CUSTOM"])
       .optional()
       .describe("TLS feature profile"),
-    customTlsFeatures: z.array(z.string()).optional().describe("Custom TLS cipher suites for the CUSTOM profile"),
+    customTlsFeatures: z
+      .array(boundedText(MCP_LIMITS.shortNameLength))
+      .max(64)
+      .optional()
+      .describe("Custom TLS cipher suites for the CUSTOM profile"),
+  })
+  .strict();
+
+const iamBindingSchema = z
+  .object({
+    role: boundedText(MCP_LIMITS.shortNameLength).optional().describe("Role granted by this binding"),
+    members: z.array(boundedItem).max(MCP_LIMITS.policyMembers).optional().describe("Principals receiving the role"),
   })
   .strict();
 
 const iamPolicySchema = z
   .object({
-    version: z.number().int().optional().describe("Policy format version"),
-    etag: z.string().optional().describe("Optimistic concurrency token"),
-    bindings: z
-      .array(
-        z
-          .object({
-            role: z.string().optional().describe("Role granted by this binding"),
-            members: z.array(z.string()).optional().describe("Principals receiving the role"),
-          })
-          .strict()
-      )
-      .optional()
-      .describe("Role bindings of the policy"),
+    version: z.number().int().nonnegative().max(3).optional().describe("Policy format version"),
+    etag: boundedText(MCP_LIMITS.shortNameLength).optional().describe("Optimistic concurrency token"),
+    bindings: z.array(iamBindingSchema).max(MCP_LIMITS.policyBindings).optional().describe("Role bindings of the policy"),
   })
   .strict();
 
 const setIamPolicySchema = z
   .object({
     policy: iamPolicySchema.optional().describe("Complete policy to apply"),
-    updateMask: z.string().optional().describe("Fields of the policy to modify"),
+    updateMask: boundedText(MCP_LIMITS.textLength).optional().describe("Fields of the policy to modify"),
   })
   .strict();
 
 const testIamPermissionsSchema = z
   .object({
-    permissions: z.array(z.string().min(1)).describe("Permissions to check"),
+    permissions: z.array(boundedItem).max(MCP_LIMITS.permissions).describe("Permissions to check"),
   })
   .strict();
 
@@ -342,7 +426,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           name: resourceName,
           body: urlListBodySchema,
-          updateMask: z.string().optional().describe("Fields to overwrite on the resource"),
+          updateMask: boundedText(MCP_LIMITS.textLength).optional().describe("Fields to overwrite on the resource"),
         })
         .strict(),
       execute: (c, input) => c.patchUrlList(input.name, input.body, { updateMask: input.updateMask }),
@@ -383,7 +467,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: addressGroupBodySchema,
-          addressGroupId: z.string().optional().describe("Short name of the new address group"),
+          addressGroupId: shortIdParam.describe("Short name of the new address group"),
           requestId: requestIdParam,
         })
         .strict(),
@@ -408,7 +492,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: authorizationPolicyBodySchema,
-          authorizationPolicyId: z.string().optional().describe("Short name of the new policy"),
+          authorizationPolicyId: shortIdParam.describe("Short name of the new policy"),
         })
         .strict(),
       execute: (c, input) =>
@@ -431,7 +515,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: clientTlsPolicyBodySchema,
-          clientTlsPolicyId: z.string().optional().describe("Short name of the new policy"),
+          clientTlsPolicyId: shortIdParam.describe("Short name of the new policy"),
         })
         .strict(),
       execute: (c, input) =>
@@ -452,7 +536,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: firewallEndpointAssociationBodySchema,
-          firewallEndpointAssociationId: z.string().optional().describe("Id of the new association"),
+          firewallEndpointAssociationId: shortIdParam.describe("Id of the new association"),
           requestId: requestIdParam,
         })
         .strict(),
@@ -477,7 +561,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: firewallEndpointBodySchema,
-          firewallEndpointId: z.string().optional().describe("Id of the new endpoint"),
+          firewallEndpointId: shortIdParam.describe("Id of the new endpoint"),
           requestId: requestIdParam,
         })
         .strict(),
@@ -502,7 +586,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: gatewaySecurityPolicyBodySchema,
-          gatewaySecurityPolicyId: z.string().optional().describe("Short name of the new policy"),
+          gatewaySecurityPolicyId: shortIdParam.describe("Short name of the new policy"),
         })
         .strict(),
       execute: (c, input) =>
@@ -525,7 +609,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: gatewaySecurityPolicyRuleBodySchema,
-          gatewaySecurityPolicyRuleId: z.string().optional().describe("Id of the new rule"),
+          gatewaySecurityPolicyRuleId: shortIdParam.describe("Id of the new rule"),
         })
         .strict(),
       execute: (c, input) =>
@@ -548,7 +632,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: securityProfileGroupBodySchema,
-          securityProfileGroupId: z.string().optional().describe("Short name of the new group"),
+          securityProfileGroupId: shortIdParam.describe("Short name of the new group"),
         })
         .strict(),
       execute: (c, input) =>
@@ -571,7 +655,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: securityProfileBodySchema,
-          securityProfileId: z.string().optional().describe("Short name of the new profile"),
+          securityProfileId: shortIdParam.describe("Short name of the new profile"),
         })
         .strict(),
       execute: (c, input) =>
@@ -592,7 +676,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: serverTlsPolicyBodySchema,
-          serverTlsPolicyId: z.string().optional().describe("Short name of the new policy"),
+          serverTlsPolicyId: shortIdParam.describe("Short name of the new policy"),
         })
         .strict(),
       execute: (c, input) =>
@@ -613,7 +697,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: tlsInspectionPolicyBodySchema,
-          tlsInspectionPolicyId: z.string().optional().describe("Short name of the new policy"),
+          tlsInspectionPolicyId: shortIdParam.describe("Short name of the new policy"),
         })
         .strict(),
       execute: (c, input) =>
@@ -636,7 +720,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
         .object({
           parent: parentName,
           body: urlListBodySchema,
-          urlListId: z.string().optional().describe("Short name of the new URL list"),
+          urlListId: shortIdParam.describe("Short name of the new URL list"),
         })
         .strict(),
       execute: (c, input) => c.createUrlList(input.parent, input.body, { urlListId: input.urlListId }),
@@ -648,7 +732,7 @@ export function createMcpTools(client: NetworkSecurityClient): readonly McpTool[
       schema: z
         .object({
           resource: resourceName,
-          requestedPolicyVersion: z.number().int().optional().describe("Maximum policy version to format"),
+          requestedPolicyVersion: z.number().int().nonnegative().max(3).optional().describe("Maximum policy version to format"),
         })
         .strict(),
       execute: (c, input) => c.getIamPolicy(input.resource, { requestedPolicyVersion: input.requestedPolicyVersion }),

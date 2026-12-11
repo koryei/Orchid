@@ -3,6 +3,10 @@
  * (`apisguru-apis-googleapis.com-networksecurity-v1beta1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted input (path parameters, query keys, JSON bodies, header values,
+ * credentials) passes through an explicit hardening layer before it reaches the
+ * network, so SSRF, path traversal, prototype pollution, CRLF injection, payload
+ * amplification and credential leakage are rejected at the boundary.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -80,6 +84,20 @@ export type ListParams = PageParams & {
   orderBy?: string;
 };
 
+/**
+ * Credential source for the client.
+ *
+ * The SDK collapses concurrent lookups into a single `getToken()` call, so a
+ * burst of parallel requests can never trigger a refresh stampede. After a
+ * `401` the rejected credential is handed to `invalidate` and refreshed once.
+ */
+export interface AuthProvider {
+  /** Resolve the current bearer credential, refreshing it when expired. */
+  getToken(): Promise<string>;
+  /** Called with the rejected credential after a `401` response. */
+  invalidate?(token: string): void;
+}
+
 /** Constructor options for {@link NetworkSecurityClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -94,6 +112,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Credential source; enables single-flight refresh and 401 recovery. */
+  auth?: AuthProvider;
 }
 
 /** Per-call options. */
@@ -119,16 +139,103 @@ export class ApiError extends Error {
 const BASE_URL = "https://networksecurity.googleapis.com";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
+/** Hard limits that keep hostile payloads from exhausting memory or the stack. */
+const MAX_PATH_PARAM_LENGTH = 1_024;
+const MAX_QUERY_VALUE_LENGTH = 4_096;
+const MAX_HEADER_VALUE_LENGTH = 8_192;
+const MAX_BODY_LENGTH = 8_192;
+const MAX_RESPONSE_BYTES = 1_048_576;
+const MAX_JSON_DEPTH = 24;
+const MAX_JSON_NODES = 5_000;
+
+/** Keys that would mutate an object prototype when assigned. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Header names whose values are credentials and must never be echoed. */
+const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-goog-api-key|x-auth-token)$/i;
+
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_|~-]+$/;
+const QUERY_NAME = /^[A-Za-z0-9_.$\[\]-]+$/;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Reject CRLF sequences so header values cannot be injected. */
+/** Strip anything that looks like a credential from a message before it escapes. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
+    .replace(/\bya29\.[A-Za-z0-9._-]+/g, "[REDACTED]")
+    .replace(/([?&](?:key|access_token|id_token|token|api_key|apikey|secret)=)[^&\s"']+/gi, "$1[REDACTED]");
+}
+
+/** Reject CRLF (and NUL) so a value cannot terminate a header or a status line. */
 function guard(value: string, message: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error(message);
   }
+  if (value.length > MAX_HEADER_VALUE_LENGTH) {
+    throw new Error("Header value exceeds the maximum accepted length");
+  }
   return value;
+}
+
+function assertHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 64)}`);
+  }
+  return name;
+}
+
+/** Every decoding of a value, so `%2e%2e` and `%252e%252e` cannot slip past a filter. */
+function decodedVariants(value: string): string[] {
+  const variants: string[] = [value];
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      break;
+    }
+    if (next === current) break;
+    variants.push(next);
+    current = next;
+  }
+  return variants;
+}
+
+/** Reject traversal, encoded separators and absolute URLs in a path parameter. */
+function assertSafePathValue(value: string, key: string): void {
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  for (const variant of decodedVariants(value)) {
+    const unsafe =
+      /[\r\n\0\\?#]/.test(variant) ||
+      /%2f|%5c|%00/i.test(variant) ||
+      variant.startsWith("//") ||
+      /^[a-z][a-z0-9+.-]*:/i.test(variant) ||
+      variant.split("/").some((segment) => segment === ".." || segment === ".");
+    if (unsafe) {
+      throw new Error(`Unsafe path parameter: ${key}`);
+    }
+  }
+}
+
+function assertSafeQueryKey(key: string): void {
+  if (FORBIDDEN_KEYS.has(key) || !QUERY_NAME.test(key)) {
+    throw new Error(`Unsafe query parameter name: ${key.slice(0, 64)}`);
+  }
+}
+
+function assertSafeQueryValue(value: string): void {
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in query value");
+  }
+  if (value.length > MAX_QUERY_VALUE_LENGTH) {
+    throw new Error("Query value exceeds the maximum accepted length");
+  }
 }
 
 function fillPath(template: string, params: Record<string, string>): string {
@@ -137,11 +244,62 @@ function fillPath(template: string, params: Record<string, string>): string {
     if (!value) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    if (/[\r\n]/.test(value) || value.split("/").includes("..")) {
-      throw new Error(`Unsafe path parameter: ${key}`);
-    }
+    assertSafePathValue(value, key);
     return value;
   });
+}
+
+interface SanitizeState {
+  nodes: number;
+}
+
+/**
+ * Deep-copy an outgoing payload into null-prototype containers while enforcing
+ * depth, node and string budgets. Prototype-polluting keys are rejected instead
+ * of assigned, so `__proto__` in a body can never reach an object prototype.
+ */
+function sanitizeJson(value: unknown, depth = 0, state: SanitizeState = { nodes: 0 }): JsonValue {
+  state.nodes += 1;
+  if (state.nodes > MAX_JSON_NODES) {
+    throw new Error("Payload exceeds the maximum accepted size");
+  }
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting exceeds the maximum accepted depth");
+  }
+  if (value === null || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_BODY_LENGTH) {
+      throw new Error("Payload string exceeds the maximum accepted length");
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1, state));
+  }
+  if (typeof value === "object") {
+    const out = Object.create(null) as JsonObject;
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe object key rejected: ${key}`);
+      }
+      out[key] = sanitizeJson(entry, depth + 1, state);
+    }
+    return out;
+  }
+  throw new Error("Unsupported JSON value in payload");
+}
+
+async function readLimited(response: Response): Promise<string> {
+  const text = await response.text();
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new Error("Response body exceeds the maximum accepted size");
+  }
+  return text;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -152,9 +310,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
     }
-    return text;
+    return text.slice(0, 512);
   }
 }
 
@@ -581,7 +739,7 @@ export interface TestIamPermissionsResponse {
  * Typed client for the Network Security API.
  *
  * @example
- * const client = new NetworkSecurityClient({ headers: { Authorization: `Bearer ${token}` } });
+ * const client = new NetworkSecurityClient({ auth: { getToken: async () => token } });
  * const groups = await client.listAddressGroups("projects/p/locations/global");
  */
 export class NetworkSecurityClient {
@@ -591,6 +749,9 @@ export class NetworkSecurityClient {
   private readonly retries: number;
   private readonly backoff: number;
   private readonly fetchFn: FetchLike;
+  private readonly auth: AuthProvider | undefined;
+  private token: string | null = null;
+  private pending: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -599,24 +760,73 @@ export class NetworkSecurityClient {
     this.retries = options.maxRetries ?? 2;
     this.backoff = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.auth = options.auth;
   }
 
-  /** Expand a path template and attach query parameters. */
+  /**
+   * Expand a path template and attach query parameters.
+   *
+   * The resolved URL is pinned to the configured origin, so a hostile path
+   * parameter or query key can never redirect the request to another host.
+   */
   buildUrl(template: string, pathParams: Record<string, string> = {}, query: QueryBag = {}): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const baseUrl = new URL(base);
     const url = new URL(base + fillPath(template, pathParams));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username || url.password) {
+      throw new Error("Credentials in URLs are not allowed (SSRF blocked)");
+    }
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      assertSafeQueryKey(key);
+      const text = String(value);
+      assertSafeQueryValue(text);
+      url.searchParams.set(key, text);
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer credential with single-flight semantics: concurrent
+   * callers share one in-flight refresh instead of stampeding the token server.
+   */
+  private async currentToken(): Promise<string | null> {
+    const auth = this.auth;
+    if (!auth) {
+      return null;
+    }
+    if (this.token !== null) {
+      return this.token;
+    }
+    if (this.pending === null) {
+      this.pending = auth.getToken().then(
+        (value) => {
+          this.token = value;
+          this.pending = null;
+          return value;
+        },
+        (error: unknown) => {
+          this.pending = null;
+          throw error;
+        }
+      );
+    }
+    return this.pending;
+  }
+
+  /** Drop the cached credential after it was rejected by the service. */
+  private rejectToken(token: string): void {
+    this.token = null;
+    this.pending = null;
+    this.auth?.invalidate?.(token);
   }
 
   /**
@@ -632,9 +842,13 @@ export class NetworkSecurityClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(template, pathParams, { ...query, ...options.query });
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
+    let attempt = 0;
+    let refreshed = false;
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+    while (attempt <= this.retries) {
+      const token = await this.currentToken();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
@@ -642,37 +856,52 @@ export class NetworkSecurityClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, guard(value, "Invalid CRLF sequence in header value"));
+          headers.set(assertHeaderName(key), guard(value, "Invalid CRLF sequence in header value"));
+        }
+        if (token !== null) {
+          headers.set("Authorization", `Bearer ${guard(token, "Invalid CRLF sequence in credential")}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
-        const parsed = parseBody(await response.text(), response.ok);
+        const parsed = parseBody(await readLimited(response), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.retries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.backoff * (attempt + 1));
+        if (response.status === 401 && token !== null && this.auth && !refreshed) {
+          refreshed = true;
+          this.rejectToken(token);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          attempt += 1;
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.backoff * attempt);
+          continue;
+        }
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${url.pathname}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
         if (attempt < this.retries) {
-          await sleep(this.backoff * (attempt + 1));
+          attempt += 1;
+          await sleep(this.backoff * attempt);
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? redactSecrets(error.message) : "Request failed";
+        throw new Error(message);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -983,7 +1212,13 @@ export class NetworkSecurityClient {
     params: { requestedPolicyVersion?: number } = {},
     options: RequestOptions = {}
   ): Promise<IamPolicy> {
-    return this.call("GET", "/v1beta1/{resource}:getIamPolicy", { resource }, { "options.requestedPolicyVersion": params.requestedPolicyVersion }, options);
+    return this.call(
+      "GET",
+      "/v1beta1/{resource}:getIamPolicy",
+      { resource },
+      { "options.requestedPolicyVersion": params.requestedPolicyVersion },
+      options
+    );
   }
 
   /** Sets the access control policy on the specified resource. */

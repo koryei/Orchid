@@ -3,11 +3,13 @@ export {
   NetworkSecurityClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
 } from "./client";
 export type {
   AddAddressGroupItemsRequest,
   AddressGroup,
   AddressGroupReference,
+  AuthProvider,
   AuthorizationPolicy,
   CancelOperationRequest,
   ClientOptions,
@@ -48,6 +50,7 @@ export type {
   Operation,
   Page,
   PageParams,
+  QueryBag,
   QueryValue,
   RemoveAddressGroupItemsRequest,
   RequestOptions,
@@ -67,5 +70,5 @@ export type {
   UrlList,
   ValidationCa,
 } from "./client";
-export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
+export { MCP_LIMITS, MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
 export type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp";
