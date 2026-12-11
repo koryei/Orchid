@@ -9,7 +9,12 @@
  * Nothing here imports the client, so the manager stays usable on its own and
  * `createOAuthFetch` can be handed to `ThingsGraphClient` through its `fetch`
  * configuration option.
+ *
+ * Hostile input is neutralised here too: a header name carrying separators or
+ * a token carrying CRLF is refused before it can be written into a request,
+ * and token material never appears in a thrown error message.
  */
+import { assertHeaderSafe, redactSecrets } from "./hardening";
 
 /** Options accepted by {@link OAuthTokenManager}. */
 export interface OAuthTokenManagerOptions {
@@ -113,7 +118,18 @@ export class OAuthTokenManager {
 
   private async runRefresh(): Promise<string> {
     this.refreshCount += 1;
-    const token = await this.refreshImpl(this.signal);
+    let token: string;
+    try {
+      token = await this.refreshImpl(this.signal);
+    } catch (error) {
+      throw new Error(
+        redactSecrets(
+          error instanceof Error ? error.message : "OAuth refresh failed",
+          this.token === null ? [] : [this.token]
+        )
+      );
+    }
+    assertHeaderSafe("Authorization", token);
     this.token = token;
     this.expiresAt = this.now() + this.ttlMs;
     return token;
@@ -133,11 +149,13 @@ export function createOAuthFetch(options: OAuthFetchOptions): typeof globalThis.
   const headerName = options.headerName ?? "Authorization";
   const scheme = options.scheme ?? "Bearer ";
   const maxAuthRetries = options.maxAuthRetries ?? 1;
+  assertHeaderSafe(headerName, scheme);
 
   const impl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     let attempt = 0;
     for (;;) {
       const token = await tokens.getToken();
+      assertHeaderSafe(headerName, `${scheme}${token}`);
       const headers = new Headers(
         init?.headers ?? (input instanceof Request ? input.headers : undefined)
       );

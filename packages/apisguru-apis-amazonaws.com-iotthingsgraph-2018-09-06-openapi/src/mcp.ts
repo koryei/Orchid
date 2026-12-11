@@ -683,3 +683,43 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+// Every tool handler is wrapped so hostile input is bounded and cleaned before
+// the Zod schema runs: prototype-polluting keys are refused, and the
+// node/depth/string budget caps the work an oversized or deeply nested payload
+// can cause, so a schema can never be used as a denial-of-service amplifier.
+for (let index = 0; index < MCP_TOOLS.length; index += 1) {
+  const tool = MCP_TOOLS[index];
+  if (tool === undefined) {
+    continue;
+  }
+  const inner = tool.handler;
+  MCP_TOOLS[index] = {
+    ...tool,
+    handler: (input: unknown, client?: ThingsGraphClient): Promise<unknown> => {
+      assertInputBudget(input);
+      return inner(sanitizeJsonValue(input), client);
+    },
+  };
+}
+import { assertInputBudget, sanitizeJsonValue } from "./hardening";
+
+// Every tool handler is wrapped so hostile input is bounded and cleaned before
+// the Zod schema runs: prototype-polluting keys are refused, and the
+// node/depth/string budget caps the work an oversized or deeply nested payload
+// can cause, so a schema can never be used as a denial-of-service amplifier.
+// The wrapper is async so a refusal always surfaces as a rejected promise.
+for (let index = 0; index < MCP_TOOLS.length; index += 1) {
+  const tool = MCP_TOOLS[index];
+  if (tool === undefined) {
+    continue;
+  }
+  const inner = tool.handler;
+  MCP_TOOLS[index] = {
+    ...tool,
+    handler: async (input: unknown, client?: ThingsGraphClient): Promise<unknown> => {
+      assertInputBudget(input);
+      return inner(sanitizeJsonValue(input), client);
+    },
+  };
+}

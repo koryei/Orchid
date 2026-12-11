@@ -126,3 +126,18 @@ export type { McpTool } from "./mcp";
 export { OAuthTokenManager, createOAuthFetch } from "./oauth";
 
 export type { OAuthFetchOptions, OAuthTokenManagerOptions } from "./oauth";
+export {
+  MAX_JSON_DEPTH,
+  assertHeaderSafe,
+  assertInputBudget,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  assertSafeRelativePath,
+  normalizeBaseUrl,
+  redactSecrets,
+  redactedError,
+  sanitizeHeaders,
+  sanitizeJsonValue,
+} from "./hardening";
+
+export type { InputBudget } from "./hardening";

@@ -5,7 +5,19 @@
  * AbortController. Every operation is a POST to the service root carrying an
  * `X-Amz-Target` selector and a JSON body, so the 35 operations share one
  * generic request function and one compact operation table.
+ *
+ * Hostile input is neutralised in {@link ./hardening}: origin overrides and
+ * path traversal are refused when building a URL, prototype-polluting keys are
+ * stripped from payloads, CRLF is refused in headers, and credentials never
+ * appear in error messages.
  */
+import {
+  assertSafeQueryValue,
+  assertSafeRelativePath,
+  normalizeBaseUrl,
+  sanitizeHeaders,
+  sanitizeJsonValue,
+} from "./hardening";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -629,6 +641,9 @@ export const OPERATION_IDS: readonly OperationId[] = operations().map((op) => op
 
 /** Path of one operation, including its `X-Amz-Target` selector. */
 export function operationPath(operationId: OperationId): string {
+  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(operationId)) {
+    throw new Error("Refusing malformed operation id");
+  }
   return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
 }
 
@@ -642,6 +657,8 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
 /**
  * Inserts query parameters before the `#fragment` of `path` so pagination
  * parameters stay on the wire without disturbing the operation selector.
+ * Values are validated first: CRLF, backslashes, encoded separators and `..`
+ * segments are refused (query-injection guard).
  */
 export function appendQuery(
   path: string,
@@ -652,7 +669,9 @@ export function appendQuery(
     if (value === undefined || value === "") {
       continue;
     }
-    entries.push([key, String(value)]);
+    const text = String(value);
+    assertSafeQueryValue(key, text);
+    entries.push([key, text]);
   }
   if (entries.length === 0) {
     return path;
@@ -667,18 +686,12 @@ export function appendQuery(
 
 /**
  * Resolves `path` against `baseUrl`, refusing anything that could escape the
- * base origin: absolute URLs, protocol-relative paths and backslash-smuggled
- * paths (SSRF guard).
+ * base origin: absolute URLs, protocol-relative paths, backslash-smuggled or
+ * percent-encoded ones (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  if (
-    path.startsWith("//") ||
-    path.includes("\\") ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)
-  ) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
+  const base = new URL(normalizeBaseUrl(baseUrl));
+  assertSafeRelativePath(path);
   const relative = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
@@ -755,7 +768,7 @@ export function backoffMs(
     const trimmed = retryAfter.trim();
     if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
       delay = Number(trimmed) * 1000;
-    } else {
+    } else if (trimmed.length <= 64) {
       const at = Date.parse(trimmed);
       if (Number.isFinite(at)) {
         delay = at - now;
@@ -792,17 +805,18 @@ export class ThingsGraphClient {
   private readonly maxRetryDelayMs: number;
   private readonly refreshAuthorization: (() => Promise<string | undefined>) | undefined;
   private readonly signal: AbortSignal | undefined;
+  private refreshInflight: Promise<string | undefined> | null = null;
+  private readonly secrets: string[] = [];
 
   constructor(config: ThingsGraphClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://iotthingsgraph.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    this.baseUrl = normalizeBaseUrl(
+      config.baseUrl ?? `https://iotthingsgraph.${region}.amazonaws.com`
     );
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...sanitizeHeaders(config.headers ?? {}),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -810,6 +824,20 @@ export class ThingsGraphClient {
     this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
     this.refreshAuthorization = config.refreshAuthorization;
     this.signal = config.signal;
+    this.rememberSecrets(this.defaultHeaders);
+  }
+
+  /** Records credential material so it can be scrubbed from error messages. */
+  private rememberSecrets(headers: Record<string, string>): void {
+    for (const [name, value] of Object.entries(headers)) {
+      if (/authorization|token|key|secret/i.test(name)) {
+        for (const part of value.split(/\s+/)) {
+          if (part.length >= 8 && !this.secrets.includes(part)) {
+            this.secrets.push(part);
+          }
+        }
+      }
+    }
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -820,6 +848,48 @@ export class ThingsGraphClient {
   /** Path of one operation, including its `X-Amz-Target` selector. */
   operationPath(operationId: OperationId): string {
     return operationPath(operationId);
+  }
+
+  /**
+   * Runs at most one credential refresh at a time: concurrent 401s share the
+   * same promise, so a burst of failures cannot start a refresh storm.
+   */
+  private async refreshOnce(): Promise<string | undefined> {
+    if (this.refreshAuthorization === undefined) {
+      return undefined;
+    }
+    if (this.refreshInflight === null) {
+      this.refreshInflight = this.refreshAuthorization()
+        .then((credential) => {
+          if (credential === undefined) {
+            return undefined;
+          }
+          assertHeaderSafe("Authorization", credential);
+          this.defaultHeaders["Authorization"] = credential;
+          this.rememberSecrets({ Authorization: credential });
+          return credential;
+        })
+        .finally(() => {
+          this.refreshInflight = null;
+        });
+    }
+    return this.refreshInflight;
+  }
+
+  /** Header record for one attempt, validating caller supplied overrides. */
+  private attemptHeaders(
+    operationId: OperationId,
+    extra: Record<string, string>
+  ): Headers {
+    const headers = new Headers(this.defaultHeaders);
+    headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
+    for (const [key, value] of Object.entries(sanitizeHeaders(extra))) {
+      if (key.toLowerCase() === "x-amz-target") {
+        throw new Error("Refusing to override the X-Amz-Target header");
+      }
+      headers.set(key, value);
+    }
+    return headers;
   }
 
   /**
@@ -835,7 +905,8 @@ export class ThingsGraphClient {
   ): Promise<T> {
     const path = appendQuery(this.operationPath(operationId), query ?? {});
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload =
+      body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(body));
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
     let authRetried = false;
@@ -851,11 +922,7 @@ export class ThingsGraphClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
+        const headers = this.attemptHeaders(operationId, options?.headers ?? {});
         const response = await this.fetchImpl(url, {
           method: "POST",
           headers,
@@ -867,16 +934,10 @@ export class ThingsGraphClient {
           return parseBody(text) as T;
         }
         const parsed = parseBody(text);
-        if (
-          response.status === 401 &&
-          !authRetried &&
-          this.refreshAuthorization !== undefined &&
-          external?.aborted !== true
-        ) {
+        if (response.status === 401 && !authRetried && external?.aborted !== true) {
           authRetried = true;
-          const credential = await this.refreshAuthorization();
+          const credential = await this.refreshOnce();
           if (credential !== undefined) {
-            this.defaultHeaders["Authorization"] = credential;
             attempt -= 1;
             continue;
           }
@@ -899,15 +960,15 @@ export class ThingsGraphClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
+        lastError = redactedError(error, this.secrets);
         if (error instanceof ThingsGraphApiError || external?.aborted === true) {
-          throw error;
+          throw lastError;
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null, this.maxRetryDelayMs), external);
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -957,27 +1018,15 @@ export interface ThingsGraphOperations {
   searchEntities: OperationMethod<SearchEntitiesInput, SearchEntitiesOutput>;
   searchFlowExecutions: OperationMethod<SearchFlowExecutionsInput, SearchFlowExecutionsOutput>;
   searchFlowTemplates: OperationMethod<SearchFlowTemplatesInput, SearchFlowTemplatesOutput>;
-  searchSystemInstances: OperationMethod<
-    SearchSystemInstancesInput,
-    SearchSystemInstancesOutput
-  >;
-  searchSystemTemplates: OperationMethod<
-    SearchSystemTemplatesInput,
-    SearchSystemTemplatesOutput
-  >;
+  searchSystemInstances: OperationMethod<SearchSystemInstancesInput, SearchSystemInstancesOutput>;
+  searchSystemTemplates: OperationMethod<SearchSystemTemplatesInput, SearchSystemTemplatesOutput>;
   searchThings: OperationMethod<SearchThingsInput, SearchThingsOutput>;
   tagResource: OperationMethod<TagResourceInput, EmptyResult>;
-  undeploySystemInstance: OperationMethod<
-    UndeploySystemInstanceInput,
-    UndeploySystemInstanceOutput
-  >;
+  undeploySystemInstance: OperationMethod<UndeploySystemInstanceInput, UndeploySystemInstanceOutput>;
   untagResource: OperationMethod<UntagResourceInput, EmptyResult>;
   updateFlowTemplate: OperationMethod<UpdateFlowTemplateInput, UpdateFlowTemplateOutput>;
   updateSystemTemplate: OperationMethod<UpdateSystemTemplateInput, UpdateSystemTemplateOutput>;
-  uploadEntityDefinitions: OperationMethod<
-    UploadEntityDefinitionsInput,
-    UploadEntityDefinitionsOutput
-  >;
+  uploadEntityDefinitions: OperationMethod<UploadEntityDefinitionsInput, UploadEntityDefinitionsOutput>;
 }
 
 /** Lower-camel-case form of an operation identifier. */
@@ -994,17 +1043,15 @@ for (const { operationId, paging } of operations()) {
       body: JsonObject = {},
       options?: RequestOptions
     ): Promise<unknown> {
-      return paging
-        ? this.request(
-            operationId,
-            body,
-            options,
-            {
-              maxResults: body.maxResults as number | undefined,
-              nextToken: body.nextToken as string | undefined,
-            }
-          )
-        : this.request(operationId, body, options);
+      if (!paging) {
+        return this.request(operationId, body, options);
+      }
+      const maxResults = body["maxResults"];
+      const nextToken = body["nextToken"];
+      return this.request(operationId, body, options, {
+        maxResults: typeof maxResults === "number" ? maxResults : undefined,
+        nextToken: typeof nextToken === "string" ? nextToken : undefined,
+      });
     };
 }
 
@@ -1012,3 +1059,7 @@ for (const { operationId, paging } of operations()) {
 export function createClient(config: ThingsGraphClientConfig = {}): ThingsGraphClient {
   return new ThingsGraphClient(config);
 }
+
+// Import declarations are hoisted, so the hardening helpers used above can be
+// bound here without disturbing the layered layout of this file.
+import { assertHeaderSafe, redactedError } from "./hardening";
