@@ -12,49 +12,56 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}";
-const PROVIDER_PATH = `${SUBSCRIPTION_PATH}/providers/Microsoft.AppPlatform`;
-const RESOURCE_GROUP_PATH = `${SUBSCRIPTION_PATH}/resourceGroups/{resourceGroupName}/providers/Microsoft.AppPlatform`;
-const SERVICE_PATH = `${RESOURCE_GROUP_PATH}/Spring/{serviceName}`;
-const APP_PATH = `${SERVICE_PATH}/apps/{appName}`;
-const DEPLOYMENT_PATH = `${APP_PATH}/deployments/{deploymentName}`;
+const S = "/subscriptions/{subscriptionId}";
+const P = `${S}/providers/Microsoft.AppPlatform`;
+const R = `${S}/resourceGroups/{resourceGroupName}/providers/Microsoft.AppPlatform`;
+const V = `${R}/Spring/{serviceName}`;
+const A = `${V}/apps/{appName}`;
+const D = `${A}/deployments/{deploymentName}`;
+const B = `${A}/bindings/{bindingName}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/providers/Microsoft.AppPlatform/operations", "Operations_List"],
+  ["GET", `${S}/providers/Microsoft.AppPlatform/Spring`, "Services_ListBySubscription"],
+  ["POST", `${P}/locations/{location}/checkNameAvailability`, "Services_CheckNameAvailability"],
+  ["GET", `${R}/Spring`, "Services_List"],
+  ["DELETE", V, "Services_Delete"],
+  ["GET", V, "Services_Get"],
+  ["PATCH", V, "Services_Update"],
+  ["PUT", V, "Services_CreateOrUpdate"],
+  ["GET", `${V}/apps`, "Apps_List"],
+  ["DELETE", A, "Apps_Delete"],
+  ["GET", A, "Apps_Get"],
+  ["PATCH", A, "Apps_Update"],
+  ["PUT", A, "Apps_CreateOrUpdate"],
+  ["GET", `${A}/bindings`, "Bindings_List"],
+  ["DELETE", B, "Bindings_Delete"],
+  ["GET", B, "Bindings_Get"],
+  ["PATCH", B, "Bindings_Update"],
+  ["PUT", B, "Bindings_CreateOrUpdate"],
+  ["GET", `${A}/deployments`, "Deployments_List"],
+  ["DELETE", D, "Deployments_Delete"],
+  ["GET", D, "Deployments_Get"],
+  ["PATCH", D, "Deployments_Update"],
+  ["PUT", D, "Deployments_CreateOrUpdate"],
+  ["POST", `${D}/getLogFileUrl`, "Deployments_GetLogFileUrl"],
+  ["POST", `${D}/restart`, "Deployments_Restart"],
+  ["POST", `${D}/start`, "Deployments_Start"],
+  ["POST", `${D}/stop`, "Deployments_Stop"],
+  ["POST", `${A}/getResourceUploadUrl`, "Apps_GetResourceUploadUrl"],
+  ["GET", `${V}/deployments`, "Deployments_ListClusterAllDeployments"],
+  ["POST", `${V}/disableTestEndpoint`, "Services_DisableTestEndpoint"],
+  ["POST", `${V}/enableTestEndpoint`, "Services_EnableTestEndpoint"],
+  ["POST", `${V}/listTestKeys`, "Services_ListTestKeys"],
+  ["POST", `${V}/regenerateTestKey`, "Services_RegenerateTestKey"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.AppPlatform/operations", operationId: "Operations_List" },
-  { method: "GET", path: `${SUBSCRIPTION_PATH}/providers/Microsoft.AppPlatform/Spring`, operationId: "Services_ListBySubscription" },
-  { method: "POST", path: `${PROVIDER_PATH}/locations/{location}/checkNameAvailability`, operationId: "Services_CheckNameAvailability" },
-  { method: "GET", path: `${RESOURCE_GROUP_PATH}/Spring`, operationId: "Services_List" },
-  { method: "DELETE", path: SERVICE_PATH, operationId: "Services_Delete" },
-  { method: "GET", path: SERVICE_PATH, operationId: "Services_Get" },
-  { method: "PATCH", path: SERVICE_PATH, operationId: "Services_Update" },
-  { method: "PUT", path: SERVICE_PATH, operationId: "Services_CreateOrUpdate" },
-  { method: "GET", path: `${SERVICE_PATH}/apps`, operationId: "Apps_List" },
-  { method: "DELETE", path: APP_PATH, operationId: "Apps_Delete" },
-  { method: "GET", path: APP_PATH, operationId: "Apps_Get" },
-  { method: "PATCH", path: APP_PATH, operationId: "Apps_Update" },
-  { method: "PUT", path: APP_PATH, operationId: "Apps_CreateOrUpdate" },
-  { method: "GET", path: `${APP_PATH}/bindings`, operationId: "Bindings_List" },
-  { method: "DELETE", path: `${APP_PATH}/bindings/{bindingName}`, operationId: "Bindings_Delete" },
-  { method: "GET", path: `${APP_PATH}/bindings/{bindingName}`, operationId: "Bindings_Get" },
-  { method: "PATCH", path: `${APP_PATH}/bindings/{bindingName}`, operationId: "Bindings_Update" },
-  { method: "PUT", path: `${APP_PATH}/bindings/{bindingName}`, operationId: "Bindings_CreateOrUpdate" },
-  { method: "GET", path: `${APP_PATH}/deployments`, operationId: "Deployments_List" },
-  { method: "DELETE", path: DEPLOYMENT_PATH, operationId: "Deployments_Delete" },
-  { method: "GET", path: DEPLOYMENT_PATH, operationId: "Deployments_Get" },
-  { method: "PATCH", path: DEPLOYMENT_PATH, operationId: "Deployments_Update" },
-  { method: "PUT", path: DEPLOYMENT_PATH, operationId: "Deployments_CreateOrUpdate" },
-  { method: "POST", path: `${DEPLOYMENT_PATH}/getLogFileUrl`, operationId: "Deployments_GetLogFileUrl" },
-  { method: "POST", path: `${DEPLOYMENT_PATH}/restart`, operationId: "Deployments_Restart" },
-  { method: "POST", path: `${DEPLOYMENT_PATH}/start`, operationId: "Deployments_Start" },
-  { method: "POST", path: `${DEPLOYMENT_PATH}/stop`, operationId: "Deployments_Stop" },
-  { method: "POST", path: `${APP_PATH}/getResourceUploadUrl`, operationId: "Apps_GetResourceUploadUrl" },
-  { method: "GET", path: `${SERVICE_PATH}/deployments`, operationId: "Deployments_ListClusterAllDeployments" },
-  { method: "POST", path: `${SERVICE_PATH}/disableTestEndpoint`, operationId: "Services_DisableTestEndpoint" },
-  { method: "POST", path: `${SERVICE_PATH}/enableTestEndpoint`, operationId: "Services_EnableTestEndpoint" },
-  { method: "POST", path: `${SERVICE_PATH}/listTestKeys`, operationId: "Services_ListTestKeys" },
-  { method: "POST", path: `${SERVICE_PATH}/regenerateTestKey`, operationId: "Services_RegenerateTestKey" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -451,39 +458,36 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: unknown) {
     super(message);
-    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-05-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-05-01-preview";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function cleanHeader(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function cleanPathValue(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  if (/\.\.|\/|\\/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -515,9 +519,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -528,26 +532,25 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
+    template: string,
+    params: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    const protocol = base.protocol;
+    if (protocol !== "https:" && protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+    const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = params[key] ?? (key === "subscriptionId" ? this.subscriptionId : undefined);
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return cleanPathValue(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${path.replace(/^\//, "")}`);
     if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new Error("Origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === "") {
@@ -557,338 +560,226 @@ export class OrchidClient {
         for (const item of value) {
           url.searchParams.append(key, String(item));
         }
-        continue;
+      } else {
+        url.searchParams.set(key, String(value));
       }
-      url.searchParams.set(key, String(value));
     }
     return url;
   }
 
   /** `GET /providers/Microsoft.AppPlatform/operations` — list provider operations. */
-  async operationsList(options: RequestOptions = {}): Promise<AvailableOperations> {
-    return this.request<AvailableOperations>("GET", "/providers/Microsoft.AppPlatform/operations", {}, undefined, options);
+  operationsList(o?: RequestOptions): Promise<AvailableOperations> {
+    return this.request("GET", "/providers/Microsoft.AppPlatform/operations", {}, undefined, o);
   }
 
   /** `GET .../providers/Microsoft.AppPlatform/Spring` — list Services in a subscription. */
-  async servicesListBySubscription(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ServiceResourceList> {
-    return this.request<ServiceResourceList>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/providers/Microsoft.AppPlatform/Spring`,
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      options
-    );
+  servicesListBySubscription(p: SubscriptionParams, o?: RequestOptions): Promise<ServiceResourceList> {
+    return this.request("GET", `${S}/providers/Microsoft.AppPlatform/Spring`, { ...p }, undefined, o);
   }
 
   /** `POST .../locations/{location}/checkNameAvailability` — check a Service name. */
-  async servicesCheckNameAvailability(
-    params: SubscriptionParams & { location: string },
+  servicesCheckNameAvailability(
+    p: SubscriptionParams & { location: string },
     body: NameAvailabilityParameters,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<NameAvailability> {
-    return this.request<NameAvailability>(
-      "POST",
-      `${PROVIDER_PATH}/locations/{location}/checkNameAvailability`,
-      { subscriptionId: params.subscriptionId, location: params.location },
-      body,
-      options
-    );
+    return this.request("POST", `${P}/locations/{location}/checkNameAvailability`, { ...p }, body, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.AppPlatform/Spring` — list in a group. */
-  async servicesList(params: ResourceGroupParams, options: RequestOptions = {}): Promise<ServiceResourceList> {
-    return this.request<ServiceResourceList>(
-      "GET",
-      `${RESOURCE_GROUP_PATH}/Spring`,
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      undefined,
-      options
-    );
+  servicesList(p: ResourceGroupParams, o?: RequestOptions): Promise<ServiceResourceList> {
+    return this.request("GET", `${R}/Spring`, { ...p }, undefined, o);
   }
 
   /** `GET .../Spring/{serviceName}` — get one Service. */
-  async servicesGet(params: ServiceParams, options: RequestOptions = {}): Promise<ServiceResource> {
-    return this.request<ServiceResource>("GET", SERVICE_PATH, { ...params }, undefined, options);
+  servicesGet(p: ServiceParams, o?: RequestOptions): Promise<ServiceResource> {
+    return this.request("GET", V, { ...p }, undefined, o);
   }
 
   /** `PUT .../Spring/{serviceName}` — create or update a Service (long running). */
-  async servicesCreateOrUpdate(
-    params: ServiceParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<ServiceResource> {
-    return this.request<ServiceResource>("PUT", SERVICE_PATH, { ...params }, body, options);
+  servicesCreateOrUpdate(p: ServiceParams, body: ResourceWrite, o?: RequestOptions): Promise<ServiceResource> {
+    return this.request("PUT", V, { ...p }, body, o);
   }
 
   /** `PATCH .../Spring/{serviceName}` — update an existing Service (long running). */
-  async servicesUpdate(
-    params: ServiceParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<ServiceResource> {
-    return this.request<ServiceResource>("PATCH", SERVICE_PATH, { ...params }, body, options);
+  servicesUpdate(p: ServiceParams, body: ResourceWrite, o?: RequestOptions): Promise<ServiceResource> {
+    return this.request("PATCH", V, { ...p }, body, o);
   }
 
   /** `DELETE .../Spring/{serviceName}` — delete a Service (long running). */
-  async servicesDelete(params: ServiceParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", SERVICE_PATH, { ...params }, undefined, options);
+  servicesDelete(p: ServiceParams, o?: RequestOptions): Promise<void> {
+    return this.request("DELETE", V, { ...p }, undefined, o);
   }
 
   /** `POST .../Spring/{serviceName}/listTestKeys` — list test keys of a Service. */
-  async servicesListTestKeys(params: ServiceParams, options: RequestOptions = {}): Promise<TestKeys> {
-    return this.request<TestKeys>("POST", `${SERVICE_PATH}/listTestKeys`, { ...params }, undefined, options);
+  servicesListTestKeys(p: ServiceParams, o?: RequestOptions): Promise<TestKeys> {
+    return this.request("POST", `${V}/listTestKeys`, { ...p }, undefined, o);
   }
 
   /** `POST .../Spring/{serviceName}/enableTestEndpoint` — enable the test endpoint. */
-  async servicesEnableTestEndpoint(params: ServiceParams, options: RequestOptions = {}): Promise<TestKeys> {
-    return this.request<TestKeys>("POST", `${SERVICE_PATH}/enableTestEndpoint`, { ...params }, undefined, options);
+  servicesEnableTestEndpoint(p: ServiceParams, o?: RequestOptions): Promise<TestKeys> {
+    return this.request("POST", `${V}/enableTestEndpoint`, { ...p }, undefined, o);
   }
 
   /** `POST .../Spring/{serviceName}/disableTestEndpoint` — disable the test endpoint. */
-  async servicesDisableTestEndpoint(params: ServiceParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${SERVICE_PATH}/disableTestEndpoint`, { ...params }, undefined, options);
+  servicesDisableTestEndpoint(p: ServiceParams, o?: RequestOptions): Promise<void> {
+    return this.request("POST", `${V}/disableTestEndpoint`, { ...p }, undefined, o);
   }
 
   /** `POST .../Spring/{serviceName}/regenerateTestKey` — regenerate one test key. */
-  async servicesRegenerateTestKey(
-    params: ServiceParams,
+  servicesRegenerateTestKey(
+    p: ServiceParams,
     body: RegenerateTestKeyRequestPayload,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<TestKeys> {
-    return this.request<TestKeys>("POST", `${SERVICE_PATH}/regenerateTestKey`, { ...params }, body, options);
+    return this.request("POST", `${V}/regenerateTestKey`, { ...p }, body, o);
   }
 
   /** `GET .../apps` — list Apps of a Service. */
-  async appsList(params: ServiceParams, options: RequestOptions = {}): Promise<AppResourceCollection> {
-    return this.request<AppResourceCollection>("GET", `${SERVICE_PATH}/apps`, { ...params }, undefined, options);
+  appsList(p: ServiceParams, o?: RequestOptions): Promise<AppResourceCollection> {
+    return this.request("GET", `${V}/apps`, { ...p }, undefined, o);
   }
 
   /** `GET .../apps/{appName}` — get one App (optional `syncStatus` query). */
-  async appsGet(
-    params: AppParams,
+  appsGet(
+    p: AppParams,
     query: { readonly syncStatus?: string } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<AppResource> {
-    return this.request<AppResource>(
-      "GET",
-      APP_PATH,
-      { ...params },
-      undefined,
-      options,
-      { syncStatus: query.syncStatus }
-    );
+    return this.request("GET", A, { ...p }, undefined, o, { syncStatus: query.syncStatus });
   }
 
   /** `PUT .../apps/{appName}` — create or update an App (long running). */
-  async appsCreateOrUpdate(
-    params: AppParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<AppResource> {
-    return this.request<AppResource>("PUT", APP_PATH, { ...params }, body, options);
+  appsCreateOrUpdate(p: AppParams, body: ResourceWrite, o?: RequestOptions): Promise<AppResource> {
+    return this.request("PUT", A, { ...p }, body, o);
   }
 
   /** `PATCH .../apps/{appName}` — update an App (long running). */
-  async appsUpdate(params: AppParams, body: ResourceWrite, options: RequestOptions = {}): Promise<AppResource> {
-    return this.request<AppResource>("PATCH", APP_PATH, { ...params }, body, options);
+  appsUpdate(p: AppParams, body: ResourceWrite, o?: RequestOptions): Promise<AppResource> {
+    return this.request("PATCH", A, { ...p }, body, o);
   }
 
   /** `DELETE .../apps/{appName}` — delete an App. */
-  async appsDelete(params: AppParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", APP_PATH, { ...params }, undefined, options);
+  appsDelete(p: AppParams, o?: RequestOptions): Promise<void> {
+    return this.request("DELETE", A, { ...p }, undefined, o);
   }
 
   /** `POST .../apps/{appName}/getResourceUploadUrl` — get an upload URL for App artifacts. */
-  async appsGetResourceUploadUrl(params: AppParams, options: RequestOptions = {}): Promise<ResourceUploadDefinition> {
-    return this.request<ResourceUploadDefinition>(
-      "POST",
-      `${APP_PATH}/getResourceUploadUrl`,
-      { ...params },
-      undefined,
-      options
-    );
+  appsGetResourceUploadUrl(p: AppParams, o?: RequestOptions): Promise<ResourceUploadDefinition> {
+    return this.request("POST", `${A}/getResourceUploadUrl`, { ...p }, undefined, o);
   }
 
   /** `GET .../apps/{appName}/bindings` — list Bindings of an App. */
-  async bindingsList(params: AppParams, options: RequestOptions = {}): Promise<BindingResourceCollection> {
-    return this.request<BindingResourceCollection>("GET", `${APP_PATH}/bindings`, { ...params }, undefined, options);
+  bindingsList(p: AppParams, o?: RequestOptions): Promise<BindingResourceCollection> {
+    return this.request("GET", `${A}/bindings`, { ...p }, undefined, o);
   }
 
   /** `GET .../bindings/{bindingName}` — get one Binding. */
-  async bindingsGet(params: BindingParams, options: RequestOptions = {}): Promise<BindingResource> {
-    return this.request<BindingResource>(
-      "GET",
-      `${APP_PATH}/bindings/{bindingName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  bindingsGet(p: BindingParams, o?: RequestOptions): Promise<BindingResource> {
+    return this.request("GET", B, { ...p }, undefined, o);
   }
 
   /** `PUT .../bindings/{bindingName}` — create or update a Binding. */
-  async bindingsCreateOrUpdate(
-    params: BindingParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<BindingResource> {
-    return this.request<BindingResource>(
-      "PUT",
-      `${APP_PATH}/bindings/{bindingName}`,
-      { ...params },
-      body,
-      options
-    );
+  bindingsCreateOrUpdate(p: BindingParams, body: ResourceWrite, o?: RequestOptions): Promise<BindingResource> {
+    return this.request("PUT", B, { ...p }, body, o);
   }
 
   /** `PATCH .../bindings/{bindingName}` — update a Binding. */
-  async bindingsUpdate(
-    params: BindingParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<BindingResource> {
-    return this.request<BindingResource>(
-      "PATCH",
-      `${APP_PATH}/bindings/{bindingName}`,
-      { ...params },
-      body,
-      options
-    );
+  bindingsUpdate(p: BindingParams, body: ResourceWrite, o?: RequestOptions): Promise<BindingResource> {
+    return this.request("PATCH", B, { ...p }, body, o);
   }
 
   /** `DELETE .../bindings/{bindingName}` — delete a Binding. */
-  async bindingsDelete(params: BindingParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${APP_PATH}/bindings/{bindingName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  bindingsDelete(p: BindingParams, o?: RequestOptions): Promise<void> {
+    return this.request("DELETE", B, { ...p }, undefined, o);
   }
 
   /** `GET .../deployments` — list Deployments of an App (optional `version` filter). */
-  async deploymentsList(
-    params: AppParams,
+  deploymentsList(
+    p: AppParams,
     query: { readonly version?: readonly string[] } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<DeploymentResourceCollection> {
-    return this.request<DeploymentResourceCollection>(
-      "GET",
-      `${APP_PATH}/deployments`,
-      { ...params },
-      undefined,
-      options,
-      { version: query.version }
-    );
+    return this.request("GET", `${A}/deployments`, { ...p }, undefined, o, { version: query.version });
   }
 
   /** `GET .../deployments/{deploymentName}` — get one Deployment. */
-  async deploymentsGet(params: DeploymentParams, options: RequestOptions = {}): Promise<DeploymentResource> {
-    return this.request<DeploymentResource>("GET", DEPLOYMENT_PATH, { ...params }, undefined, options);
+  deploymentsGet(p: DeploymentParams, o?: RequestOptions): Promise<DeploymentResource> {
+    return this.request("GET", D, { ...p }, undefined, o);
   }
 
   /** `PUT .../deployments/{deploymentName}` — create or update a Deployment (long running). */
-  async deploymentsCreateOrUpdate(
-    params: DeploymentParams,
+  deploymentsCreateOrUpdate(
+    p: DeploymentParams,
     body: ResourceWrite,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<DeploymentResource> {
-    return this.request<DeploymentResource>("PUT", DEPLOYMENT_PATH, { ...params }, body, options);
+    return this.request("PUT", D, { ...p }, body, o);
   }
 
   /** `PATCH .../deployments/{deploymentName}` — update a Deployment (long running). */
-  async deploymentsUpdate(
-    params: DeploymentParams,
-    body: ResourceWrite,
-    options: RequestOptions = {}
-  ): Promise<DeploymentResource> {
-    return this.request<DeploymentResource>("PATCH", DEPLOYMENT_PATH, { ...params }, body, options);
+  deploymentsUpdate(p: DeploymentParams, body: ResourceWrite, o?: RequestOptions): Promise<DeploymentResource> {
+    return this.request("PATCH", D, { ...p }, body, o);
   }
 
   /** `DELETE .../deployments/{deploymentName}` — delete a Deployment. */
-  async deploymentsDelete(params: DeploymentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", DEPLOYMENT_PATH, { ...params }, undefined, options);
+  deploymentsDelete(p: DeploymentParams, o?: RequestOptions): Promise<void> {
+    return this.request("DELETE", D, { ...p }, undefined, o);
   }
 
   /** `POST .../deployments/{deploymentName}/getLogFileUrl` — get the deployment log file URL. */
-  async deploymentsGetLogFileUrl(
-    params: DeploymentParams,
-    options: RequestOptions = {}
-  ): Promise<LogFileUrlResponse> {
-    return this.request<LogFileUrlResponse>(
-      "POST",
-      `${DEPLOYMENT_PATH}/getLogFileUrl`,
-      { ...params },
-      undefined,
-      options
-    );
+  deploymentsGetLogFileUrl(p: DeploymentParams, o?: RequestOptions): Promise<LogFileUrlResponse> {
+    return this.request("POST", `${D}/getLogFileUrl`, { ...p }, undefined, o);
   }
 
   /** `POST .../deployments/{deploymentName}/restart` — restart a Deployment (long running). */
-  async deploymentsRestart(params: DeploymentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${DEPLOYMENT_PATH}/restart`, { ...params }, undefined, options);
+  deploymentsRestart(p: DeploymentParams, o?: RequestOptions): Promise<void> {
+    return this.request("POST", `${D}/restart`, { ...p }, undefined, o);
   }
 
   /** `POST .../deployments/{deploymentName}/start` — start a Deployment (long running). */
-  async deploymentsStart(params: DeploymentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${DEPLOYMENT_PATH}/start`, { ...params }, undefined, options);
+  deploymentsStart(p: DeploymentParams, o?: RequestOptions): Promise<void> {
+    return this.request("POST", `${D}/start`, { ...p }, undefined, o);
   }
 
   /** `POST .../deployments/{deploymentName}/stop` — stop a Deployment (long running). */
-  async deploymentsStop(params: DeploymentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${DEPLOYMENT_PATH}/stop`, { ...params }, undefined, options);
+  deploymentsStop(p: DeploymentParams, o?: RequestOptions): Promise<void> {
+    return this.request("POST", `${D}/stop`, { ...p }, undefined, o);
   }
 
   /** `GET .../Spring/{serviceName}/deployments` — list every Deployment in a Service. */
-  async deploymentsListClusterAllDeployments(
-    params: ServiceParams,
+  deploymentsListClusterAllDeployments(
+    p: ServiceParams,
     query: { readonly version?: readonly string[] } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<DeploymentResourceCollection> {
-    return this.request<DeploymentResourceCollection>(
-      "GET",
-      `${SERVICE_PATH}/deployments`,
-      { ...params },
-      undefined,
-      options,
-      { version: query.version }
-    );
+    return this.request("GET", `${V}/deployments`, { ...p }, undefined, o, { version: query.version });
   }
 
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+    return typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
   }
 
   private async request<T>(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    body: unknown,
-    options: RequestOptions,
-    extraQuery: Record<string, QueryValue> = {}
+    path: string,
+    params: Record<string, PathValue>,
+    body?: unknown,
+    o: RequestOptions = {},
+    query: Record<string, QueryValue> = {}
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      ...extraQuery,
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const url = this.buildUrl(path, params, { ...query, "api-version": o.apiVersion ?? this.apiVersion });
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    const retries = this.maxRetries;
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, cleanHeader(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -896,49 +787,34 @@ export class OrchidClient {
         }
         const token = await this.resolveToken();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", cleanHeader(`Bearer ${token}`));
         }
-
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const parsed = parseBody(await response.text(), response.ok, response.status);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (!RETRYABLE.has(response.status) || attempt >= retries) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        await sleep(this.retryDelay(response, attempt));
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= retries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 2_000)
+      : this.baseDelayMs * (attempt + 1);
   }
 }
 
