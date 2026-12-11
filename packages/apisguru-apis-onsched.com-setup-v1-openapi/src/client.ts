@@ -3,6 +3,8 @@
  * (`apisguru-apis-onsched.com-setup-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in {@link ENDPOINT_TABLE}; the named
+ * helpers, {@link SDK_ENDPOINTS} and the MCP tools are all derived from it.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -34,29 +36,19 @@ export type RequestBody = unknown;
 
 /** Per-operation parameter bag: path params, query params and body. */
 export interface OperationParams {
-  /** Values substituted into `{placeholder}` path segments. */
   path?: Record<string, PathValue>;
-  /** Values appended to the query string (skipped when undefined/null/empty). */
   query?: Record<string, QueryValue>;
-  /** JSON request body. */
   body?: RequestBody;
 }
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -79,7 +71,7 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://sandbox-api.onsched.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -118,20 +110,7 @@ function fillPath(template: string, values: Record<string, PathValue> | undefine
   });
 }
 
-function buildQuery(query: Record<string, QueryValue> | undefined, url: URL): void {
-  for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
-    }
-  }
-}
-
-/**
- * Typed client for the OnSched Setup API.
- *
- * The generic {@link OrchidClient.call} method reaches every operation in
- * {@link SDK_ENDPOINTS}; the named helpers are thin typed wrappers over it.
- */
+/** Typed client for the OnSched Setup API. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly accessToken: string | undefined;
@@ -154,15 +133,18 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    buildQuery(query, url);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
+    }
     return url;
   }
 
@@ -178,868 +160,6 @@ export class OrchidClient {
     const upperMethod = method.toUpperCase();
     const hasBody = params.body !== undefined && upperMethod !== "GET" && upperMethod !== "HEAD";
     return this.request<T>(upperMethod, path, url, hasBody ? params.body : undefined, options);
-  }
-
-  /** `GET /setup/v1/appointments` — List Appointments. */
-  listAppointments(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/appointments", { query }, options);
-  }
-
-  /** `GET /setup/v1/appointments/{id}` — Get Appointment. */
-  getAppointment(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/appointments/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/appointments/{id}/reassign/resource/{resourceId}` — Reassign Appointment. */
-  reassignAppointment(
-    id: PathValue,
-    resourceId: PathValue,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "PUT",
-      "/setup/v1/appointments/{id}/reassign/resource/{resourceId}",
-      { path: { id, resourceId } },
-      options
-    );
-  }
-
-  /** `GET /setup/v1/businessusers` — List Users. */
-  listBusinessUsers(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/businessusers", { query }, options);
-  }
-
-  /** `POST /setup/v1/businessusers` — Create User. */
-  createBusinessUser(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/businessusers", { body }, options);
-  }
-
-  /** `GET /setup/v1/businessusers/permissions` — List User Permissions. */
-  listBusinessUserPermissions(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/businessusers/permissions", { query }, options);
-  }
-
-  /** `GET /setup/v1/businessusers/{email}/companies` — List User Companies. */
-  listBusinessUserCompanies(
-    email: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/businessusers/{email}/companies", { path: { email }, query }, options);
-  }
-
-  /** `DELETE /setup/v1/businessusers/{id}` — Delete User. */
-  deleteBusinessUser(id: PathValue, options: RequestOptions = {}): Promise<unknown> {
-    return this.call("DELETE", "/setup/v1/businessusers/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/businessusers/{id}` — Get User. */
-  getBusinessUser(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/businessusers/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/businessusers/{id}` — Update User. */
-  updateBusinessUser(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/businessusers/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/calendars` — List Calendars. */
-  listCalendars(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/calendars", { query }, options);
-  }
-
-  /** `POST /setup/v1/calendars` — DEPRECATING: Create. */
-  createCalendar(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/calendars", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/calendars/block/{id}` — Delete Calendar Block. */
-  deleteCalendarBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/calendars/block/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/calendars/block/{id}` — Update Calendar Block. */
-  updateCalendarBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/calendars/block/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/calendars/blocks/{id}` — Get Calendar Block. */
-  getCalendarBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/calendars/blocks/{id}", { path: { id } }, options);
-  }
-
-  /** `DELETE /setup/v1/calendars/{id}` — Delete Calendar. */
-  deleteCalendar(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/calendars/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/calendars/{id}` — Get Calendar. */
-  getCalendar(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/calendars/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/calendars/{id}` — Update Calendar. */
-  updateCalendar(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/calendars/{id}", { path: { id }, body }, options);
-  }
-
-  /** `POST /setup/v1/calendars/{id}/block` — Create Calendar Block. */
-  createCalendarBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/calendars/{id}/block", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/calendars/{id}/blocks` — List Calendar Blocks. */
-  listCalendarBlocks(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/calendars/{id}/blocks", { path: { id }, query }, options);
-  }
-
-  /** `PUT /setup/v1/calendars/{id}/recover` — Recover Calendar. */
-  recoverCalendar(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/calendars/{id}/recover", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/calendars/{id}/services` — List Calendar Services. */
-  listCalendarServices(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/calendars/{id}/services", { path: { id }, query }, options);
-  }
-
-  /** `GET /setup/v1/companies` — Get Company. */
-  getCompany(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies", {}, options);
-  }
-
-  /** `POST /setup/v1/companies` — Create Company. */
-  createCompany(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/companies", { body }, options);
-  }
-
-  /** `PUT /setup/v1/companies` — Update Company. */
-  updateCompany(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/companies", { body }, options);
-  }
-
-  /** `GET /setup/v1/companies/domains` — List Company Domains. */
-  listCompanyDomains(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/domains", {}, options);
-  }
-
-  /** `POST /setup/v1/companies/domains` — Create Company Domain. */
-  createCompanyDomain(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/companies/domains", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/companies/domains/{id}` — Delete Company Domain. */
-  deleteCompanyDomain(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/companies/domains/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/companies/domains/{id}` — Get Company Domain. */
-  getCompanyDomain(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/domains/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/companies/domains/{id}` — Update Company Domain. */
-  updateCompanyDomain(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/companies/domains/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/companies/email/templates` — List Email Templates. */
-  listEmailTemplates(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/email/templates", {}, options);
-  }
-
-  /** `DELETE /setup/v1/companies/email/templates/master` — Delete Master Template Settings. */
-  deleteMasterTemplateSettings(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/companies/email/templates/master", {}, options);
-  }
-
-  /** `GET /setup/v1/companies/email/templates/master` — Get Master Template Settings. */
-  getMasterTemplateSettings(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/email/templates/master", {}, options);
-  }
-
-  /** `POST /setup/v1/companies/email/templates/master` — Create Master Template Settings. */
-  createMasterTemplateSettings(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/companies/email/templates/master", { body }, options);
-  }
-
-  /** `GET /setup/v1/companies/email/templates/{templateName}` — Get Email Template. */
-  getEmailTemplate(templateName: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call(
-      "GET",
-      "/setup/v1/companies/email/templates/{templateName}",
-      { path: { templateName } },
-      options
-    );
-  }
-
-  /** `GET /setup/v1/companies/regions` — List Regions. */
-  listRegions(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/regions", { query }, options);
-  }
-
-  /** `POST /setup/v1/companies/regions` — Create Region. */
-  createRegion(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/companies/regions", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/companies/regions/{id}` — Delete Region. */
-  deleteRegion(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/companies/regions/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/companies/regions/{id}` — Get Region. */
-  getRegion(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/regions/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/companies/regions/{id}` — Update Region. */
-  updateRegion(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/companies/regions/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/companies/timezones/{date}` — List Time Zones. */
-  listTimezones(date: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/companies/timezones/{date}", { path: { date } }, options);
-  }
-
-  /** `GET /setup/v1/customers` — List Customers. */
-  listCustomers(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/customers", { query }, options);
-  }
-
-  /** `GET /setup/v1/customers/{id}` — Get Customer. */
-  getCustomer(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/customers/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/customers/{id}/privacy` — Get Customer Data. */
-  getCustomerPrivacy(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/customers/{id}/privacy", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations` — List Locations. */
-  listLocations(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations", { query }, options);
-  }
-
-  /** `POST /setup/v1/locations` — Create Location. */
-  createLocation(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations", { body }, options);
-  }
-
-  /** `POST /setup/v1/locations/bulk` — Create Locations Bulk. */
-  createLocationsBulk(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject[]> {
-    return this.call("POST", "/setup/v1/locations/bulk", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/services/{id}` — Unlink Service. */
-  unlinkLocationService(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/locations/services/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations/services/{id}` — Get Linked Service. */
-  getLocationService(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/services/{id}", { path: { id } }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}` — Delete Location. */
-  deleteLocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/locations/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations/{id}` — Get Location. */
-  getLocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/locations/{id}` — Update Location. */
-  updateLocation(
-    id: PathValue,
-    body: RequestBody,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/locations/{id}", { path: { id }, query, body }, options);
-  }
-
-  /** `GET /setup/v1/locations/{id}/appointmentreminders` — Get Reminders. */
-  getLocationReminders(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/{id}/appointmentreminders", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/locations/{id}/appointmentreminders` — Update Reminders. */
-  updateLocationReminders(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/locations/{id}/appointmentreminders", { path: { id }, body }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/deleteallimages` — Delete All Location Images. */
-  deleteAllLocationImages(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<boolean> {
-    return this.call("DELETE", "/setup/v1/locations/{id}/deleteallimages", { path: { id }, query }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/deleteimage` — Delete Location Image. */
-  deleteLocationImage(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/locations/{id}/deleteimage", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations/{id}/email/templates` — List Email Templates. */
-  listLocationEmailTemplates(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/{id}/email/templates", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/locations/{id}/email/templates` — Create Custom Template. */
-  createLocationEmailTemplate(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations/{id}/email/templates", { path: { id }, body }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/email/templates/master` — Delete Master Template Settings. */
-  deleteLocationMasterTemplateSettings(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/locations/{id}/email/templates/master", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations/{id}/email/templates/master` — Get Master Template Settings. */
-  getLocationMasterTemplateSettings(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/{id}/email/templates/master", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/locations/{id}/email/templates/master` — Create Master Template Settings. */
-  createLocationMasterTemplateSettings(
-    id: PathValue,
-    body: RequestBody,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations/{id}/email/templates/master", { path: { id }, body }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/email/templates/{templateName}` — Delete Custom Template. */
-  deleteLocationEmailTemplate(
-    id: PathValue,
-    templateName: PathValue,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "DELETE",
-      "/setup/v1/locations/{id}/email/templates/{templateName}",
-      { path: { id, templateName } },
-      options
-    );
-  }
-
-  /** `GET /setup/v1/locations/{id}/email/templates/{templateName}` — Get Email Template. */
-  getLocationEmailTemplate(
-    id: PathValue,
-    templateName: PathValue,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "GET",
-      "/setup/v1/locations/{id}/email/templates/{templateName}",
-      { path: { id, templateName } },
-      options
-    );
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/google/service/account` — Delete Google Cal Access. */
-  deleteGoogleServiceAccount(id: PathValue, options: RequestOptions = {}): Promise<unknown> {
-    return this.call("DELETE", "/setup/v1/locations/{id}/google/service/account", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/locations/{id}/google/service/account` — Create Google Cal Access. */
-  createGoogleServiceAccount(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations/{id}/google/service/account", { path: { id }, body }, options);
-  }
-
-  /** `PUT /setup/v1/locations/{id}/holidays/{holidayId}/{closed}` — Update Location Holidays. */
-  updateLocationHolidays(
-    id: PathValue,
-    holidayId: PathValue,
-    closed: PathValue,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "PUT",
-      "/setup/v1/locations/{id}/holidays/{holidayId}/{closed}",
-      { path: { id, holidayId, closed } },
-      options
-    );
-  }
-
-  /** `PUT /setup/v1/locations/{id}/recover` — Recover Location. */
-  recoverLocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/locations/{id}/recover", { path: { id } }, options);
-  }
-
-  /** `DELETE /setup/v1/locations/{id}/services` — Delete Linked Services. */
-  deleteLocationServices(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/locations/{id}/services", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/locations/{id}/services` — List Location Linked Services. */
-  listLocationServices(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/locations/{id}/services", { path: { id }, query }, options);
-  }
-
-  /** `POST /setup/v1/locations/{id}/services` — Create Linked Service. */
-  createLocationService(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations/{id}/services", { path: { id }, body }, options);
-  }
-
-  /** `PUT /setup/v1/locations/{id}/settings/scope/{settingsScope}` — Update Location Scope. */
-  updateLocationSettingsScope(
-    id: PathValue,
-    settingsScope: PathValue,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "PUT",
-      "/setup/v1/locations/{id}/settings/scope/{settingsScope}",
-      { path: { id, settingsScope } },
-      options
-    );
-  }
-
-  /** `POST /setup/v1/locations/{id}/uploadimage` — Upload Location Image. */
-  uploadLocationImage(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/locations/{id}/uploadimage", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/resourcegroups` — List Resource Groups. */
-  listResourceGroups(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resourcegroups", { query }, options);
-  }
-
-  /** `POST /setup/v1/resourcegroups` — Create Resource Group. */
-  createResourceGroup(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resourcegroups", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/resourcegroups/{id}` — Delete Resource Group. */
-  deleteResourceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resourcegroups/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/resourcegroups/{id}` — Get Resource Group. */
-  getResourceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resourcegroups/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/resourcegroups/{id}` — Update Resource Group. */
-  updateResourceGroup(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resourcegroups/{id}", { path: { id }, body }, options);
-  }
-
-  /** `PUT /setup/v1/resourcegroups/{id}/recover` — Recover Resource Group. */
-  recoverResourceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resourcegroups/{id}/recover", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/resources` — List Resources. */
-  listResources(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources", { query }, options);
-  }
-
-  /** `POST /setup/v1/resources` — Create Resource. */
-  createResource(
-    body: RequestBody,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resources", { query, body }, options);
-  }
-
-  /** `DELETE /setup/v1/resources/allocations/{id}` — Delete Allocation. */
-  deleteResourceAllocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resources/allocations/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/resources/allocations/{id}` — Get Allocation. */
-  getResourceAllocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/allocations/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/resources/allocations/{id}` — Update Allocation. */
-  updateResourceAllocation(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/allocations/{id}", { path: { id }, body }, options);
-  }
-
-  /** `DELETE /setup/v1/resources/block/{id}` — Delete Block. */
-  deleteResourceBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resources/block/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/resources/block/{id}` — Update Block. */
-  updateResourceBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/block/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/resources/blocks/{id}` — Get Block. */
-  getResourceBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/blocks/{id}", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/resources/bulk` — Create Resources Bulk. */
-  createResourcesBulk(
-    body: RequestBody,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.call("POST", "/setup/v1/resources/bulk", { query, body }, options);
-  }
-
-  /** `PUT /setup/v1/resources/bulk` — Update Resources Bulk. */
-  updateResourcesBulk(
-    body: RequestBody,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.call("PUT", "/setup/v1/resources/bulk", { query, body }, options);
-  }
-
-  /** `GET /setup/v1/resources/timezones` — Get Time Zones. */
-  listResourceTimezones(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/timezones", {}, options);
-  }
-
-  /** `DELETE /setup/v1/resources/{id}` — Delete Resource. */
-  deleteResource(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resources/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/resources/{id}` — Get Resource. */
-  getResource(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/{id}", { path: { id }, query }, options);
-  }
-
-  /** `PUT /setup/v1/resources/{id}` — Update Resource. */
-  updateResource(
-    id: PathValue,
-    body: RequestBody,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/{id}", { path: { id }, query, body }, options);
-  }
-
-  /** `GET /setup/v1/resources/{id}/allocations` — List Resource Allocations. */
-  listResourceAllocations(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/{id}/allocations", { path: { id }, query }, options);
-  }
-
-  /** `POST /setup/v1/resources/{id}/allocations` — Create Allocation. */
-  createResourceAllocation(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resources/{id}/allocations", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/resources/{id}/availability` — List Weekly Availability. */
-  getResourceAvailability(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/{id}/availability", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/resources/{id}/availability` — Update Weekly Availability. */
-  updateResourceAvailability(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/{id}/availability", { path: { id }, body }, options);
-  }
-
-  /** `POST /setup/v1/resources/{id}/block` — Create Block. */
-  createResourceBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resources/{id}/block", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/resources/{id}/blocks` — List Resource Blocks. */
-  listResourceBlocks(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/resources/{id}/blocks", { path: { id }, query }, options);
-  }
-
-  /** `GET /setup/v1/resources/{id}/calendar/auth/google/{googleEmailAddress}` — Get Resource Google URL. */
-  getResourceGoogleAuthUrl(
-    id: PathValue,
-    googleEmailAddress: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "GET",
-      "/setup/v1/resources/{id}/calendar/auth/google/{googleEmailAddress}",
-      { path: { id, googleEmailAddress }, query },
-      options
-    );
-  }
-
-  /** `GET /setup/v1/resources/{id}/calendar/auth/outlook/{outlookEmailAddress}` — Get Resource Outlook URL. */
-  getResourceOutlookAuthUrl(
-    id: PathValue,
-    outlookEmailAddress: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call(
-      "GET",
-      "/setup/v1/resources/{id}/calendar/auth/outlook/{outlookEmailAddress}",
-      { path: { id, outlookEmailAddress }, query },
-      options
-    );
-  }
-
-  /** `DELETE /setup/v1/resources/{id}/deleteimage` — Delete Resource Image. */
-  deleteResourceImage(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resources/{id}/deleteimage", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/resources/{id}/reassign/appointments/{resourceId}` — Reassign Resource. */
-  reassignResourceAppointments(
-    id: PathValue,
-    resourceId: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.call(
-      "PUT",
-      "/setup/v1/resources/{id}/reassign/appointments/{resourceId}",
-      { path: { id, resourceId }, query },
-      options
-    );
-  }
-
-  /** `PUT /setup/v1/resources/{id}/recover` — Recover Resource. */
-  recoverResource(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/{id}/recover", { path: { id }, query }, options);
-  }
-
-  /** `DELETE /setup/v1/resources/{id}/services` — Delete Linked Services. */
-  deleteResourceServices(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/resources/{id}/services", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/resources/{id}/services` — Create Linked Services. */
-  createResourceServices(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resources/{id}/services", { path: { id }, body }, options);
-  }
-
-  /** `PUT /setup/v1/resources/{id}/services` — Update Linked Services. */
-  updateResourceServices(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/resources/{id}/services", { path: { id }, body }, options);
-  }
-
-  /** `POST /setup/v1/resources/{id}/uploadimage` — Upload Resource Image. */
-  uploadResourceImage(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/resources/{id}/uploadimage", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/servicegroups` — List Service Groups. */
-  listServiceGroups(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/servicegroups", { query }, options);
-  }
-
-  /** `POST /setup/v1/servicegroups` — Create Service Group. */
-  createServiceGroup(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/servicegroups", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/servicegroups/{id}` — Delete Service Group. */
-  deleteServiceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/servicegroups/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/servicegroups/{id}` — Get Service Group. */
-  getServiceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/servicegroups/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/servicegroups/{id}` — Update Service Group. */
-  updateServiceGroup(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/servicegroups/{id}", { path: { id }, body }, options);
-  }
-
-  /** `PUT /setup/v1/servicegroups/{id}/recover` — Recover Service Group. */
-  recoverServiceGroup(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/servicegroups/{id}/recover", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/services` — List Services. */
-  listServices(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services", { query }, options);
-  }
-
-  /** `POST /setup/v1/services` — Create Service. */
-  createService(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/services", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/services/allocations/{id}` — Delete Allocation. */
-  deleteServiceAllocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/services/allocations/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/services/allocations/{id}` — Get Allocation. */
-  getServiceAllocation(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/allocations/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/services/allocations/{id}` — Update Allocation. */
-  updateServiceAllocation(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/services/allocations/{id}", { path: { id }, body }, options);
-  }
-
-  /** `DELETE /setup/v1/services/block/{id}` — Delete Block. */
-  deleteServiceBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/services/block/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/services/block/{id}` — Update Block. */
-  updateServiceBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/services/block/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/services/blocks/{id}` — Get Block. */
-  getServiceBlock(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/blocks/{id}", { path: { id } }, options);
-  }
-
-  /** `POST /setup/v1/services/calendar` — Link Service to Calendar. */
-  linkServiceCalendar(body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/services/calendar", { body }, options);
-  }
-
-  /** `DELETE /setup/v1/services/calendar/{id}` — Delete Service Links. */
-  deleteServiceCalendarLinks(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/services/calendar/{id}", { path: { id } }, options);
-  }
-
-  /** `DELETE /setup/v1/services/{id}` — Delete Service. */
-  deleteService(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/services/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}` — Get Service. */
-  getService(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/services/{id}` — Update Service. */
-  updateService(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/services/{id}", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}/allocations` — List Service Allocations. */
-  listServiceAllocations(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}/allocations", { path: { id }, query }, options);
-  }
-
-  /** `POST /setup/v1/services/{id}/allocations` — Create Allocation. */
-  createServiceAllocation(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/services/{id}/allocations", { path: { id }, body }, options);
-  }
-
-  /** `POST /setup/v1/services/{id}/allocations/bulk` — Create Allocations Bulk. */
-  createServiceAllocationsBulk(
-    id: PathValue,
-    body: RequestBody,
-    options: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.call("POST", "/setup/v1/services/{id}/allocations/bulk", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}/availability` — Get Weekly Availability. */
-  getServiceAvailability(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}/availability", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/services/{id}/availability` — Update Weekly Availability. */
-  updateServiceAvailability(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/services/{id}/availability", { path: { id }, body }, options);
-  }
-
-  /** `POST /setup/v1/services/{id}/block` — Create Block. */
-  createServiceBlock(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/services/{id}/block", { path: { id }, body }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}/blocks` — List Service Blocks. */
-  listServiceBlocks(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}/blocks", { path: { id }, query }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}/calendar` — Get Linked Calendar. */
-  getServiceCalendar(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}/calendar", { path: { id }, query }, options);
-  }
-
-  /** `DELETE /setup/v1/services/{id}/deleteimage` — Delete Service Image. */
-  deleteServiceImage(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("DELETE", "/setup/v1/services/{id}/deleteimage", { path: { id } }, options);
-  }
-
-  /** `PUT /setup/v1/services/{id}/recover` — Recover Service. */
-  recoverService(id: PathValue, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("PUT", "/setup/v1/services/{id}/recover", { path: { id } }, options);
-  }
-
-  /** `GET /setup/v1/services/{id}/resources` — List Resources for Service. */
-  listServiceResources(
-    id: PathValue,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call("GET", "/setup/v1/services/{id}/resources", { path: { id }, query }, options);
-  }
-
-  /** `POST /setup/v1/services/{id}/uploadimage` — Upload Service Image. */
-  uploadServiceImage(id: PathValue, body: RequestBody, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.call("POST", "/setup/v1/services/{id}/uploadimage", { path: { id }, body }, options);
   }
 
   private async request<T>(
@@ -1075,13 +195,12 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1123,6 +242,54 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Named helpers installed on the prototype from the endpoint table. */
+export interface OrchidClient {
+  listAppointments(query?: Record<string, QueryValue>, options?: RequestOptions): Promise<JsonObject>;
+  getCompany(options?: RequestOptions): Promise<JsonObject>;
+  getCustomer(id: PathValue): Promise<JsonObject>;
+  deleteBusinessUser(id: PathValue): Promise<unknown>;
+  getEmailTemplate(templateName: PathValue): Promise<JsonObject>;
+  listLocations(query?: Record<string, QueryValue>, options?: RequestOptions): Promise<JsonObject>;
+  getLocation(id: PathValue, options?: RequestOptions): Promise<JsonObject>;
+  updateLocation(
+    id: PathValue,
+    body: RequestBody,
+    query?: Record<string, QueryValue>,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  getResource(id: PathValue, query?: Record<string, QueryValue>): Promise<JsonObject>;
+  getService(id: PathValue): Promise<JsonObject>;
+}
+
+type NamedMethod = (this: OrchidClient, ...args: unknown[]) => unknown;
+
+function isRequestOptions(value: unknown): value is RequestOptions {
+  return typeof value === "object" && value !== null && "signal" in value;
+}
+
+function namedMethod(endpoint: EndpointSpec): NamedMethod {
+  const placeholders = [...endpoint.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+  const acceptsBody = endpoint.method !== "GET" && endpoint.method !== "HEAD";
+  return function (this: OrchidClient, ...args: unknown[]): unknown {
+    const path: Record<string, PathValue> = {};
+    for (let index = 0; index < placeholders.length; index += 1) {
+      path[placeholders[index] ?? ""] = args[index] as PathValue;
+    }
+    let cursor = placeholders.length;
+    const params: OperationParams = { path };
+    if (acceptsBody && cursor < args.length) {
+      params.body = args[cursor];
+      cursor += 1;
+    }
+    const candidate = args[cursor];
+    if (candidate !== undefined && !isRequestOptions(candidate)) {
+      params.query = candidate as Record<string, QueryValue>;
+      cursor += 1;
+    }
+    return this.call(endpoint.method, endpoint.path, params, (args[cursor] ?? {}) as RequestOptions);
+  };
 }
 
 /** Compact operation table: `"<METHOD> <path> <operationId>"` per OpenAPI operation. */
@@ -1277,3 +444,8 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_TABLE.map((entry)
     operationId: entry.slice(last + 1),
   };
 });
+
+const NAMED = OrchidClient.prototype as unknown as Record<string, NamedMethod>;
+for (const endpoint of SDK_ENDPOINTS) {
+  NAMED[endpoint.operationId] = namedMethod(endpoint);
+}
