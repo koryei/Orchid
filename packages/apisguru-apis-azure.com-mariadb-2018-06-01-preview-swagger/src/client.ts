@@ -12,150 +12,66 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the MariaDB OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DBforMariaDB/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/checkNameAvailability",
-    operationId: "CheckNameAvailability_Execute",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/locations/{locationName}/performanceTiers",
-    operationId: "LocationBasedPerformanceTier_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/servers",
-    operationId: "Servers_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers",
-    operationId: "Servers_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-    operationId: "Servers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-    operationId: "Servers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-    operationId: "Servers_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-    operationId: "Servers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations",
-    operationId: "Configurations_ListByServer",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases",
-    operationId: "Databases_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules",
-    operationId: "FirewallRules_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/logFiles",
-    operationId: "LogFiles_ListByServer",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/replicas",
-    operationId: "Replicas_ListByServer",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/restart",
-    operationId: "Servers_Restart",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-    operationId: "ServerSecurityAlertPolicies_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-    operationId: "ServerSecurityAlertPolicies_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules",
-    operationId: "VirtualNetworkRules_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_CreateOrUpdate",
-  },
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const AZURE = "/providers/Microsoft.DBforMariaDB";
+const OPS = `${AZURE}/operations`;
+const CHECK = `${SUB}${AZURE}/checkNameAvailability`;
+const TIERS = `${SUB}${AZURE}/locations/{locationName}/performanceTiers`;
+const SERVERS = `${SUB}${AZURE}/servers`;
+const RG_SERVERS = `${RG}${AZURE}/servers`;
+const SERVER = `${RG_SERVERS}/{serverName}`;
+const CONFIG = `${SERVER}/configurations`;
+const CONFIG_NAME = `${CONFIG}/{configurationName}`;
+const DATABASES = `${SERVER}/databases`;
+const DATABASE = `${DATABASES}/{databaseName}`;
+const FIREWALL = `${SERVER}/firewallRules`;
+const FIREWALL_RULE = `${FIREWALL}/{firewallRuleName}`;
+const LOG_FILES = `${SERVER}/logFiles`;
+const REPLICAS = `${SERVER}/replicas`;
+const RESTART = `${SERVER}/restart`;
+const ALERT = `${SERVER}/securityAlertPolicies/{securityAlertPolicyName}`;
+const VNET = `${SERVER}/virtualNetworkRules`;
+const VNET_RULE = `${VNET}/{virtualNetworkRuleName}`;
+
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", OPS, "Operations_List"],
+  ["POST", CHECK, "CheckNameAvailability_Execute"],
+  ["GET", TIERS, "LocationBasedPerformanceTier_List"],
+  ["GET", SERVERS, "Servers_List"],
+  ["GET", RG_SERVERS, "Servers_ListByResourceGroup"],
+  ["DELETE", SERVER, "Servers_Delete"],
+  ["GET", SERVER, "Servers_Get"],
+  ["PATCH", SERVER, "Servers_Update"],
+  ["PUT", SERVER, "Servers_Create"],
+  ["GET", CONFIG, "Configurations_ListByServer"],
+  ["GET", CONFIG_NAME, "Configurations_Get"],
+  ["PUT", CONFIG_NAME, "Configurations_CreateOrUpdate"],
+  ["GET", DATABASES, "Databases_ListByServer"],
+  ["DELETE", DATABASE, "Databases_Delete"],
+  ["GET", DATABASE, "Databases_Get"],
+  ["PUT", DATABASE, "Databases_CreateOrUpdate"],
+  ["GET", FIREWALL, "FirewallRules_ListByServer"],
+  ["DELETE", FIREWALL_RULE, "FirewallRules_Delete"],
+  ["GET", FIREWALL_RULE, "FirewallRules_Get"],
+  ["PUT", FIREWALL_RULE, "FirewallRules_CreateOrUpdate"],
+  ["GET", LOG_FILES, "LogFiles_ListByServer"],
+  ["GET", REPLICAS, "Replicas_ListByServer"],
+  ["POST", RESTART, "Servers_Restart"],
+  ["GET", ALERT, "ServerSecurityAlertPolicies_Get"],
+  ["PUT", ALERT, "ServerSecurityAlertPolicies_CreateOrUpdate"],
+  ["GET", VNET, "VirtualNetworkRules_ListByServer"],
+  ["DELETE", VNET_RULE, "VirtualNetworkRules_Delete"],
+  ["GET", VNET_RULE, "VirtualNetworkRules_Get"],
+  ["PUT", VNET_RULE, "VirtualNetworkRules_CreateOrUpdate"],
 ];
+
+/** 100% of the operations defined in the MariaDB OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId]): EndpointSpec => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -435,7 +351,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -451,7 +367,7 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -464,26 +380,18 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
+function fill(template: string, values: readonly (string | undefined)[]): string {
+  let index = 0;
   return template
-    .replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-      const key = rawKey.trim();
-      const value = params[key];
+    .replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = values[index++];
       if (value === undefined || value.length === 0) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeSegment(key, value);
+      if (value === "." || value === "..") {
+        throw new Error("Path traversal segment rejected");
+      }
+      return encodeURIComponent(value);
     })
     .replace(/\/{2,}/g, "/");
 }
@@ -532,9 +440,8 @@ export class MariaDBClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -550,416 +457,290 @@ export class MariaDBClient {
   }
 
   /** `GET /providers/Microsoft.DBforMariaDB/operations` - list available REST operations. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.DBforMariaDB/operations", {
-      signal: options.signal,
-    });
+  listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.req<OperationListResult>("GET", OPS, [], o);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/checkNameAvailability`. */
-  async checkNameAvailability(
-    subscriptionId: string,
+  checkNameAvailability(
+    s: string,
     body: NameAvailabilityRequest,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<NameAvailability> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/checkNameAvailability", {
-      subscriptionId,
-    });
-    return this.send<NameAvailability>("POST", path, { body, signal: options.signal });
+    return this.req<NameAvailability>("POST", CHECK, [s], o, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/locations/{locationName}/performanceTiers`. */
-  async listPerformanceTiers(
-    subscriptionId: string,
+  listPerformanceTiers(
+    s: string,
     locationName: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PerformanceTierListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/locations/{locationName}/performanceTiers",
-      { subscriptionId, locationName }
-    );
-    return this.send<PerformanceTierListResult>("GET", path, { signal: options.signal });
+    return this.req<PerformanceTierListResult>("GET", TIERS, [s, locationName], o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/servers`. */
-  async listServers(subscriptionId: string, options: RequestOptions = {}): Promise<ServerListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/servers", {
-      subscriptionId,
-    });
-    return this.send<ServerListResult>("GET", path, { signal: options.signal });
+  listServers(s: string, o: RequestOptions = {}): Promise<ServerListResult> {
+    return this.req<ServerListResult>("GET", SERVERS, [s], o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers`. */
-  async listServersByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
+  listServersByResourceGroup(
+    s: string,
+    g: string,
+    o: RequestOptions = {}
   ): Promise<ServerListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<ServerListResult>("GET", path, { signal: options.signal });
+    return this.req<ServerListResult>("GET", RG_SERVERS, [s, g], o);
   }
 
   /** `GET .../servers/{serverName}` - gets information about a server. */
-  async getServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<Server>("GET", path, { signal: options.signal });
+  getServer(s: string, g: string, n: string, o: RequestOptions = {}): Promise<Server> {
+    return this.req<Server>("GET", SERVER, [s, g, n], o);
   }
 
   /** `PUT .../servers/{serverName}` - creates or updates a server. */
-  async createServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
+  createServer(
+    s: string,
+    g: string,
+    n: string,
     body: ServerForCreate,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Server> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<Server>("PUT", path, { body, signal: options.signal });
+    return this.req<Server>("PUT", SERVER, [s, g, n], o, body);
   }
 
   /** `PATCH .../servers/{serverName}` - updates an existing server. */
-  async updateServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
+  updateServer(
+    s: string,
+    g: string,
+    n: string,
     body: ServerUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Server> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<Server>("PATCH", path, { body, signal: options.signal });
+    return this.req<Server>("PATCH", SERVER, [s, g, n], o, body);
   }
 
   /** `DELETE .../servers/{serverName}` - deletes a server. */
-  async deleteServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+  deleteServer(s: string, g: string, n: string, o: RequestOptions = {}): Promise<void> {
+    return this.req<void>("DELETE", SERVER, [s, g, n], o);
   }
 
   /** `POST .../servers/{serverName}/restart` - restarts a server. */
-  async restartServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/restart",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    await this.sendRaw("POST", path, { signal: options.signal });
+  restartServer(s: string, g: string, n: string, o: RequestOptions = {}): Promise<void> {
+    return this.req<void>("POST", RESTART, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/configurations`. */
-  async listConfigurations(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
+  listConfigurations(
+    s: string,
+    g: string,
+    n: string,
+    o: RequestOptions = {}
   ): Promise<ConfigurationListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<ConfigurationListResult>("GET", path, { signal: options.signal });
+    return this.req<ConfigurationListResult>("GET", CONFIG, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/configurations/{configurationName}`. */
-  async getConfiguration(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    configurationName: string,
-    options: RequestOptions = {}
+  getConfiguration(
+    s: string,
+    g: string,
+    n: string,
+    c: string,
+    o: RequestOptions = {}
   ): Promise<Configuration> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations/{configurationName}",
-      { subscriptionId, resourceGroupName, serverName, configurationName }
-    );
-    return this.send<Configuration>("GET", path, { signal: options.signal });
+    return this.req<Configuration>("GET", CONFIG_NAME, [s, g, n, c], o);
   }
 
   /** `PUT .../servers/{serverName}/configurations/{configurationName}`. */
-  async createOrUpdateConfiguration(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    configurationName: string,
+  createOrUpdateConfiguration(
+    s: string,
+    g: string,
+    n: string,
+    c: string,
     body: Configuration,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Configuration> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/configurations/{configurationName}",
-      { subscriptionId, resourceGroupName, serverName, configurationName }
-    );
-    return this.send<Configuration>("PUT", path, { body, signal: options.signal });
+    return this.req<Configuration>("PUT", CONFIG_NAME, [s, g, n, c], o, body);
   }
 
   /** `GET .../servers/{serverName}/databases`. */
-  async listDatabases(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
+  listDatabases(
+    s: string,
+    g: string,
+    n: string,
+    o: RequestOptions = {}
   ): Promise<DatabaseListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<DatabaseListResult>("GET", path, { signal: options.signal });
+    return this.req<DatabaseListResult>("GET", DATABASES, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/databases/{databaseName}`. */
-  async getDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
-    options: RequestOptions = {}
+  getDatabase(
+    s: string,
+    g: string,
+    n: string,
+    d: string,
+    o: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, serverName, databaseName }
-    );
-    return this.send<Database>("GET", path, { signal: options.signal });
+    return this.req<Database>("GET", DATABASE, [s, g, n, d], o);
   }
 
   /** `PUT .../servers/{serverName}/databases/{databaseName}`. */
-  async createOrUpdateDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
+  createOrUpdateDatabase(
+    s: string,
+    g: string,
+    n: string,
+    d: string,
     body: Database,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, serverName, databaseName }
-    );
-    return this.send<Database>("PUT", path, { body, signal: options.signal });
+    return this.req<Database>("PUT", DATABASE, [s, g, n, d], o, body);
   }
 
   /** `DELETE .../servers/{serverName}/databases/{databaseName}`. */
-  async deleteDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
-    options: RequestOptions = {}
+  deleteDatabase(
+    s: string,
+    g: string,
+    n: string,
+    d: string,
+    o: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, serverName, databaseName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.req<void>("DELETE", DATABASE, [s, g, n, d], o);
   }
 
   /** `GET .../servers/{serverName}/firewallRules`. */
-  async listFirewallRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
+  listFirewallRules(
+    s: string,
+    g: string,
+    n: string,
+    o: RequestOptions = {}
   ): Promise<FirewallRuleListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<FirewallRuleListResult>("GET", path, { signal: options.signal });
+    return this.req<FirewallRuleListResult>("GET", FIREWALL, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  async getFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
+  getFirewallRule(
+    s: string,
+    g: string,
+    n: string,
+    f: string,
+    o: RequestOptions = {}
   ): Promise<FirewallRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-      { subscriptionId, resourceGroupName, serverName, firewallRuleName }
-    );
-    return this.send<FirewallRule>("GET", path, { signal: options.signal });
+    return this.req<FirewallRule>("GET", FIREWALL_RULE, [s, g, n, f], o);
   }
 
   /** `PUT .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  async createOrUpdateFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
+  createOrUpdateFirewallRule(
+    s: string,
+    g: string,
+    n: string,
+    f: string,
     body: FirewallRule,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<FirewallRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-      { subscriptionId, resourceGroupName, serverName, firewallRuleName }
-    );
-    return this.send<FirewallRule>("PUT", path, { body, signal: options.signal });
+    return this.req<FirewallRule>("PUT", FIREWALL_RULE, [s, g, n, f], o, body);
   }
 
   /** `DELETE .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  async deleteFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
+  deleteFirewallRule(
+    s: string,
+    g: string,
+    n: string,
+    f: string,
+    o: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/firewallRules/{firewallRuleName}",
-      { subscriptionId, resourceGroupName, serverName, firewallRuleName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.req<void>("DELETE", FIREWALL_RULE, [s, g, n, f], o);
   }
 
   /** `GET .../servers/{serverName}/logFiles`. */
-  async listLogFiles(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
+  listLogFiles(
+    s: string,
+    g: string,
+    n: string,
+    o: RequestOptions = {}
   ): Promise<LogFileListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/logFiles",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<LogFileListResult>("GET", path, { signal: options.signal });
+    return this.req<LogFileListResult>("GET", LOG_FILES, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/replicas`. */
-  async listReplicas(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/replicas",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<ServerListResult>("GET", path, { signal: options.signal });
+  listReplicas(s: string, g: string, n: string, o: RequestOptions = {}): Promise<ServerListResult> {
+    return this.req<ServerListResult>("GET", REPLICAS, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`. */
-  async getSecurityAlertPolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    securityAlertPolicyName: string,
-    options: RequestOptions = {}
+  getSecurityAlertPolicy(
+    s: string,
+    g: string,
+    n: string,
+    p: string,
+    o: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-      { subscriptionId, resourceGroupName, serverName, securityAlertPolicyName }
-    );
-    return this.send<ServerSecurityAlertPolicy>("GET", path, { signal: options.signal });
+    return this.req<ServerSecurityAlertPolicy>("GET", ALERT, [s, g, n, p], o);
   }
 
   /** `PUT .../servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`. */
-  async createOrUpdateSecurityAlertPolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    securityAlertPolicyName: string,
+  createOrUpdateSecurityAlertPolicy(
+    s: string,
+    g: string,
+    n: string,
+    p: string,
     body: ServerSecurityAlertPolicy,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-      { subscriptionId, resourceGroupName, serverName, securityAlertPolicyName }
-    );
-    return this.send<ServerSecurityAlertPolicy>("PUT", path, { body, signal: options.signal });
+    return this.req<ServerSecurityAlertPolicy>("PUT", ALERT, [s, g, n, p], o, body);
   }
 
   /** `GET .../servers/{serverName}/virtualNetworkRules`. */
-  async listVirtualNetworkRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
+  listVirtualNetworkRules(
+    s: string,
+    g: string,
+    n: string,
+    o: RequestOptions = {}
   ): Promise<VirtualNetworkRuleListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules",
-      { subscriptionId, resourceGroupName, serverName }
-    );
-    return this.send<VirtualNetworkRuleListResult>("GET", path, { signal: options.signal });
+    return this.req<VirtualNetworkRuleListResult>("GET", VNET, [s, g, n], o);
   }
 
   /** `GET .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
-  async getVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
+  getVirtualNetworkRule(
+    s: string,
+    g: string,
+    n: string,
+    v: string,
+    o: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, serverName, virtualNetworkRuleName }
-    );
-    return this.send<VirtualNetworkRule>("GET", path, { signal: options.signal });
+    return this.req<VirtualNetworkRule>("GET", VNET_RULE, [s, g, n, v], o);
   }
 
   /** `PUT .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
-  async createOrUpdateVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
+  createOrUpdateVirtualNetworkRule(
+    s: string,
+    g: string,
+    n: string,
+    v: string,
     body: VirtualNetworkRule,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, serverName, virtualNetworkRuleName }
-    );
-    return this.send<VirtualNetworkRule>("PUT", path, { body, signal: options.signal });
+    return this.req<VirtualNetworkRule>("PUT", VNET_RULE, [s, g, n, v], o, body);
   }
 
   /** `DELETE .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
-  async deleteVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
+  deleteVirtualNetworkRule(
+    s: string,
+    g: string,
+    n: string,
+    v: string,
+    o: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, serverName, virtualNetworkRuleName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.req<void>("DELETE", VNET_RULE, [s, g, n, v], o);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
+  private async req<T>(
+    method: string,
+    template: string,
+    values: readonly (string | undefined)[],
+    o: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    const result = await this.sendRaw(method, fill(template, values), { body, signal: o.signal });
     return result.data as T;
   }
 
@@ -971,19 +752,19 @@ export class MariaDBClient {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${sanitize(this.token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -992,13 +773,12 @@ export class MariaDBClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1015,7 +795,7 @@ export class MariaDBClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
@@ -1027,10 +807,9 @@ export class MariaDBClient {
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 2_000)
+      : this.baseDelayMs * (attempt + 1);
   }
 }
 
