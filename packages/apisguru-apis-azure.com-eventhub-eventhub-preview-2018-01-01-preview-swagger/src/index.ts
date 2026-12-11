@@ -2,6 +2,7 @@ export {
   ApiError,
   EventHubClient,
   SDK_ENDPOINTS,
+  assertSafePayload,
   createClient,
   type AvailableCluster,
   type AvailableClustersList,
@@ -38,6 +39,7 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  assertSafeMcpInput,
   createMcpServer,
   createMcpTools,
   type McpServer,

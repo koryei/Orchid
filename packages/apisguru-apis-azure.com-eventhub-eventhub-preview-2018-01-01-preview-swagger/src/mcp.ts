@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   EventHubClient,
+  assertSafePayload,
   type Cluster,
   type ClusterQuotaConfigurationProperties,
   type EHNamespace,
@@ -51,20 +52,96 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-eventhub-eventhub-preview-2018-01-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_INPUT_BYTES = 262_144;
+const MAX_INPUT_DEPTH = 16;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify a Microsoft Azure subscription.");
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("Name of the resource group within the Azure subscription.");
-const namespaceNameSchema = z.string().min(6).max(50).describe("The Event Hubs Namespace name.");
-const clusterNameSchema = z.string().min(6).max(50).describe("The name of the Event Hubs Cluster.");
-const ipFilterRuleNameSchema = z.string().min(1).describe("The IP Filter Rule name.");
-const virtualNetworkRuleNameSchema = z.string().min(1).describe("The Virtual Network Rule name.");
+/** Short allow-listed token pattern: linear time, no ReDoS ambiguity. */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Guard a Zod string field with a length cap, a path-safe allow-list and a
+ * linear-time pattern so hostile payloads cannot traverse, inject or blow up.
+ */
+function safeName(min: number, max: number, description: string): z.ZodType<string, z.ZodTypeDef, string> {
+  return z
+    .string()
+    .min(min)
+    .max(max)
+    .regex(NAME_PATTERN, "must be a path-safe name (letters, digits, dot, dash, underscore)")
+    .refine((value) => !CONTROL_CHARS.test(value), "control characters are not allowed")
+    .refine((value) => !value.includes(".."), "path traversal segments are not allowed")
+    .describe(description);
+}
+
+/** Bounded JSON scalar map that rejects prototype-pollution keys. */
+function safeRecord(maxEntries: number, description: string): z.ZodType<Record<string, string>> {
+  return z
+    .record(
+      z
+        .string()
+        .max(64)
+        .refine((key) => !FORBIDDEN_KEYS.has(key), "prototype pollution key rejected"),
+      z.string().max(512)
+    )
+    .refine((value) => Object.keys(value).length <= maxEntries, `at most ${maxEntries} entries`)
+    .describe(description);
+}
+
+/**
+ * Enforce the request-size, nesting-depth and prototype-pollution limits on a
+ * raw MCP tool input before any schema work happens.
+ */
+export function assertSafeMcpInput(input: unknown): void {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    throw new Error("Input is not JSON-serializable");
+  }
+  if (serialized.length > MAX_INPUT_BYTES) {
+    throw new Error("Input exceeds the maximum payload size");
+  }
+  const seen: unknown[] = [];
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input nesting exceeds the maximum depth");
+    }
+    if (value === null || typeof value !== "object") {
+      return;
+    }
+    if (seen.includes(value)) {
+      throw new Error("Cyclic input rejected");
+    }
+    seen.push(value);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        walk(item, depth + 1);
+      }
+    } else {
+      for (const key of Object.keys(value)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          throw new Error(`Prototype pollution key rejected: ${key}`);
+        }
+        walk((value as Record<string, unknown>)[key], depth + 1);
+      }
+    }
+    seen.pop();
+  };
+  walk(input, 0);
+}
+
+const subscriptionIdSchema = safeName(
+  1,
+  64,
+  "Subscription credentials that uniquely identify a Microsoft Azure subscription."
+);
+const resourceGroupNameSchema = safeName(1, 90, "Name of the resource group within the Azure subscription.");
+const namespaceNameSchema = safeName(6, 50, "The Event Hubs Namespace name.");
+const clusterNameSchema = safeName(6, 50, "The name of the Event Hubs Cluster.");
+const ipFilterRuleNameSchema = safeName(1, 50, "The IP Filter Rule name.");
+const virtualNetworkRuleNameSchema = safeName(1, 50, "The Virtual Network Rule name.");
 
 const clusterSkuSchema = z
   .object({
@@ -75,18 +152,18 @@ const clusterSkuSchema = z
 
 const clusterSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
-    location: z.string().optional().describe("Resource location."),
-    tags: z.record(z.string()).optional().describe("Resource tags."),
+    id: z.string().max(512).optional().describe("Resource Id."),
+    name: z.string().max(256).optional().describe("Resource name."),
+    type: z.string().max(256).optional().describe("Resource type."),
+    location: z.string().max(256).optional().describe("Resource location."),
+    tags: safeRecord(64, "Resource tags.").optional(),
     sku: clusterSkuSchema.optional().describe("SKU parameters particular to a cluster instance."),
     properties: z
       .object({
-        created: z.string().optional().describe("The UTC time when the Cluster was created."),
-        metricId: z.string().optional().describe("The metric ID of the cluster resource."),
-        status: z.string().optional().describe("Status of the Cluster resource."),
-        updated: z.string().optional().describe("The UTC time when the Cluster was last updated."),
+        created: z.string().max(64).optional().describe("The UTC time when the Cluster was created."),
+        metricId: z.string().max(512).optional().describe("The metric ID of the cluster resource."),
+        status: z.string().max(64).optional().describe("Status of the Cluster resource."),
+        updated: z.string().max(64).optional().describe("The UTC time when the Cluster was last updated."),
       })
       .strict()
       .optional()
@@ -96,7 +173,7 @@ const clusterSchema = z
 
 const quotaConfigurationSchema = z
   .object({
-    settings: z.record(z.string()).optional().describe("Cluster settings as a key/value collection."),
+    settings: safeRecord(64, "Cluster settings as a key/value collection.").optional(),
   })
   .strict();
 
@@ -113,8 +190,8 @@ const encryptionSchema = z
     keySource: z.literal("Microsoft.KeyVault").optional().describe("The encryption key source."),
     keyVaultProperties: z
       .object({
-        keyName: z.string().optional().describe("Name of the Key from KeyVault."),
-        keyVaultUri: z.string().optional().describe("Uri of KeyVault."),
+        keyName: z.string().max(256).optional().describe("Name of the Key from KeyVault."),
+        keyVaultUri: z.string().max(512).optional().describe("Uri of KeyVault."),
       })
       .strict()
       .optional()
@@ -124,24 +201,24 @@ const encryptionSchema = z
 
 const identitySchema = z
   .object({
-    principalId: z.string().optional().describe("ObjectId from the KeyVault."),
-    tenantId: z.string().optional().describe("TenantId from the KeyVault."),
+    principalId: z.string().max(128).optional().describe("ObjectId from the KeyVault."),
+    tenantId: z.string().max(128).optional().describe("TenantId from the KeyVault."),
     type: z.literal("SystemAssigned").optional().describe("Identity type."),
   })
   .strict();
 
 const ehNamespaceSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
-    location: z.string().optional().describe("Resource location."),
-    tags: z.record(z.string()).optional().describe("Resource tags."),
+    id: z.string().max(512).optional().describe("Resource Id."),
+    name: z.string().max(256).optional().describe("Resource name."),
+    type: z.string().max(256).optional().describe("Resource type."),
+    location: z.string().max(256).optional().describe("Resource location."),
+    tags: safeRecord(64, "Resource tags.").optional(),
     sku: namespaceSkuSchema.optional().describe("SKU parameters supplied to the create namespace operation."),
     properties: z
       .object({
-        clusterArmId: z.string().optional().describe("Cluster ARM ID of the Namespace."),
-        createdAt: z.string().optional().describe("The time the Namespace was created."),
+        clusterArmId: z.string().max(512).optional().describe("Cluster ARM ID of the Namespace."),
+        createdAt: z.string().max(64).optional().describe("The time the Namespace was created."),
         encryption: encryptionSchema.optional().describe("Encryption properties."),
         identity: identitySchema.optional().describe("Identity properties."),
         isAutoInflateEnabled: z.boolean().optional().describe("Whether AutoInflate is enabled."),
@@ -153,10 +230,10 @@ const ehNamespaceSchema = z
           .max(20)
           .optional()
           .describe("Upper limit of throughput units when AutoInflate is enabled."),
-        metricId: z.string().optional().describe("Identifier for Azure Insights metrics."),
-        provisioningState: z.string().optional().describe("Provisioning state of the Namespace."),
-        serviceBusEndpoint: z.string().optional().describe("Endpoint for Service Bus operations."),
-        updatedAt: z.string().optional().describe("The time the Namespace was updated."),
+        metricId: z.string().max(512).optional().describe("Identifier for Azure Insights metrics."),
+        provisioningState: z.string().max(64).optional().describe("Provisioning state of the Namespace."),
+        serviceBusEndpoint: z.string().max(512).optional().describe("Endpoint for Service Bus operations."),
+        updatedAt: z.string().max(64).optional().describe("The time the Namespace was updated."),
         zoneRedundant: z.boolean().optional().describe("Whether the namespace is zone redundant."),
       })
       .strict()
@@ -167,14 +244,14 @@ const ehNamespaceSchema = z
 
 const ipFilterRuleSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
+    id: z.string().max(512).optional().describe("Resource Id."),
+    name: z.string().max(256).optional().describe("Resource name."),
+    type: z.string().max(256).optional().describe("Resource type."),
     properties: z
       .object({
         action: z.enum(["Accept", "Reject"]).optional().describe("The IP Filter Action."),
-        filterName: z.string().optional().describe("IP Filter name."),
-        ipMask: z.string().optional().describe("IP Mask."),
+        filterName: z.string().max(256).optional().describe("IP Filter name."),
+        ipMask: z.string().max(64).optional().describe("IP Mask."),
       })
       .strict()
       .optional()
@@ -184,9 +261,9 @@ const ipFilterRuleSchema = z
 
 const networkRuleSetSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
+    id: z.string().max(512).optional().describe("Resource Id."),
+    name: z.string().max(256).optional().describe("Resource name."),
+    type: z.string().max(256).optional().describe("Resource type."),
     properties: z
       .object({
         defaultAction: z.enum(["Allow", "Deny"]).optional().describe("Default Action for Network Rule Set."),
@@ -195,10 +272,11 @@ const networkRuleSetSchema = z
             z
               .object({
                 action: z.literal("Allow").optional().describe("The IP Filter Action."),
-                ipMask: z.string().optional().describe("IP Mask."),
+                ipMask: z.string().max(64).optional().describe("IP Mask."),
               })
               .strict()
           )
+          .max(128)
           .optional()
           .describe("List of IpRules."),
         virtualNetworkRules: z
@@ -210,13 +288,14 @@ const networkRuleSetSchema = z
                   .optional()
                   .describe("Whether to ignore a missing Vnet Service Endpoint."),
                 subnet: z
-                  .object({ id: z.string().optional().describe("Resource ID of Virtual Network Subnet.") })
+                  .object({ id: z.string().max(512).optional().describe("Resource ID of Virtual Network Subnet.") })
                   .strict()
                   .optional()
                   .describe("Properties supplied for Subnet."),
               })
               .strict()
           )
+          .max(128)
           .optional()
           .describe("List of VirtualNetwork Rules."),
       })
@@ -228,12 +307,12 @@ const networkRuleSetSchema = z
 
 const virtualNetworkRuleSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
+    id: z.string().max(512).optional().describe("Resource Id."),
+    name: z.string().max(256).optional().describe("Resource name."),
+    type: z.string().max(256).optional().describe("Resource type."),
     properties: z
       .object({
-        virtualNetworkSubnetId: z.string().optional().describe("ARM ID of Virtual Network Subnet."),
+        virtualNetworkSubnetId: z.string().max(512).optional().describe("ARM ID of Virtual Network Subnet."),
       })
       .strict()
       .optional()
@@ -284,11 +363,17 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeMcpInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
   }
   try {
+    assertSafePayload(parsed.data);
     return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);

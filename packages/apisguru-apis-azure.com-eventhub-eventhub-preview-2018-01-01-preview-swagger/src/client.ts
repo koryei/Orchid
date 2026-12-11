@@ -4,6 +4,9 @@
  * (`apisguru-apis-azure.com-eventhub-eventhub-preview-2018-01-01-preview-swagger`).
  *
  * Built purely on Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All request inputs pass through the hostile-input guards in this file so the
+ * SDK cannot be turned into an SSRF, traversal, prototype-pollution, header
+ * injection or token-leak primitive.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -332,6 +335,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** OAuth token source; concurrent callers share one in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -365,6 +370,11 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-01-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PAYLOAD_DEPTH = 24;
+const MAX_PAYLOAD_STRING_LENGTH = 100_000;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 interface RawResult {
   readonly status: number;
@@ -378,9 +388,73 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
+/**
+ * Reject `__proto__` / `constructor` / `prototype` keys, over-deep nesting and
+ * oversized strings anywhere inside a request payload or tool input.
+ */
+export function assertSafePayload(value: unknown, depth = 0): void {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting exceeds the maximum depth");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_PAYLOAD_STRING_LENGTH) {
+      throw new Error("Payload string exceeds the maximum length");
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
+      assertSafePayload((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
+function validateHeaderName(name: string): void {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+}
+
+function redactSecret(text: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length === 0) {
+    return text;
+  }
+  return text.split(secret).join("[REDACTED]");
+}
+
+/** Deep-redact a secret from every string in a response payload. */
+function redactValue(value: unknown, secret: string | undefined, depth = 0): unknown {
+  if (secret === undefined || secret.length === 0 || depth > MAX_PAYLOAD_DEPTH) {
+    return value;
+  }
+  if (typeof value === "string") {
+    return redactSecret(value, secret);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, secret, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      out[redactSecret(key, secret)] = redactValue((value as Record<string, unknown>)[key], secret, depth + 1);
+    }
+    return out;
   }
   return value;
 }
@@ -391,12 +465,27 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
+}
+
+function encodeSegment(key: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
+  }
+  const decoded = decodeOnce(value);
+  if (value === "." || value === ".." || decoded === "." || decoded === "..") {
+    throw new Error("Path traversal segment rejected");
+  }
+  if (/[/\\]/.test(value) || /[/\\]/.test(decoded)) {
+    throw new Error("Path traversal segment rejected");
+  }
+  if (CONTROL_CHARS.test(decoded)) {
+    throw new Error(`Control characters rejected in path parameter: ${key}`);
   }
   return encodeURIComponent(value);
 }
@@ -436,7 +525,10 @@ function parseBody(text: string, ok: boolean): unknown {
 export class EventHubClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly staticToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private tokenPromise: Promise<string> | undefined;
+  private tokenGeneration = 0;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -446,26 +538,53 @@ export class EventHubClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
+    this.staticToken = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.headers)) {
+      validateHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
+    if (this.staticToken !== undefined) {
+      sanitizeHeaderValue(this.staticToken);
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    let parsedBase: URL;
+    try {
+      parsedBase = new URL(base);
+    } catch {
+      throw new Error("Invalid base URL");
+    }
+    if (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${parsedBase.protocol}`);
+    }
+    if (parsedBase.username !== "" || parsedBase.password !== "") {
+      throw new Error("Credentials in base URL are rejected");
+    }
+    const baseOrigin = parsedBase.origin;
+    if (path.startsWith("//") || path.includes("\\")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -837,6 +956,30 @@ export class EventHubClient {
     return this.send<VirtualNetworkRule>("PUT", path, { body, signal: options.signal });
   }
 
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.staticToken;
+    }
+    if (this.tokenPromise === undefined) {
+      const provider = this.tokenProvider;
+      const pending: Promise<string> = Promise.resolve().then(() => provider());
+      this.tokenPromise = pending;
+      pending.catch(() => {
+        if (this.tokenPromise === pending) {
+          this.tokenPromise = undefined;
+        }
+      });
+    }
+    return this.tokenPromise;
+  }
+
+  private invalidateToken(generation: number): void {
+    if (generation === this.tokenGeneration) {
+      this.tokenGeneration += 1;
+      this.tokenPromise = undefined;
+    }
+  }
+
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const result = await this.sendRaw(method, path, options);
     return result.data as T;
@@ -844,10 +987,16 @@ export class EventHubClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      assertSafePayload(options.body);
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const generation = this.tokenGeneration;
+      const token = await this.resolveToken();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -855,14 +1004,15 @@ export class EventHubClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          validateHeaderName(key);
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -877,19 +1027,36 @@ export class EventHubClient {
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
+        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
+          refreshed = true;
+          this.invalidateToken(generation);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const base = redactSecret(`HTTP ${response.status} for ${method} ${path}`, token);
+        const detail = typeof parsed === "string" ? redactSecret(parsed, token) : "";
+        throw new ApiError(
+          detail.length > 0 ? `${base}: ${detail}` : base,
+          response.status,
+          redactValue(parsed, token)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (error instanceof Error && error.name === "AbortError") {
+          throw new Error(redactSecret(`Request timed out after ${this.timeoutMs}ms`, token));
         }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(redactSecret(error.message, token));
         }
         throw error;
       } finally {
