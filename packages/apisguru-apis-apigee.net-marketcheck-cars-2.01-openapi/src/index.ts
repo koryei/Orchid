@@ -41,6 +41,8 @@ export {
 
 export type { EndpointSpec as OperationSpec } from "./endpoints";
 
+export { withOAuth, type OAuthOptions, type TokenSource } from "./oauth";
+
 export {
   assertRelativePath,
   assertSafePathParam,
