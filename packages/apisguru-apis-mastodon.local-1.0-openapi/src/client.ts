@@ -2,6 +2,18 @@
  * Zero-dependency TypeScript SDK for the Mastodon REST API.
  * Built exclusively on Web Standards: fetch, URL, Headers, AbortController.
  */
+import {
+  GuardError,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePayload,
+  assertSafeQueryValue,
+  encodePathParam,
+  redactSecrets,
+} from "./guards";
+
+export { GuardError };
 
 export interface SDKEndpoint {
   readonly method: string;
@@ -29,8 +41,10 @@ export class MastodonApiError extends Error {
   readonly status: number;
   readonly body: SDKErrorBody;
 
-  constructor(status: number, body: SDKErrorBody) {
-    super(body.error_description ?? body.error ?? `Mastodon API request failed with status ${status}`);
+  constructor(status: number, body: SDKErrorBody, secret?: string) {
+    const raw =
+      body.error_description ?? body.error ?? `Mastodon API request failed with status ${status}`;
+    super(redactSecrets(raw, secret));
     this.name = "MastodonApiError";
     this.status = status;
     this.body = body;
@@ -183,7 +197,9 @@ export const SDK_ENDPOINTS: ReadonlyArray<SDKEndpoint> = OPERATIONS.map(
 export const SDK_METHODS: ReadonlyArray<string> = METHODS;
 
 export const withPath = (template: string, values: Record<string, string>): string =>
-  template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => encodeURIComponent(values[key] ?? ""));
+  template.replace(/\{([^}]+)\}/g, (_match: string, key: string) =>
+    encodePathParam(key, values[key] ?? "")
+  );
 
 export const buildQuery = (query: QueryParams | undefined): string => {
   if (!query) return "";
@@ -192,9 +208,9 @@ export const buildQuery = (query: QueryParams | undefined): string => {
     const value = query[key];
     if (value === undefined) continue;
     if (Array.isArray(value)) {
-      for (const item of value) params.append(key, String(item));
+      for (const item of value) params.append(key, assertSafeQueryValue(key, String(item)));
     } else {
-      params.append(key, String(value));
+      params.append(key, assertSafeQueryValue(key, String(value)));
     }
   }
   const serialized = params.toString();
@@ -208,10 +224,17 @@ export class MastodonClient {
   private readonly defaultHeaders: Record<string, string>;
 
   constructor(config: MastodonClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? "https://mastodon.social").replace(/\/+$/, "");
+    this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? "https://mastodon.social");
     this.accessToken = config.accessToken;
     this.fetchImpl = config.fetch ?? fetch;
-    this.defaultHeaders = config.headers ?? {};
+    const headers: Record<string, string> = {};
+    for (const key of Object.keys(config.headers ?? {})) {
+      headers[key] = assertSafeHeaderValue(
+        assertSafeHeaderName(key),
+        (config.headers ?? {})[key] ?? ""
+      );
+    }
+    this.defaultHeaders = headers;
   }
 
   private buildHeaders(options: RequestOptions): Headers {
@@ -220,20 +243,27 @@ export class MastodonClient {
     if (options.body !== undefined) headers.set("Content-Type", "application/json");
     for (const key of Object.keys(options.headers ?? {})) {
       const value = (options.headers ?? {})[key];
-      if (value !== undefined) headers.set(key, value);
+      if (value === undefined) continue;
+      headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(key, value));
     }
     return headers;
   }
 
   async request<T = unknown>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-    const url = `${this.baseUrl}${path}${buildQuery(options.query)}`;
+    if (!path.startsWith("/")) {
+      throw new GuardError("Request path rejected: must be root-relative");
+    }
+    const url = new URL(`${path}${buildQuery(options.query)}`, `${this.baseUrl}/`);
+    if (url.origin !== new URL(this.baseUrl).origin) {
+      throw new GuardError("Request origin rejected: base URL origin mismatch");
+    }
     const init: RequestInit = {
       method,
       headers: this.buildHeaders(options),
     };
-    if (options.body !== undefined) init.body = JSON.stringify(options.body);
+    if (options.body !== undefined) init.body = JSON.stringify(assertSafePayload(options.body));
     if (options.signal !== undefined) init.signal = options.signal;
-    const response = await this.fetchImpl(url, init);
+    const response = await this.fetchImpl(url.toString(), init);
     const text = await response.text();
     let parsed: unknown = undefined;
     if (text.length > 0) {
@@ -245,7 +275,7 @@ export class MastodonClient {
     }
     if (!response.ok) {
       const errorBody = parsed !== null && typeof parsed === "object" ? (parsed as SDKErrorBody) : {};
-      throw new MastodonApiError(response.status, errorBody);
+      throw new MastodonApiError(response.status, errorBody, this.accessToken);
     }
     return parsed as T;
   }

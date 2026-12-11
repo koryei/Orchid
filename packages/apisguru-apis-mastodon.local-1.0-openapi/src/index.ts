@@ -20,6 +20,12 @@ export type {
   SDKErrorBody,
 } from "./client";
 
+export { GuardError, assertSafeBaseUrl, assertSafePayload, redactSecrets } from "./guards";
+
+export { TokenRefresher } from "./auth";
+
+export type { OAuthTokenSet, RefreshFn } from "./auth";
+
 export {
   MCP_SERVER_INFO,
   MCP_TOOLS,
