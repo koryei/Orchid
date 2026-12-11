@@ -1,0 +1,9 @@
+{
+  "refreshes": 1,
+  "count": 3,
+  "results": [
+    "ok: {\"DetectedLanguage\":\"eng\"}",
+    "ok: {\"DetectedLanguage\":\"eng\"}",
+    "ok: {\"DetectedLanguage\":\"eng\"}"
+  ]
+}

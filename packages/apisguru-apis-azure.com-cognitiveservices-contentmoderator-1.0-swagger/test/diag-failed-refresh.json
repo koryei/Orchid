@@ -1,0 +1,9 @@
+{
+  "first": "Error: token endpoint unavailable",
+  "second": "[]",
+  "refreshes": 2,
+  "count": 1,
+  "auth": [
+    null
+  ]
+}
