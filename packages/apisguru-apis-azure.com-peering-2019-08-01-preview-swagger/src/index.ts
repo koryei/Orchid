@@ -48,6 +48,22 @@ export {
 } from "./client";
 
 export {
+  MAX_DEPTH,
+  MAX_ENTRIES,
+  MAX_PAYLOAD_LENGTH,
+  MAX_STRING_LENGTH,
+  assertHeaderName,
+  assertLength,
+  encodePayload,
+  guardInput,
+  headerValue,
+  isForbiddenKey,
+  redactSecret,
+  sanitizeJson,
+  scrubSecrets,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

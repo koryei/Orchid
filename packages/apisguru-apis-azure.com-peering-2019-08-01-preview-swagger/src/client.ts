@@ -5,6 +5,14 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertHeaderName,
+  encodePayload,
+  headerValue,
+  redactSecret,
+  scrubSecrets,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -344,14 +352,18 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01-preview";
 const PARAM_PATTERN = /\{([^{}]+)\}/g;
-const UNSAFE_SEGMENT = /[/\\?#\s]|[\u0000-\u001f\u007f]/;
+const UNSAFE_SEGMENT = /[/\\?#\s%]|[\u0000-\u001f\u007f]/;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
 function segment(value: string, label: string): string {
   if (value.length === 0 || value === "." || value === ".." || UNSAFE_SEGMENT.test(value)) {
-    throw new Error(`Invalid ${label}: ${value}`);
+    throw new Error(`Invalid ${label}`);
   }
-  return encodeURIComponent(value);
+  const encoded = encodeURIComponent(value);
+  if (encoded.includes("%")) {
+    throw new Error(`Invalid ${label}`);
+  }
+  return encoded;
 }
 
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -362,13 +374,6 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
     }
     return segment(value, name);
   });
-}
-
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -434,11 +439,17 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
+        if (/[\r\n\u0000]/.test(key)) {
+          throw new Error("Invalid query parameter name");
+        }
         url.searchParams.set(key, String(value));
       }
     }
@@ -740,13 +751,18 @@ export class OrchidClient {
     });
   }
 
+  /** Strip the configured credential from any text that may reach a log or error. */
+  private redact(text: string): string {
+    return scrubSecrets(redactSecret(text, this.accessToken));
+  }
+
   private async call(method: string, path: string, init: CallInit = {}): Promise<RawResponse> {
     const options = init.options ?? {};
     const url = this.buildUrl(path, {
       "api-version": options.apiVersion ?? this.apiVersion,
       ...init.query,
     });
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const payload = encodePayload(init.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -757,7 +773,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, headerValue(value));
+          headers.set(assertHeaderName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
@@ -765,7 +781,7 @@ export class OrchidClient {
         }
         for (const [key, value] of Object.entries(init.headers ?? {})) {
           if (value !== undefined && value !== null && value !== "") {
-            headers.set(key, headerValue(String(value)));
+            headers.set(assertHeaderName(key), headerValue(String(value)));
           }
         }
         if (payload !== undefined) {
@@ -786,7 +802,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
