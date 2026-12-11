@@ -20,6 +20,7 @@ export interface SdkEndpoint {
 type Rec = Record<string, unknown>;
 type PathParams = Record<string, string | number | boolean>;
 type QueryParams = Record<string, string | number | boolean | undefined>;
+type Credentials = { username: string; password: string };
 
 /** Per-request options accepted by {@link ConfigCatClient.request}. */
 export interface RequestOptions {
@@ -38,10 +39,7 @@ export interface ConfigCatClientOptions {
   /** Basic-auth password (Public API credential secret). */
   password?: string;
   /** Async basic-auth supplier, invoked before every request. */
-  getCredentials?: () =>
-    | Promise<{ username: string; password: string } | undefined>
-    | { username: string; password: string }
-    | undefined;
+  getCredentials?: () => Promise<Credentials | undefined> | Credentials | undefined;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Custom fetch implementation (defaults to `globalThis.fetch`). */
@@ -70,15 +68,52 @@ export class ConfigCatApiError extends Error {
 
 const RETRYABLE = "429 502 503 504";
 const CRLF = /[\r\n]/;
+const CONTROL = /[\u0000-\u0008\u000A-\u001F\u007F]/;
+const UNSAFE_PATH = /[/\\%]/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const MAX_PARAM_LENGTH = 2048;
+const MAX_BODY_DEPTH = 12;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const SECRET_PATTERNS: readonly RegExp[] = [/Basic\s+[A-Za-z0-9+/=]+/gi, /Bearer\s+[A-Za-z0-9._~+/=-]+/gi];
+const REDACTED = "[redacted]";
 
 function retryable(status: number): boolean {
   return RETRYABLE.includes(String(status));
 }
 
+/** Removes credentials and auth tokens from any text that may be surfaced. */
+export function redact(message: string, secrets: readonly string[] = []): string {
+  let out = message;
+  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
+  for (const secret of secrets) {
+    if (secret.length > 0) out = out.split(secret).join(REDACTED);
+  }
+  return out;
+}
+
+/** Rejects header values that could smuggle extra headers (CRLF injection). */
 function guard(value: string): string {
-  if (CRLF.test(value)) throw new Error("Refusing to send a header value containing CR or LF");
+  if (CRLF.test(value) || CONTROL.test(value)) {
+    throw new Error("Refusing to send a header value containing control characters (CR/LF injection)");
+  }
   return value;
+}
+
+/**
+ * Deep-copies untrusted JSON without ever assigning `__proto__`,
+ * `constructor` or `prototype`, and refuses pathologically nested payloads.
+ */
+export function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) throw new Error("Payload nesting exceeds the maximum allowed depth");
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item, depth + 1));
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    out[key] = sanitizeJson(item, depth + 1);
+  }
+  return out;
 }
 
 /**
@@ -90,21 +125,30 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Pat
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (!pathTemplate.startsWith("/") || pathTemplate.startsWith("//") || pathTemplate.includes("\\")) {
+    throw new Error("Path template must be absolute, single-slashed and free of backslashes");
+  }
   const relative = pathTemplate.replace(PARAM, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) throw new Error(`Missing required path parameter: ${name}`);
     const raw = String(value);
     if (raw.length === 0) throw new Error("Path parameter must not be empty");
-    if (CRLF.test(raw)) throw new Error("Path parameter must not contain CR or LF");
-    if (/[/\\%]|\.\./.test(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
+    if (raw.length > MAX_PARAM_LENGTH) throw new Error("Path parameter exceeds the maximum allowed length");
+    if (CRLF.test(raw) || CONTROL.test(raw)) throw new Error("Path parameter must not contain control characters");
+    if (UNSAFE_PATH.test(raw) || raw.includes("..")) throw new Error(`Unsafe path parameter: ${redact(raw)}`);
     return encodeURIComponent(raw);
   });
   const prefix = base.pathname.replace(/\/+$/, "");
-  const url = new URL(`${base.origin}${prefix}${relative.startsWith("/") ? relative : `/${relative}`}`);
-  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  const url = new URL(`${base.origin}${prefix}${relative}`);
+  if (url.origin !== base.origin || url.host !== base.host) throw new Error("Resolved URL escaped the configured origin");
+  if (url.username.length > 0 || url.password.length > 0) throw new Error("Resolved URL must not carry credentials");
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) url.searchParams.set(key, String(value));
+      if (value === undefined || FORBIDDEN_KEYS.has(key)) continue;
+      url.searchParams.set(key, String(value));
     }
   }
   return url.toString();
@@ -137,6 +181,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Rejects header names that are not RFC 7230 tokens. */
+function guardName(name: string): string {
+  if (!HEADER_NAME.test(name)) throw new Error(`Invalid header name: ${redact(name)}`);
+  return name;
+}
+
 /** Typed client for the ConfigCat Public Management API v1. */
 export class ConfigCatClient {
   declare readonly baseUrl: string;
@@ -145,6 +195,7 @@ export class ConfigCatClient {
   declare private readonly maxRetries: number;
   declare private readonly baseDelayMs: number;
   declare private readonly timeoutMs: number;
+  declare private pending: Promise<Credentials | undefined> | null;
 
   constructor(options: ConfigCatClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? "https://api.configcat.com";
@@ -153,6 +204,27 @@ export class ConfigCatClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.pending = null;
+  }
+
+  /**
+   * Resolves credentials once per in-flight refresh so concurrent requests
+   * cannot race each other into stale or duplicated token refreshes.
+   */
+  private credentials(): Promise<Credentials | undefined> {
+    if (this.options.username !== undefined && this.options.password !== undefined) {
+      return Promise.resolve({ username: this.options.username, password: this.options.password });
+    }
+    const supplier = this.options.getCredentials;
+    if (!supplier) return Promise.resolve(undefined);
+    if (this.pending === null) {
+      this.pending = Promise.resolve()
+        .then(() => supplier())
+        .finally(() => {
+          this.pending = null;
+        });
+    }
+    return this.pending;
   }
 
   /** Low-level JSON transport with retries, timeouts and abort support. */
@@ -174,14 +246,15 @@ export class ConfigCatClient {
   }
 
   private async send<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
-    const headers = new Headers(this.options.headers);
-    for (const [key, value] of Object.entries(opts.headers ?? {})) headers.set(key, guard(value));
-    const supplied =
-      this.options.username !== undefined && this.options.password !== undefined
-        ? { username: this.options.username, password: this.options.password }
-        : await this.options.getCredentials?.();
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.options.headers ?? {})) headers.set(guardName(key), guard(value));
+    for (const [key, value] of Object.entries(opts.headers ?? {})) headers.set(guardName(key), guard(value));
+    const supplied = await this.credentials();
+    const secrets: string[] = [];
     if (supplied) {
-      headers.set("Authorization", guard(`Basic ${base64(`${supplied.username}:${supplied.password}`)}`));
+      const encoded = base64(`${supplied.username}:${supplied.password}`);
+      secrets.push(encoded, supplied.password);
+      headers.set("Authorization", guard(`Basic ${encoded}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -189,7 +262,7 @@ export class ConfigCatClient {
         payload = opts.body;
       } else {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(opts.body);
+        payload = JSON.stringify(sanitizeJson(opts.body));
       }
     }
     const controller = new AbortController();
@@ -198,12 +271,17 @@ export class ConfigCatClient {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       const parsed = parseBody(await response.text());
       if (response.ok) return parsed as T;
-      const error = new ConfigCatApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const status = response.status;
+      const error = new ConfigCatApiError(redact(`HTTP ${status} for ${method} ${url}`, secrets), status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (retryable(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      if (retryable(status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
+    } catch (err) {
+      if (err instanceof ConfigCatApiError) throw err;
+      const detail = err instanceof Error ? redact(err.message, secrets) : "transport failure";
+      throw new ConfigCatApiError(redact(`Request failed for ${method} ${url}: ${detail}`, secrets), 0, undefined);
     } finally {
       clearTimeout(timer);
     }

@@ -1,7 +1,7 @@
 /**
  * Public entry point for the ConfigCat Public Management API v1 SDK and MCP server.
  */
-export { ConfigCatClient, ConfigCatApiError, SDK_ENDPOINTS, buildUrl } from "./client";
+export { ConfigCatClient, ConfigCatApiError, SDK_ENDPOINTS, buildUrl, redact, sanitizeJson } from "./client";
 export type { ConfigCatClientOptions, RequestOptions, SdkEndpoint } from "./client";
 export { ENDPOINT_PARAMS } from "./params";
 export type { EndpointParam } from "./params";
