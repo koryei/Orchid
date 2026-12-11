@@ -7,6 +7,7 @@ import {
   type McpTool,
   type ToolFactory,
 } from "@factory/core/mcp";
+import { assertSafeBody } from "./guard";
 import { CustomerInsightsClient, SDK_ENDPOINTS } from "./client";
 
 export type { McpServer, McpTextContent, McpTool, McpToolResult } from "@factory/core/mcp";
@@ -16,6 +17,27 @@ const SERVER_VERSION = "0.0.1";
 
 type Client = CustomerInsightsClient;
 
+/** Marker that can never satisfy a strict tool schema. */
+const REJECTED = { rejected: "unsafe input" };
+
+/**
+ * Wraps a tool schema so hostile input (prototype-polluting keys, excessive
+ * nesting, oversized strings, runaway node counts) is refused before Zod walks
+ * it. Preprocessing keeps the failure a normal `safeParse` error instead of a
+ * thrown exception, so the MCP boundary reports `isError` rather than crashing.
+ */
+function guarded<S extends z.ZodTypeAny>(schema: S): S {
+  const preprocessed = z.preprocess((value: unknown) => {
+    try {
+      assertSafeBody(value);
+      return value;
+    } catch {
+      return REJECTED;
+    }
+  }, schema);
+  return preprocessed as unknown as S;
+}
+
 /** Declares one client-bound MCP tool for a known OpenAPI operation id. */
 function tool<S extends z.ZodTypeAny>(
   name: string,
@@ -24,13 +46,18 @@ function tool<S extends z.ZodTypeAny>(
   inputSchema: S,
   run: (client: Client, input: z.output<S>) => Promise<unknown>
 ): ToolFactory<Client> {
-  return (client) => bindTool({ name, description, operationId, inputSchema, run }, SDK_ENDPOINTS, client);
+  return (client) =>
+    bindTool(
+      { name, description, operationId, inputSchema: guarded(inputSchema), run },
+      SDK_ENDPOINTS,
+      client
+    );
 }
 
-const subscriptionId = z.string().min(1).describe("Gets subscription credentials which uniquely identify the Azure subscription.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
+const subscriptionId = z.string().min(1).max(256).describe("Gets subscription credentials which uniquely identify the Azure subscription.");
+const resourceGroupName = z.string().min(1).max(90).describe("The name of the resource group.");
 const hubName = z.string().min(1).max(64).describe("The name of the hub. Hub names must be unique. They are limited to 63 characters and must contain only letters, numbers and the '-' character, and must start with a letter.");
-const localeCode = z.string().optional().describe("Locale of the entity to retrieve, default is en-us.");
+const localeCode = z.string().max(64).optional().describe("Locale of the entity to retrieve, default is en-us.");
 const authorizationPolicyName = z.string().min(1).max(50).describe("The name of the authorization policy.");
 const connectorName = z.string().min(1).max(128).describe("The name of the connector.");
 const mappingName = z.string().min(1).max(128).describe("The name of the connector mapping.");
@@ -42,8 +69,8 @@ const relationshipLinkName = z.string().min(1).max(512).describe("The name of th
 const relationshipName = z.string().min(1).max(512).describe("The name of the relationship.");
 const assignmentName = z.string().min(1).max(128).describe("The name of the role assignment.");
 const viewName = z.string().min(1).max(512).describe("The name of the view.");
-const userId = z.string().min(1).describe("The user ID. Use * to retrieve hub level entities.");
-const widgetTypeName = z.string().min(1).describe("The name of the widget type.");
+const userId = z.string().min(1).max(256).describe("The user ID. Use * to retrieve hub level entities.");
+const widgetTypeName = z.string().min(1).max(128).describe("The name of the widget type.");
 
 /** Path parameters shared by every hub-scoped operation. */
 const hubScope = { resourceGroupName, hubName, subscriptionId };
@@ -52,10 +79,11 @@ const empty = z.object({}).strict();
 
 /**
  * Request-body schema. The OpenAPI document describes deeply nested ARM
- * payloads; the MCP boundary validates that the caller supplies a JSON object
- * and leaves field-level constraints to the service, surfacing its errors.
+ * payloads; the MCP boundary validates that the caller supplies a bounded JSON
+ * object and leaves field-level constraints to the service.
  */
-const body = (description: string): z.ZodType<Record<string, unknown>> => z.record(z.string(), z.unknown()).describe(description);
+const body = (description: string): z.ZodType<Record<string, unknown>> =>
+  z.record(z.string().max(256), z.unknown()).describe(description);
 
 /** Every OpenAPI operation as a declarative, client-bound MCP tool. */
 const DEFINITIONS: readonly ToolFactory<Client>[] = [
@@ -98,7 +126,7 @@ const DEFINITIONS: readonly ToolFactory<Client>[] = [
   tool("profiles_delete", "Deletes a profile within a hub.", "Profiles_Delete", hubScopeSchema.extend({ profileName, localeCode }).strict(), (c, i) => c.deleteProfile(i, { localeCode: i.localeCode })),
   tool("profiles_get", "Gets information about the specified profile.", "Profiles_Get", hubScopeSchema.extend({ profileName, localeCode }).strict(), (c, i) => c.getProfile(i, { localeCode: i.localeCode })),
   tool("profiles_create_or_update", "Creates a profile within a Hub, or updates an existing profile.", "Profiles_CreateOrUpdate", hubScopeSchema.extend({ profileName, body: body("Parameters supplied to the create/update Profile type operation.") }), (c, i) => c.createOrUpdateProfile(i, i.body)),
-  tool("profiles_get_enriching_kpis", "Gets the KPIs that enrich the profile Type identified by the supplied name. Enrichment happens through participants of the Interaction on an Interaction KPI and through Relationships for Profile KPIs.", "Profiles_GetEnrichingKpis", hubScopeSchema.extend({ profileName }), (c, i) => c.getEnrichingKpis(i)),
+  tool("profiles_get_enriching_kpis", "Gets the KPIs that enrich the profile Type identified by the supplied name.", "Profiles_GetEnrichingKpis", hubScopeSchema.extend({ profileName }), (c, i) => c.getEnrichingKpis(i)),
   tool("relationship_links_list_by_hub", "Gets all relationship links in the hub.", "RelationshipLinks_ListByHub", hubScopeSchema, (c, i) => c.listRelationshipLinks(i)),
   tool("relationship_links_delete", "Deletes a relationship link within a hub.", "RelationshipLinks_Delete", hubScopeSchema.extend({ relationshipLinkName }), (c, i) => c.deleteRelationshipLink(i)),
   tool("relationship_links_get", "Gets information about the specified relationship Link.", "RelationshipLinks_Get", hubScopeSchema.extend({ relationshipLinkName }), (c, i) => c.getRelationshipLink(i)),
