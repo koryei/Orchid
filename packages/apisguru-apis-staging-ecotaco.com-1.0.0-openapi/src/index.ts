@@ -3,6 +3,11 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  isCredentialKey,
+  isDangerousKey,
+  redactPayload,
+  redactSecrets,
+  sanitizePayload,
   type AccountInput,
   type Address,
   type CallOptions,
@@ -51,11 +56,15 @@ export {
   type UserEnvelope,
 } from "./client";
 
+export { TokenRefresher, createTokenRefresher, type TokenRefresherOptions } from "./auth";
+
 export {
+  MCP_INPUT_LIMITS,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  inspectToolInput,
   type McpServer,
   type McpTextContent,
   type McpTool,

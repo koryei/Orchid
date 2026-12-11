@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type RequestOptions } from "./client";
+import { ApiError, OrchidClient, redactSecrets, type RequestOptions } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,75 +36,86 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-staging-ecotaco.com-1.0.0-openapi";
 const SERVER_VERSION = "1.0.0";
 
-const acceptSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Accept header value, e.g. application/json");
+/** Hard limits enforced before a tool input reaches a Zod schema. */
+export const MCP_INPUT_LIMITS = {
+  maxDepth: 12,
+  maxNodes: 20_000,
+  maxStringLength: 4_096,
+} as const;
 
-const languageSchema = z
-  .string()
-  .min(2)
-  .max(5)
-  .optional()
-  .describe("Accept-Language header value: en or fr");
+const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_TEXT = 512;
 
-const idSchema = z.number().int().positive().describe("Numeric resource identifier");
+interface InspectionBudget {
+  nodes: number;
+}
 
-const contactSchema = z
-  .object({
-    email: z.string().optional(),
-    first_name: z.string().optional(),
-    last_name: z.string().optional(),
-    phone: z.string().optional(),
-  })
-  .strict();
-
-const pointSchema = z
-  .object({
-    latitude: z.number(),
-    longitude: z.number(),
-    type_point: z.enum(["start", "end"]),
-    address: z.string().optional(),
-    address_complement: z.string().optional(),
-    postal_code: z.number().int().optional(),
-    city: z.string().optional(),
-    country: z.string().optional(),
-    user_input: z.string().optional(),
-    catchement_areas_id: z.array(z.number().int()).optional(),
-    comment: z.string().optional(),
-    contacts: z.array(contactSchema).optional(),
-  })
-  .strict();
-
-const passengerSchema = z
-  .object({
-    main: z.boolean(),
-    first_name: z.string().optional(),
-    name: z.string().optional(),
-    phone: z.string().optional(),
-    email: z.string().email().optional(),
-    user_id: z.number().int().optional(),
-    company_relation: z.union([z.number().int(), z.string()]).optional(),
-    register: z.union([z.number().int(), z.boolean()]).optional(),
-  })
-  .strict();
-
-const pageSchema = z.number().int().min(1).describe("Number of the page to load");
-const perPageSchema = z.number().int().min(1).describe("Number of items per page to load");
+/**
+ * Walk an untrusted tool input once, rejecting prototype-polluting keys and
+ * oversized or deeply nested documents before any schema runs.
+ */
+export function inspectToolInput(
+  value: unknown,
+  depth = 0,
+  budget: InspectionBudget = { nodes: MCP_INPUT_LIMITS.maxNodes }
+): string | null {
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    return "Input exceeds the size limit";
+  }
+  if (depth > MCP_INPUT_LIMITS.maxDepth) {
+    return "Input nesting is too deep";
+  }
+  if (typeof value === "string") {
+    return value.length > MCP_INPUT_LIMITS.maxStringLength ? "Input string exceeds the size limit" : null;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const problem = inspectToolInput(entry, depth + 1, budget);
+      if (problem) {
+        return problem;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    for (const key of Object.keys(source)) {
+      if (POLLUTION_KEYS.has(key)) {
+        return "Prototype pollution key rejected";
+      }
+      const problem = inspectToolInput(source[key], depth + 1, budget);
+      if (problem) {
+        return problem;
+      }
+    }
+  }
+  return null;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = data === undefined ? "OK" : typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+function failure(message: string): McpToolResult {
+  return { content: [{ type: "text", text: redactSecrets(message) }], isError: true };
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `${error.status}: ${error.message}`;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Unknown error";
+}
+
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+    .join("; ");
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -112,16 +123,18 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const rejection = inspectToolInput(input);
+  if (rejection) {
+    return failure(rejection);
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return failure(describeIssues(parsed.error));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return failure(describeError(error));
   }
 }
 
@@ -136,94 +149,168 @@ function headersOf(input: { accept?: string; acceptLanguage?: string }): Request
   return options;
 }
 
+const headerText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\r\n]/.test(value), "Header value must not contain CRLF");
+
+const acceptSchema = headerText(128).optional().describe("Accept header value, e.g. application/json");
+
+const languageSchema = z
+  .string()
+  .min(2)
+  .max(5)
+  .regex(/^[A-Za-z-]+$/)
+  .optional()
+  .describe("Accept-Language header value: en or fr");
+
+const idSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER)
+  .describe("Numeric resource identifier");
+
+const text = (max = MAX_TEXT) => z.string().max(max);
+
+const emailSchema = z.string().max(254).email();
+
+const contactSchema = z
+  .object({
+    email: emailSchema.optional(),
+    first_name: text(128).optional(),
+    last_name: text(128).optional(),
+    phone: text(32).optional(),
+  })
+  .strict();
+
+const pointSchema = z
+  .object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    type_point: z.enum(["start", "end"]),
+    address: text().optional(),
+    address_complement: text().optional(),
+    postal_code: z.number().int().optional(),
+    city: text(128).optional(),
+    country: text(128).optional(),
+    user_input: text().optional(),
+    catchement_areas_id: z.array(z.number().int()).max(64).optional(),
+    comment: text().optional(),
+    contacts: z.array(contactSchema).max(16).optional(),
+  })
+  .strict();
+
+const passengerSchema = z
+  .object({
+    main: z.boolean(),
+    first_name: text(128).optional(),
+    name: text(128).optional(),
+    phone: text(32).optional(),
+    email: emailSchema.optional(),
+    user_id: z.number().int().optional(),
+    company_relation: z.union([z.number().int(), text(64)]).optional(),
+    register: z.union([z.number().int(), z.boolean()]).optional(),
+  })
+  .strict();
+
+const paymentSchema = z
+  .record(text(64), z.union([text(256), z.number(), z.boolean(), z.null()]))
+  .describe("Payment hash");
+
+const pageSchema = z.number().int().min(1).max(10_000).describe("Number of the page to load");
+const perPageSchema = z.number().int().min(1).max(100).describe("Number of items per page to load");
+
 const headerFields = { accept: acceptSchema, acceptLanguage: languageSchema };
 
 const rootSchema = z.object({ ...headerFields }).strict().describe("No required parameters");
 
 const versionSchema = z
-  .object({ version: z.string().min(1).describe("Ecotaco API version, e.g. v2"), ...headerFields })
+  .object({ version: text(16).min(1).describe("Ecotaco API version, e.g. v2"), ...headerFields })
   .strict();
 
 const accountCreateSchema = z
   .object({
-    email: z.string().email().optional(),
-    password: z.string().min(1).optional(),
-    password_confirmation: z.string().min(1).optional(),
-    first_name: z.string().optional(),
-    name: z.string().optional(),
-    phone: z.string().optional(),
-    language: z.string().optional(),
+    email: emailSchema.optional(),
+    password: text(256).min(1).optional(),
+    password_confirmation: text(256).min(1).optional(),
+    first_name: text(128).optional(),
+    name: text(128).optional(),
+    phone: text(32).optional(),
+    language: text(16).optional(),
     newsletter: z.boolean().optional(),
-    application_key: z.string().min(1).optional().describe("Application key issued by Ecota.co"),
-    birth_date: z.string().optional(),
-    avatar_url: z.string().optional(),
+    application_key: text(256).min(1).optional().describe("Application key issued by Ecota.co"),
+    birth_date: text(32).optional(),
+    avatar_url: text(512).optional(),
     ...headerFields,
   })
   .strict();
 
 const accountUpdateSchema = z
   .object({
-    auth_token: z.string().min(1).optional(),
-    first_name: z.string().optional(),
-    name: z.string().optional(),
-    phone: z.string().optional(),
-    language: z.string().optional(),
+    auth_token: text(512).min(1).optional(),
+    first_name: text(128).optional(),
+    name: text(128).optional(),
+    phone: text(32).optional(),
+    language: text(16).optional(),
     newsletter: z.boolean().optional(),
-    birth_date: z.string().optional(),
+    birth_date: text(32).optional(),
     ...headerFields,
   })
   .strict();
 
 const forgetPasswordSchema = z
-  .object({ email: z.string().email().describe("Email of the account"), ...headerFields })
+  .object({ email: emailSchema.describe("Email of the account"), ...headerFields })
   .strict();
 
 const paymentMethodsSchema = z.object({ ...headerFields }).strict();
 
 const settingsSchema = z
   .object({
-    language: z.string().optional(),
+    language: text(16).optional(),
     newsletter: z.boolean().optional(),
-    phone: z.string().optional(),
-    first_name: z.string().optional(),
-    name: z.string().optional(),
+    phone: text(32).optional(),
+    first_name: text(128).optional(),
+    name: text(128).optional(),
     ...headerFields,
   })
   .strict();
 
 const signInSchema = z
   .object({
-    email: z.string().email(),
-    password: z.string().min(1),
-    application_key: z.string().min(1).optional().describe("Application key issued by Ecota.co"),
+    email: emailSchema,
+    password: text(256).min(1),
+    application_key: text(256).min(1).optional().describe("Application key issued by Ecota.co"),
     ...headerFields,
   })
   .strict();
 
 const updatePasswordSchema = z
   .object({
-    password: z.string().min(1),
-    password_confirmation: z.string().min(1).optional(),
-    current_password: z.string().min(1).optional(),
-    auth_token: z.string().min(1).optional(),
+    password: text(256).min(1),
+    password_confirmation: text(256).min(1).optional(),
+    current_password: text(256).min(1).optional(),
+    auth_token: text(512).min(1).optional(),
     ...headerFields,
   })
   .strict();
 
 const autocompleteSchema = z
   .object({
-    search: z.string().min(3).describe("Search text (more than 3 characters)"),
-    latitude: z.number().optional(),
-    longitude: z.number().optional(),
+    search: text(128).min(3).describe("Search text (more than 3 characters)"),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     ...headerFields,
   })
   .strict();
 
 const placeDetailsSchema = z
   .object({
-    reference: z.string().min(1).describe("Place reference returned by the autocomplete endpoint"),
-    latitude: z.number().optional(),
-    longitude: z.number().optional(),
+    reference: text(256).min(1).describe("Place reference returned by the autocomplete endpoint"),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     ...headerFields,
   })
   .strict();
@@ -249,27 +336,29 @@ const productSchema = z
 const promotionalCodesSchema = z.object({ ...headerFields }).strict();
 
 const addPromotionalCodeSchema = z
-  .object({ code: z.string().min(1).describe("Promotional code to attach"), accept: acceptSchema })
+  .object({ code: text(64).min(1).describe("Promotional code to attach"), accept: acceptSchema })
   .strict();
 
-const ridesListSchema = z.object({
-  page: pageSchema,
-  per_page: perPageSchema,
-  ...headerFields,
-});
+const ridesListSchema = z
+  .object({
+    page: pageSchema,
+    per_page: perPageSchema,
+    ...headerFields,
+  })
+  .strict();
 
 const createRideSchema = z
   .object({
-    requested_start: z.string().optional().describe("Requested date of the ride (ISO 8601)"),
-    flight_number: z.string().optional(),
-    train_number: z.string().optional(),
+    requested_start: text(32).optional().describe("Requested date of the ride (ISO 8601)"),
+    flight_number: text(32).optional(),
+    train_number: text(32).optional(),
     nb_passengers: z.number().int().min(1).max(8).optional(),
     pick_up_or_tacking_out: z.boolean().optional(),
-    comment: z.string().optional(),
-    points: z.array(pointSchema).optional().describe("Start and end points of the ride"),
-    passengers: z.array(passengerSchema).optional().describe("Passengers, one with main: true"),
+    comment: text(1_024).optional(),
+    points: z.array(pointSchema).max(16).optional().describe("Start and end points of the ride"),
+    passengers: z.array(passengerSchema).max(16).optional().describe("Passengers, one with main: true"),
     product_id: z.number().int().optional(),
-    promotional_code: z.string().optional(),
+    promotional_code: text(64).optional(),
     ...headerFields,
   })
   .strict();
@@ -286,9 +375,13 @@ const reserveRideSchema = z
   .object({
     id: idSchema.describe("Numeric id of Ride"),
     booking_user_id: z.number().int().optional(),
-    payment: z.record(z.string(), z.unknown()).optional().describe("Payment hash"),
+    payment: paymentSchema.optional(),
     ...headerFields,
   })
+  .strict();
+
+const createRideToolSchema = createRideSchema
+  .extend({ page: pageSchema, per_page: perPageSchema })
   .strict();
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -560,16 +653,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/rides?page={page}&per_page={per_page}",
       operationId: "createRide",
-      inputSchema: createRideSchema.extend({ page: pageSchema, per_page: perPageSchema }).strict(),
+      inputSchema: createRideToolSchema,
       handler: (input) =>
-        run(
-          createRideSchema.extend({ page: pageSchema, per_page: perPageSchema }).strict(),
-          input,
-          async (parsed) => {
-            const { accept, acceptLanguage, page, per_page, ...body } = parsed;
-            return client.createRide(body, { page, perPage: per_page }, headersOf({ accept, acceptLanguage }));
-          }
-        ),
+        run(createRideToolSchema, input, async (parsed) => {
+          const { accept, acceptLanguage, page, per_page, ...body } = parsed;
+          return client.createRide(
+            body,
+            { page, perPage: per_page },
+            headersOf({ accept, acceptLanguage })
+          );
+        }),
     },
     {
       name: "get_ride",

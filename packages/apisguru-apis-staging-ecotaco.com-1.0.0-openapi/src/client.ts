@@ -4,6 +4,9 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { redactPayload } from "./redact";
+
+export { isCredentialKey, redactPayload, redactSecrets } from "./redact";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -494,10 +497,86 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.ecota.co/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const MAX_RESPONSE_BYTES = 1_000_000;
+const MAX_PAYLOAD_DEPTH = 32;
+const MAX_PAYLOAD_NODES = 20_000;
+const MAX_STRING_LENGTH = 65_536;
+const MAX_PAYLOAD_CHARS = 1_000_000;
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 
-function sanitizeHeaderValue(value: string): string {
+/** True when a key could be used for prototype pollution. */
+export function isDangerousKey(key: string): boolean {
+  return DANGEROUS_KEYS.has(key);
+}
+
+function headerValue(value: string, label = "header"): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error(`Invalid CRLF sequence in ${label} value`);
+  }
+  return value;
+}
+
+function pathValue(value: string | number): string {
+  const text = String(value);
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    decoded = text;
+  }
+  const probe = decoded.replace(/\\/g, "/").toLowerCase();
+  if (
+    decoded.includes("\0") ||
+    /[\r\n]/.test(decoded) ||
+    probe.includes("..") ||
+    probe.includes("%2e%2e") ||
+    probe.includes("%2f") ||
+    probe.includes("%5c")
+  ) {
+    throw new Error("Path traversal blocked in path parameter");
+  }
+  return text;
+}
+
+/**
+ * Recursively strip prototype-polluting keys and enforce size limits on a
+ * request payload before it is serialised.
+ */
+export function sanitizePayload(
+  value: unknown,
+  depth = 0,
+  budget: { nodes: number } = { nodes: MAX_PAYLOAD_NODES }
+): unknown {
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw new Error("Payload node budget exceeded");
+  }
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_STRING_LENGTH) {
+      throw new Error("Payload string exceeds the size limit");
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1, budget));
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const target: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        continue;
+      }
+      target[key] = sanitizePayload(source[key], depth + 1, budget);
+    }
+    return target;
   }
   return value;
 }
@@ -512,13 +591,16 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new ApiError("Response body exceeds the size limit", ok ? 200 : 413, undefined);
+  }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 200));
     }
-    return text;
+    return text.slice(0, 200);
   }
 }
 
@@ -539,7 +621,7 @@ export class OrchidClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? {};
+    this.headers = { ...(options.headers ?? {}) };
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -565,14 +647,21 @@ export class OrchidClient {
         if (value === undefined) {
           throw new Error(`Missing path parameter: ${key}`);
         }
-        return encodeURIComponent(String(value));
+        return encodeURIComponent(pathValue(value));
       })
       .join("/");
 
+    if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(rendered) || rendered.startsWith("//")) {
+      throw new Error("Absolute URL injection blocked in path template");
+    }
+
     const base = this.baseUrl.replace(/\/+$/, "");
     const url = new URL(`${base}${rendered}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.username || url.password) {
+      throw new Error("Credentials are not allowed in the base URL");
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
@@ -599,6 +688,9 @@ export class OrchidClient {
     }
 
     for (const [key, value] of Object.entries(query)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error("Prototype pollution blocked in query parameter");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -612,16 +704,19 @@ export class OrchidClient {
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(headerValue(key, "header name"), headerValue(value));
     }
-    headers.set("Accept", options.accept ?? "application/json");
+    headers.set("Accept", headerValue(options.accept ?? "application/json", "Accept"));
     if (options.acceptLanguage) {
-      headers.set("Accept-Language", sanitizeHeaderValue(options.acceptLanguage));
+      headers.set("Accept-Language", headerValue(options.acceptLanguage, "Accept-Language"));
     }
     let payload: string | undefined;
     if (options.body !== undefined) {
       headers.set("Content-Type", "application/json");
-      payload = JSON.stringify(options.body);
+      payload = JSON.stringify(sanitizePayload(options.body));
+      if (payload.length > MAX_PAYLOAD_CHARS) {
+        throw new Error("Payload exceeds the size limit");
+      }
     }
 
     let lastError: unknown = null;
@@ -645,7 +740,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${pathTemplate}`,
+          response.status,
+          redactPayload(parsed)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
