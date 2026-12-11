@@ -5,6 +5,18 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  FORBIDDEN_KEYS,
+  MAX_QUERY_VALUE,
+  assertHeader,
+  assertPayloadSize,
+  assertSafeJson,
+  hasControlChars,
+  redact,
+  safeSegment,
+  safeToken,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -435,17 +447,6 @@ const DEFAULT_API_VERSION = "2019-04-15";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const JSON_TYPE = "application/json";
 
-function segment(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -481,6 +482,9 @@ export class OrchidClient {
     this.m = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
     this.f = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.h)) {
+      assertHeader(name, value);
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -489,12 +493,15 @@ export class OrchidClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (hasControlChars(base.href) || base.username !== "" || base.password !== "") {
+      throw new Error("Unsafe base URL");
+    }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return segment(value);
+      return safeSegment(value);
     });
     const prefix = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
@@ -502,8 +509,15 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.includes(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (text.length > MAX_QUERY_VALUE || hasControlChars(text)) {
+          throw new Error(`Unsafe query parameter: ${key}`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -765,7 +779,8 @@ export class OrchidClient {
   }
 
   private async token(): Promise<string | undefined> {
-    return typeof this.k === "function" ? await this.k() : this.k;
+    const raw = typeof this.k === "function" ? await this.k() : this.k;
+    return raw === undefined ? undefined : safeToken(raw);
   }
 
   private delay(response: Response, attempt: number): number {
@@ -784,22 +799,27 @@ export class OrchidClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(path, params, { "api-version": options.apiVersion ?? this.v });
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+      payload = JSON.stringify(body);
+      assertPayloadSize(payload);
+    }
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
+      let secret: string | undefined;
       try {
         const headers = new Headers(this.h);
         headers.set("Accept", JSON_TYPE);
-        const token = await this.token();
-        if (token) {
-          headers.set("Authorization", `Bearer ${token}`);
+        secret = await this.token();
+        if (secret) {
+          headers.set("Authorization", `Bearer ${secret}`);
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", JSON_TYPE);
-          payload = JSON.stringify(body);
         }
         const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
@@ -809,9 +829,9 @@ export class OrchidClient {
             parsed = JSON.parse(text);
           } catch {
             if (response.ok) {
-              throw new ApiError("Malformed JSON response", response.status, text);
+              throw new ApiError("Malformed JSON response", response.status, null);
             }
-            parsed = text;
+            parsed = null;
           }
         }
         if (response.ok) {
@@ -824,6 +844,9 @@ export class OrchidClient {
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.m) {
+          if (error instanceof Error && !(error instanceof ApiError)) {
+            throw new Error(redact(error.message, secret));
+          }
           throw error;
         }
         await sleep(this.d * (attempt + 1));
