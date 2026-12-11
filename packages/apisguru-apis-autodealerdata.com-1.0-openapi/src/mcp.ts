@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, type EndpointSpec, type QueryParams } from "./client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, redact, type EndpointSpec, type QueryParams } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,22 +46,27 @@ function operation(operationId: string): EndpointSpec {
   return found;
 }
 
-function obj<T extends z.ZodRawShape>(fields: T): z.ZodObject<T, "strict"> {
+/**
+ * Strict object schema: unknown keys are rejected, every string is bounded so
+ * an oversized payload cannot be validated, and the parsed value is a fresh
+ * plain object (Zod never assigns an attacker key onto a prototype).
+ */
+export function obj<T extends z.ZodRawShape>(fields: T): z.ZodObject<T, "strict"> {
   return z.object(fields).strict();
 }
 
-const jwt = z.string().min(1);
-const brandName = z.string().min(1);
-const regionName = z.string().min(1).optional();
-const modelName = z.string().min(1);
+const jwt = z.string().min(1).max(4096);
+const brandName = z.string().min(1).max(256);
+const regionName = z.string().min(1).max(256).optional();
+const modelName = z.string().min(1).max(256);
 const vin = z.string().min(11).max(17);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().max(32).regex(/^\d{4}-\d{2}-\d{2}$/);
 const zipCode = z.number().int().min(0);
 const dealerID = z.number().int().min(0);
 const page = z.number().int().min(1).optional();
 const newCars = z.boolean().optional();
-const apiID = z.string().min(1);
-const apiKey = z.string().min(1);
+const apiID = z.string().min(1).max(256);
+const apiKey = z.string().min(1).max(1024);
 
 const jwtFields = { jwt };
 const brandFields = { jwt, brandName };
@@ -108,7 +113,11 @@ function def<Schema extends z.ZodTypeAny>(definition: {
     resolve: (input: unknown): ResolvedCall => {
       const parsed = definition.schema.safeParse(input);
       if (!parsed.success) {
-        return { ok: false, message: `Invalid input: ${parsed.error.message}`, request: {} };
+        const issues = parsed.error.issues
+          .slice(0, 5)
+          .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+          .join("; ");
+        return { ok: false, message: `Invalid input: ${redact(issues).slice(0, 300)}`, request: {} };
       }
       return { ok: true, message: "", request: definition.call(parsed.data) };
     },
@@ -118,8 +127,9 @@ function def<Schema extends z.ZodTypeAny>(definition: {
 function failureResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -359,7 +369,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     description: "Listings active in a region over up to the last 45 days for one model.",
     schema: obj({
       jwt,
-      regionName: z.string().min(1),
+      regionName: z.string().min(1).max(256),
       modelName,
       daysBack: z.number().int().min(1).max(45).optional(),
       ...paging,
@@ -379,7 +389,14 @@ const TOOL_DEFS: readonly ToolDef[] = [
     operationId: "getListingsByRegionAndDate_listingsByRegionAndDate_get",
     name: "listings_by_region_and_date",
     description: "Region listings active within [startDate, endDate) with a maximum range of 45 days.",
-    schema: obj({ jwt, regionName: z.string().min(1), modelName, startDate: date, endDate: date, ...paging }),
+    schema: obj({
+      jwt,
+      regionName: z.string().min(1).max(256),
+      modelName,
+      startDate: date,
+      endDate: date,
+      ...paging,
+    }),
     call: (i) => ({
       query: {
         jwt: i.jwt,
@@ -424,8 +441,8 @@ const TOOL_DEFS: readonly ToolDef[] = [
     description: "Create a sub user API key that can be embedded in frontend applications.",
     schema: obj({
       ...credentials,
-      siteName: z.string().min(1).optional(),
-      endPoints: z.array(z.string().min(1)).optional(),
+      siteName: z.string().min(1).max(256).optional(),
+      endPoints: z.array(z.string().min(1).max(256)).max(64).optional(),
     }),
     call: (i) => ({
       query: { apiID: i.apiID, apiKey: i.apiKey, siteName: i.siteName },
@@ -445,21 +462,21 @@ const TOOL_DEFS: readonly ToolDef[] = [
     operationId: "getDealerSales_regionDailySales_get",
     name: "region_daily_sales",
     description: "Brand sales by region and day (day in YYYY-MM-DD format).",
-    schema: obj({ jwt, brandName, regionName: z.string().min(1), day: date }),
+    schema: obj({ jwt, brandName, regionName: z.string().min(1).max(256), day: date }),
     call: (i) => ({ query: { jwt: i.jwt, brandName: i.brandName, regionName: i.regionName, day: i.day } }),
   }),
   def({
     operationId: "getDealerSales_regionSales_get",
     name: "region_sales",
     description: "Brand sales by region and month, broken down by day (month in YYYY-MM-DD format).",
-    schema: obj({ jwt, brandName, regionName: z.string().min(1), month: date }),
+    schema: obj({ jwt, brandName, regionName: z.string().min(1).max(256), month: date }),
     call: (i) => ({ query: { jwt: i.jwt, brandName: i.brandName, regionName: i.regionName, month: i.month } }),
   }),
   def({
     operationId: "revokeSubUserKey_revokeSubUserKey_put",
     name: "revoke_sub_user_key",
     description: "Revoke a sub user API key by UUID; the action cannot be undone.",
-    schema: obj({ ...credentials, subUserKeyUUID: z.string().min(1) }),
+    schema: obj({ ...credentials, subUserKeyUUID: z.string().min(1).max(256) }),
     call: (i) => ({ query: { apiID: i.apiID, apiKey: i.apiKey, subUserKeyUUID: i.subUserKeyUUID } }),
   }),
   def({
@@ -575,7 +592,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const found = tools.find((entry) => entry.name === name);
       if (!found) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name).slice(0, 80)}` }], isError: true };
       }
       return found.handler(input);
     },

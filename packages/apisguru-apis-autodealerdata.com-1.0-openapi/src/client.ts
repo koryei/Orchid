@@ -516,9 +516,122 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.autodealerdata.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const FORBIDDEN_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection"]);
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_VALUE_LENGTH = 1_000_000;
+
+/**
+ * Parse JSON without ever handing back a live `__proto__` setter: an own
+ * `__proto__` key is re-defined as inert data on the resulting object.
+ */
+export function safeJsonParse(text: string): unknown {
+  return JSON.parse(text, (key: string, value: unknown) => {
+    if (key === "__proto__" && value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const copy: Record<string, unknown> = {};
+      for (const [inner, innerValue] of Object.entries(value as Record<string, unknown>)) {
+        Object.defineProperty(copy, inner, {
+          value: innerValue,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return copy;
+    }
+    return value;
+  });
+}
+
+/**
+ * Walk a JSON document, refusing cycles, absurd nesting, oversized values,
+ * non-finite numbers and non-JSON types. `__proto__` keys are kept as inert
+ * own data properties so no attacker object ever becomes a prototype.
+ */
+export function guardJson(value: unknown, depth = 0, budget = { nodes: 0 }, seen = new Set<unknown>()): void {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new Error("Payload rejected: too many nodes");
+  }
+  if (value === null || typeof value === "boolean") return;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error("Payload rejected: non-finite number");
+    }
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_VALUE_LENGTH) {
+      throw new Error("Payload rejected: value too long");
+    }
+    return;
+  }
+  if (typeof value !== "object") {
+    throw new Error("Payload rejected: unsupported JSON value");
+  }
+  if (depth >= MAX_DEPTH) {
+    throw new Error("Payload rejected: maximum depth exceeded");
+  }
+  if (seen.has(value)) {
+    throw new Error("Payload rejected: cyclic structure");
+  }
+  seen.add(value);
+  const children = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+  for (const child of children) {
+    guardJson(child, depth + 1, budget, seen);
+  }
+  seen.delete(value);
+}
+
+/** Remove credentials and bearer tokens from anything that may reach a log or an error. */
+export function redact(input: string): string {
+  return input
+    .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g, "[REDACTED_JWT]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/\b(jwt|apiKey|api_key|token|access_token|refresh_token|secret|password)=([^&\s"']+)/gi, "$1=[REDACTED]")
+    .replace(
+      /"((?:[A-Za-z_]*(?:key|token|secret|password|jwt)[A-Za-z_]*))"\s*:\s*"[^"]*"/gi,
+      (_match: string, name: string) => `"${name}":"[REDACTED]"`
+    );
+}
+
+/** Keep only the scalar fields of a validation detail list so no credential is echoed back. */
+function summarizeDetail(detail: unknown): unknown {
+  if (!Array.isArray(detail)) return undefined;
+  return detail.slice(0, 10).map((entry) => {
+    const item = (entry ?? {}) as Record<string, unknown>;
+    const loc = Array.isArray(item.loc) ? item.loc.map((part) => redact(String(part))).join(".") : "";
+    return { loc, msg: redact(String(item.msg ?? "")), type: redact(String(item.type ?? "")) };
+  });
+}
+
+/** A short, credential-free description of an error body. */
+function summarizeBody(body: unknown): string {
+  if (body === undefined || body === null) return "";
+  if (typeof body === "string") return redact(body).slice(0, 200);
+  if (typeof body !== "object") return redact(String(body)).slice(0, 200);
+  const record = body as Record<string, unknown>;
+  const detail = summarizeDetail(record.detail);
+  if (detail !== undefined) return `detail=${JSON.stringify(detail)}`;
+  if (typeof record.msg === "string") return `msg=${redact(record.msg)}`;
+  if (typeof record.message === "string") return `message=${redact(record.message)}`;
+  try {
+    return `body=${redact(JSON.stringify(record)).slice(0, 200)}`;
+  } catch {
+    return "body=[unserializable]";
+  }
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Invalid header name: ${name.slice(0, 40)}`);
+  }
+  return name;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -531,7 +644,17 @@ function fillPath(template: string, params: Record<string, string | number> = {}
       throw new Error(`Missing path parameter: ${name}`);
     }
     const value = String(raw);
-    if (value === "." || value === ".." || /[\\/\r\n]/.test(value)) {
+    const lowered = value.toLowerCase();
+    if (
+      value === "." ||
+      value === ".." ||
+      /[\\/\r\n\0]/.test(value) ||
+      lowered.includes("..") ||
+      lowered.includes("%2e") ||
+      lowered.includes("%2f") ||
+      lowered.includes("%5c") ||
+      lowered.includes("%00")
+    ) {
       throw new Error(`Invalid path parameter: ${name}`);
     }
     return encodeURIComponent(value);
@@ -544,15 +667,15 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
+function parseBody(text: string, ok: boolean, status: number, label: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return safeJsonParse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError(`Malformed JSON response for ${label} (status ${status})`, status, text);
     }
     return text;
   }
@@ -642,10 +765,20 @@ export class OrchidClient {
   /** Execute any operation of the API by method and path template. */
   async call<T = GenericResponse>(method: string, pathTemplate: string, req: OperationRequest = {}): Promise<T> {
     const url = this.buildUrl(fillPath(pathTemplate, req.pathParams), req.query);
+    const label = `${method} ${pathTemplate}`;
+    let body: string | undefined;
+    if (req.body !== undefined) {
+      guardJson(req.body);
+      const serialized = JSON.stringify(req.body);
+      if (serialized === undefined) {
+        throw new Error(`Unserializable request body for ${label}`);
+      }
+      body = serialized;
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (req.signal?.aborted) {
-        throw new ApiError(`Request aborted for ${method} ${pathTemplate}`, 0, req.signal.reason);
+        throw new ApiError(`Request aborted for ${label}`, 0, req.signal.reason);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -654,19 +787,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
 
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (req.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(req.body);
+          init.body = body;
         }
 
         const response = await this.fetchFn(url, init);
         const text = await readBody(response, controller.signal);
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(text, response.ok, response.status, label);
 
         if (response.ok) {
           return parsed as T;
@@ -675,13 +808,15 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        const summary = summarizeBody(parsed);
+        const suffix = summary.length > 0 ? `: ${summary}` : "";
+        throw new ApiError(`HTTP ${response.status} for ${label}${suffix}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         if (isAbortLike(error, controller.signal)) {
-          throw new ApiError(`Request aborted for ${method} ${pathTemplate}`, 0, error);
+          throw new ApiError(`Request aborted for ${label}`, 0, error);
         }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
@@ -694,7 +829,7 @@ export class OrchidClient {
       }
     }
 
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(`Request failed: ${label}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
