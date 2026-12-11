@@ -1,7 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure API Management Products API
- * (`apisguru-apis-azure.com-apimanagement-apimproducts-2018-06-01-preview-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure API Management Products API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -32,389 +30,321 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const PRODUCTS_PATH =
+const P =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/products";
-const PRODUCT_PATH = `${PRODUCTS_PATH}/{productId}`;
-const PRODUCT_APIS_PATH = `${PRODUCT_PATH}/apis`;
-const PRODUCT_API_PATH = `${PRODUCT_APIS_PATH}/{apiId}`;
-const PRODUCT_GROUPS_PATH = `${PRODUCT_PATH}/groups`;
-const PRODUCT_GROUP_PATH = `${PRODUCT_GROUPS_PATH}/{groupId}`;
-const PRODUCT_POLICIES_PATH = `${PRODUCT_PATH}/policies`;
-const PRODUCT_POLICY_PATH = `${PRODUCT_POLICIES_PATH}/{policyId}`;
-const PRODUCT_SUBSCRIPTIONS_PATH = `${PRODUCT_PATH}/subscriptions`;
-const PRODUCT_TAGS_PATH = `${PRODUCT_PATH}/tags`;
-const PRODUCT_TAG_PATH = `${PRODUCT_TAGS_PATH}/{tagId}`;
+const PRODUCT = P + "/{productId}";
+const APIS = PRODUCT + "/apis";
+const API = APIS + "/{apiId}";
+const GROUPS = PRODUCT + "/groups";
+const GROUP = GROUPS + "/{groupId}";
+const POLICIES = PRODUCT + "/policies";
+const POLICY = POLICIES + "/{policyId}";
+const SUBSCRIPTIONS = PRODUCT + "/subscriptions";
+const TAGS = PRODUCT + "/tags";
+const TAG = TAGS + "/{tagId}";
+
+/**
+ * Every operation of the OpenAPI document as one compact row:
+ * `[method, path, operationId, sdkMethodName, requiresIfMatch]`.
+ */
+type Row = readonly [string, string, string, string, 1?];
+
+/** Operation table shared by the SDK client and the MCP server. */
+export const OPERATIONS: readonly Row[] = [
+  ["GET", P, "Product_ListByService", "productListByService"],
+  ["DELETE", PRODUCT, "Product_Delete", "productDelete", 1],
+  ["GET", PRODUCT, "Product_Get", "productGet"],
+  ["HEAD", PRODUCT, "Product_GetEntityTag", "productGetEntityTag"],
+  ["PATCH", PRODUCT, "Product_Update", "productUpdate"],
+  ["PUT", PRODUCT, "Product_CreateOrUpdate", "productCreateOrUpdate"],
+  ["GET", APIS, "ProductApi_ListByProduct", "productApiListByProduct"],
+  ["DELETE", API, "ProductApi_Delete", "productApiDelete"],
+  ["HEAD", API, "ProductApi_CheckEntityExists", "productApiCheckEntityExists"],
+  ["PUT", API, "ProductApi_CreateOrUpdate", "productApiCreateOrUpdate"],
+  ["GET", GROUPS, "ProductGroup_ListByProduct", "productGroupListByProduct"],
+  ["DELETE", GROUP, "ProductGroup_Delete", "productGroupDelete"],
+  ["HEAD", GROUP, "ProductGroup_CheckEntityExists", "productGroupCheckEntityExists"],
+  ["PUT", GROUP, "ProductGroup_CreateOrUpdate", "productGroupCreateOrUpdate"],
+  ["GET", POLICIES, "ProductPolicy_ListByProduct", "productPolicyListByProduct"],
+  ["DELETE", POLICY, "ProductPolicy_Delete", "productPolicyDelete"],
+  ["GET", POLICY, "ProductPolicy_Get", "productPolicyGet"],
+  ["HEAD", POLICY, "ProductPolicy_GetEntityTag", "productPolicyGetEntityTag"],
+  ["PUT", POLICY, "ProductPolicy_CreateOrUpdate", "productPolicyCreateOrUpdate"],
+  ["GET", SUBSCRIPTIONS, "ProductSubscriptions_List", "productSubscriptionsList"],
+  ["GET", TAGS, "Tag_ListByProduct", "tagListByProduct"],
+  ["DELETE", TAG, "Tag_DetachFromProduct", "tagDetachFromProduct"],
+  ["GET", TAG, "Tag_GetByProduct", "tagGetByProduct"],
+  ["HEAD", TAG, "Tag_GetEntityStateByProduct", "tagGetEntityStateByProduct"],
+  ["PUT", TAG, "Tag_AssignToProduct", "tagAssignToProduct"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: PRODUCTS_PATH, operationId: "Product_ListByService" },
-  { method: "DELETE", path: PRODUCT_PATH, operationId: "Product_Delete" },
-  { method: "GET", path: PRODUCT_PATH, operationId: "Product_Get" },
-  { method: "HEAD", path: PRODUCT_PATH, operationId: "Product_GetEntityTag" },
-  { method: "PATCH", path: PRODUCT_PATH, operationId: "Product_Update" },
-  { method: "PUT", path: PRODUCT_PATH, operationId: "Product_CreateOrUpdate" },
-  { method: "GET", path: PRODUCT_APIS_PATH, operationId: "ProductApi_ListByProduct" },
-  { method: "DELETE", path: PRODUCT_API_PATH, operationId: "ProductApi_Delete" },
-  { method: "HEAD", path: PRODUCT_API_PATH, operationId: "ProductApi_CheckEntityExists" },
-  { method: "PUT", path: PRODUCT_API_PATH, operationId: "ProductApi_CreateOrUpdate" },
-  { method: "GET", path: PRODUCT_GROUPS_PATH, operationId: "ProductGroup_ListByProduct" },
-  { method: "DELETE", path: PRODUCT_GROUP_PATH, operationId: "ProductGroup_Delete" },
-  { method: "HEAD", path: PRODUCT_GROUP_PATH, operationId: "ProductGroup_CheckEntityExists" },
-  { method: "PUT", path: PRODUCT_GROUP_PATH, operationId: "ProductGroup_CreateOrUpdate" },
-  { method: "GET", path: PRODUCT_POLICIES_PATH, operationId: "ProductPolicy_ListByProduct" },
-  { method: "DELETE", path: PRODUCT_POLICY_PATH, operationId: "ProductPolicy_Delete" },
-  { method: "GET", path: PRODUCT_POLICY_PATH, operationId: "ProductPolicy_Get" },
-  { method: "HEAD", path: PRODUCT_POLICY_PATH, operationId: "ProductPolicy_GetEntityTag" },
-  { method: "PUT", path: PRODUCT_POLICY_PATH, operationId: "ProductPolicy_CreateOrUpdate" },
-  { method: "GET", path: PRODUCT_SUBSCRIPTIONS_PATH, operationId: "ProductSubscriptions_List" },
-  { method: "GET", path: PRODUCT_TAGS_PATH, operationId: "Tag_ListByProduct" },
-  { method: "DELETE", path: PRODUCT_TAG_PATH, operationId: "Tag_DetachFromProduct" },
-  { method: "GET", path: PRODUCT_TAG_PATH, operationId: "Tag_GetByProduct" },
-  { method: "HEAD", path: PRODUCT_TAG_PATH, operationId: "Tag_GetEntityStateByProduct" },
-  { method: "PUT", path: PRODUCT_TAG_PATH, operationId: "Tag_AssignToProduct" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
-
 /** Supplies a fresh OAuth access token; may resolve asynchronously. */
 export type TokenProvider = () => string | Promise<string>;
-
 /** Product publication state. */
 export type ProductState = "notPublished" | "published";
-
 /** Policy content format. */
 export type PolicyContentFormat = "xml" | "xml-link" | "rawxml" | "rawxml-link";
 
 /** Product entity base parameters. */
 export interface ProductEntityBaseProperties {
-  readonly approvalRequired?: boolean;
-  readonly description?: string;
-  readonly state?: ProductState;
-  readonly subscriptionRequired?: boolean;
-  readonly subscriptionsLimit?: number;
-  readonly terms?: string;
+  approvalRequired?: boolean;
+  description?: string;
+  state?: ProductState;
+  subscriptionRequired?: boolean;
+  subscriptionsLimit?: number;
+  terms?: string;
 }
-
 /** Product profile. */
 export interface ProductProfile {
-  readonly displayName?: string;
+  displayName?: string;
 }
-
 /** Product contract properties. */
 export interface ProductContractProperties extends ProductEntityBaseProperties, ProductProfile {}
-
 /** Product details contract. */
 export interface ProductContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: ProductContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: ProductContractProperties;
 }
-
 /** Paged product list representation. */
 export interface ProductCollection {
-  readonly value?: readonly ProductContract[];
-  readonly nextLink?: string;
+  value?: readonly ProductContract[];
+  nextLink?: string;
 }
-
 /** Api version set of an API. */
 export interface ApiVersionSetContract {
-  readonly description?: string;
-  readonly id?: string;
-  readonly versionHeaderName?: string;
-  readonly versionQueryName?: string;
-  readonly versioningScheme?: "Segment" | "Query" | "Header";
+  description?: string;
+  id?: string;
+  versionHeaderName?: string;
+  versionQueryName?: string;
+  versioningScheme?: "Segment" | "Query" | "Header";
 }
-
 /** API contract properties. */
 export interface ApiContractProperties {
-  readonly apiRevision?: string;
-  readonly apiRevisionDescription?: string;
-  readonly apiVersion?: string;
-  readonly apiVersionDescription?: string;
-  readonly apiVersionSetId?: string;
-  readonly description?: string;
-  readonly displayName?: string;
-  readonly isCurrent?: boolean;
-  readonly isOnline?: boolean;
-  readonly path?: string;
-  readonly protocols?: readonly string[];
-  readonly serviceUrl?: string;
-  readonly subscriptionRequired?: boolean;
-  readonly type?: "http" | "soap";
-  readonly apiVersionSet?: ApiVersionSetContract;
+  apiRevision?: string;
+  apiRevisionDescription?: string;
+  apiVersion?: string;
+  apiVersionDescription?: string;
+  apiVersionSetId?: string;
+  description?: string;
+  displayName?: string;
+  isCurrent?: boolean;
+  isOnline?: boolean;
+  path?: string;
+  protocols?: readonly string[];
+  serviceUrl?: string;
+  subscriptionRequired?: boolean;
+  type?: "http" | "soap";
+  apiVersionSet?: ApiVersionSetContract;
 }
-
 /** API details contract. */
 export interface ApiContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: ApiContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: ApiContractProperties;
 }
-
 /** Paged API list representation. */
 export interface ApiCollection {
-  readonly value?: readonly ApiContract[];
-  readonly nextLink?: string;
+  value?: readonly ApiContract[];
+  nextLink?: string;
 }
-
 /** Group contract properties. */
 export interface GroupContractProperties {
-  readonly builtIn?: boolean;
-  readonly description?: string;
-  readonly displayName?: string;
-  readonly externalId?: string;
-  readonly type?: "custom" | "system" | "external";
+  builtIn?: boolean;
+  description?: string;
+  displayName?: string;
+  externalId?: string;
+  type?: "custom" | "system" | "external";
 }
-
 /** Group contract details. */
 export interface GroupContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: GroupContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: GroupContractProperties;
 }
-
 /** Paged group list representation. */
 export interface GroupCollection {
-  readonly value?: readonly GroupContract[];
-  readonly nextLink?: string;
+  value?: readonly GroupContract[];
+  nextLink?: string;
 }
-
 /** Policy contract properties. */
 export interface PolicyContractProperties {
-  readonly contentFormat?: PolicyContentFormat;
-  readonly policyContent?: string;
+  contentFormat?: PolicyContentFormat;
+  policyContent?: string;
 }
-
 /** Policy contract details. */
 export interface PolicyContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: PolicyContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: PolicyContractProperties;
 }
-
 /** Paged policy list representation. */
 export interface PolicyCollection {
-  readonly value?: readonly PolicyContract[];
-  readonly nextLink?: string;
+  value?: readonly PolicyContract[];
+  nextLink?: string;
 }
-
 /** Subscription contract properties. */
 export interface SubscriptionContractProperties {
-  readonly allowTracing?: boolean;
-  readonly createdDate?: string;
-  readonly displayName?: string;
-  readonly endDate?: string;
-  readonly expirationDate?: string;
-  readonly notificationDate?: string;
-  readonly ownerId?: string;
-  readonly primaryKey?: string;
-  readonly scope?: string;
-  readonly secondaryKey?: string;
-  readonly startDate?: string;
-  readonly state?: "suspended" | "active" | "expired" | "submitted" | "rejected" | "cancelled";
-  readonly stateComment?: string;
+  allowTracing?: boolean;
+  createdDate?: string;
+  displayName?: string;
+  endDate?: string;
+  expirationDate?: string;
+  notificationDate?: string;
+  ownerId?: string;
+  primaryKey?: string;
+  scope?: string;
+  secondaryKey?: string;
+  startDate?: string;
+  state?: "suspended" | "active" | "expired" | "submitted" | "rejected" | "cancelled";
+  stateComment?: string;
 }
-
 /** Subscription details contract. */
 export interface SubscriptionContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: SubscriptionContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: SubscriptionContractProperties;
 }
-
 /** Paged subscription list representation. */
 export interface SubscriptionCollection {
-  readonly value?: readonly SubscriptionContract[];
-  readonly nextLink?: string;
+  value?: readonly SubscriptionContract[];
+  nextLink?: string;
 }
-
 /** Tag contract properties. */
 export interface TagContractProperties {
-  readonly displayName?: string;
+  displayName?: string;
 }
-
 /** Tag contract details. */
 export interface TagContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly properties?: TagContractProperties;
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: TagContractProperties;
 }
-
 /** Paged tag list representation. */
 export interface TagCollection {
-  readonly value?: readonly TagContract[];
-  readonly nextLink?: string;
+  value?: readonly TagContract[];
+  nextLink?: string;
 }
-
 /** Error field contract. */
 export interface ErrorFieldContract {
-  readonly code?: string;
-  readonly message?: string;
-  readonly target?: string;
+  code?: string;
+  message?: string;
+  target?: string;
 }
-
 /** Error body contract. */
 export interface ErrorBodyContract {
-  readonly code?: string;
-  readonly details?: readonly ErrorFieldContract[];
-  readonly message?: string;
+  code?: string;
+  details?: readonly ErrorFieldContract[];
+  message?: string;
 }
-
 /** Error response. */
 export interface ErrorResponse {
-  readonly error?: ErrorBodyContract;
+  error?: ErrorBodyContract;
 }
-
 /** Normalized result for operations with no JSON payload. */
 export interface OperationResult {
-  readonly status: number;
-  readonly etag: string | null;
+  status: number;
+  etag: string | null;
 }
 
 /** Path parameters shared by every operation of this API. */
 export interface ServicePathParams {
-  /** The name of the resource group. */
   resourceGroupName: string;
-  /** The name of the API Management service. */
   serviceName: string;
-  /** Version of the API to be used with the client request. */
   apiVersion?: string;
 }
-
 /** OData paging parameters shared by list operations. */
 export interface PagingParams {
-  /** OData filter expression. */
   filter?: string;
-  /** Number of records to return (minimum 1). */
   top?: number;
-  /** Number of records to skip (minimum 0). */
   skip?: number;
 }
-
 /** Parameters accepted by product list operations. */
 export interface ListProductsParams extends ServicePathParams, PagingParams {
-  /** When true the response contains an array of groups visible to the product. */
   expandGroups?: boolean;
-  /** Products which are part of a specific tag. */
   tags?: string;
 }
-
 /** Parameters accepted by operations addressing a single product. */
 export interface ProductParams extends ServicePathParams {
-  /** Product identifier, unique in the service instance. */
   productId: string;
-  /** ETag of the entity, required for delete and update. */
   ifMatch?: string;
 }
-
 /** Parameters accepted by nested product collection operations. */
 export interface ProductChildListParams extends ProductParams, PagingParams {}
-
 /** Parameters accepted by operations addressing an API of a product. */
 export interface ProductApiParams extends ProductParams {
-  /** API revision identifier. */
   apiId: string;
 }
-
 /** Parameters accepted by operations addressing a group of a product. */
 export interface ProductGroupParams extends ProductParams {
-  /** Group identifier. */
   groupId: string;
 }
-
 /** Parameters accepted by operations addressing a product policy. */
 export interface ProductPolicyParams extends ProductParams {
-  /** The identifier of the policy (`policy`). */
   policyId: string;
 }
-
 /** Parameters accepted by operations addressing a tag of a product. */
 export interface ProductTagParams extends ProductParams {
-  /** Tag identifier. */
   tagId: string;
 }
-
 /** Product create/update request body. */
 export interface ProductContractBody {
-  readonly properties?: ProductContractProperties;
+  properties?: ProductContractProperties;
 }
-
 /** Parameters accepted by {@link ProductClient.productDelete}. */
 export interface DeleteProductParams extends ProductParams {
-  /** Delete existing subscriptions associated with the product or not. */
   deleteSubscriptions?: boolean;
 }
-
 /** Parameters accepted by {@link ProductClient.productUpdate}. */
 export interface UpdateProductParams extends ProductParams {
-  /** ETag of the entity. */
   ifMatch: string;
-  /** Update parameters. */
   body: ProductContractBody;
 }
-
 /** Parameters accepted by {@link ProductClient.productCreateOrUpdate}. */
 export interface CreateOrUpdateProductParams extends ProductParams {
-  /** Create or update parameters. */
   body: ProductContractBody;
 }
-
 /** Policy create/update request body. */
 export interface PolicyContractBody {
-  readonly properties?: PolicyContractProperties;
+  properties?: PolicyContractProperties;
 }
-
 /** Parameters accepted by {@link ProductClient.productPolicyCreateOrUpdate}. */
 export interface CreateOrUpdatePolicyParams extends ProductPolicyParams {
-  /** The policy contents to apply. */
   body: PolicyContractBody;
 }
-
-/** Constructor options for {@link ProductClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
-  baseUrl?: string;
-  /** Azure subscription id used to fill `{subscriptionId}`. */
-  subscriptionId?: string;
-  /** Bearer token sent in the `Authorization` header. */
-  accessToken?: string;
-  /**
-   * Single-flight OAuth refresh hook. Called at most once for any number of
-   * concurrent requests that observe an expired token; every waiter reuses the
-   * same resolved token.
-   */
-  refreshToken?: TokenProvider;
-  /** Status codes that trigger a token refresh before retrying (default `401`). */
-  refreshOnStatus?: readonly number[];
-  /** Default `api-version` query value (default `2018-06-01-preview`). */
-  apiVersion?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Maximum JSON body nesting depth accepted (default 32). */
-  maxBodyDepth?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
 /** Per-call options. */
 export interface RequestOptions {
   signal?: AbortSignal;
+}
+/** Constructor options for {@link ProductClient}. */
+export interface ClientOptions {
+  baseUrl?: string;
+  subscriptionId?: string;
+  accessToken?: string;
+  refreshToken?: TokenProvider;
+  refreshOnStatus?: readonly number[];
+  apiVersion?: string;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxRetries?: number;
+  baseDelayMs?: number;
+  maxBodyDepth?: number;
+  fetch?: FetchLike;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -430,9 +360,79 @@ export class ApiError extends Error {
   }
 }
 
+/** Loose parameter bag accepted by every generated SDK method. */
+export interface AnyParams extends ServicePathParams {
+  productId?: string;
+  apiId?: string;
+  groupId?: string;
+  policyId?: string;
+  tagId?: string;
+  ifMatch?: string;
+  filter?: string;
+  top?: number;
+  skip?: number;
+  expandGroups?: boolean;
+  tags?: string;
+  deleteSubscriptions?: boolean;
+  body?: unknown;
+}
+
+/** Payload returned by a generated SDK method. */
+export interface AnyResult {
+  id?: string;
+  name?: string;
+  nextLink?: string;
+  value?: readonly unknown[];
+  status?: number;
+  etag?: string | null;
+  properties?: {
+    displayName?: string;
+    policyContent?: string;
+    contentFormat?: string;
+    type?: string;
+  };
+}
+
+/** Typed method surface generated from {@link OPERATIONS}. */
+export interface ProductClient {
+  productListByService(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGet(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGetEntityTag(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productApiListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productApiDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productApiCheckEntityExists(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productApiCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGroupListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGroupDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGroupCheckEntityExists(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productGroupCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productPolicyListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productPolicyDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productPolicyGet(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productPolicyGetEntityTag(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productPolicyCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productSubscriptionsList(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  tagListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  tagDetachFromProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  tagGetByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  tagGetEntityStateByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  tagAssignToProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
 const DEFAULT_REFRESH_ON_STATUS: readonly number[] = [401];
+
+/** `Product_ListByService` -> `productListByService`. */
+function methodName(operationId: string): string {
+  return operationId
+    .split("_")
+    .map((part, index) => (index === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part))
+    .join("");
+}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -492,6 +492,11 @@ export class ProductClient {
     this.baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
     this.maxBodyDepth = options.maxBodyDepth ?? 32;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const slots = this as unknown as Record<string, unknown>;
+    for (const [method, path, operationId, name, ifMatch] of OPERATIONS) {
+      slots[name] = (params: AnyParams, call: RequestOptions = {}) =>
+        this.invoke(method, path, name, ifMatch === 1, params, call);
+    }
   }
 
   /** Currently held bearer token, if any. */
@@ -543,389 +548,48 @@ export class ProductClient {
     }
   }
 
-  private values(params: ProductParams): Record<string, string> {
-    return {
-      subscriptionId: this.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      serviceName: params.serviceName,
-      productId: params.productId,
-    };
-  }
-
-  private extraValues(params: ProductParams, key: string, value: string): Record<string, string> {
-    return { ...this.values(params), [key]: value };
-  }
-
-  private pagingQuery(params: ServicePathParams & PagingParams): Record<string, QueryValue> {
-    return {
-      "$filter": params.filter,
-      "$top": params.top,
-      "$skip": params.skip,
+  private async invoke(
+    method: string,
+    template: string,
+    name: string,
+    ifMatchRequired: boolean,
+    params: AnyParams,
+    options: RequestOptions
+  ): Promise<AnyResult> {
+    if (ifMatchRequired && params.ifMatch === undefined) {
+      throw new Error(`If-Match header is required for ${name}`);
+    }
+    const values: Record<string, string> = { subscriptionId: this.subscriptionId };
+    const query: Record<string, QueryValue> = {
       "api-version": params.apiVersion ?? this.apiVersion,
     };
-  }
-
-  private versionQuery(params: ServicePathParams): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
-  }
-
-  /** `GET .../products` (`Product_ListByService`) — lists a collection of products. */
-  async productListByService(
-    params: ListProductsParams,
-    options: RequestOptions = {}
-  ): Promise<ProductCollection> {
-    return this.request<ProductCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCTS_PATH, {
-        subscriptionId: this.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        serviceName: params.serviceName,
-      }),
-      query: {
-        ...this.pagingQuery(params),
-        expandGroups: params.expandGroups,
-        tags: params.tags,
-      },
-      options,
-    });
-  }
-
-  /** `DELETE .../products/{productId}` (`Product_Delete`) — deletes a product. */
-  async productDelete(
-    params: DeleteProductParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    if (params.ifMatch === undefined) {
-      throw new Error("If-Match header is required for productDelete");
-    }
-    return this.request<OperationResult>({
-      method: "DELETE",
-      path: this.resolvePath(PRODUCT_PATH, this.values(params)),
-      query: { ...this.versionQuery(params), deleteSubscriptions: params.deleteSubscriptions },
-      headers: { "If-Match": params.ifMatch },
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}` (`Product_Get`) — gets the product details. */
-  async productGet(params: ProductParams, options: RequestOptions = {}): Promise<ProductContract> {
-    return this.request<ProductContract>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_PATH, this.values(params)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `HEAD .../products/{productId}` (`Product_GetEntityTag`) — gets the ETag. */
-  async productGetEntityTag(
-    params: ProductParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "HEAD",
-      path: this.resolvePath(PRODUCT_PATH, this.values(params)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `PATCH .../products/{productId}` (`Product_Update`) — updates a product. */
-  async productUpdate(
-    params: UpdateProductParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "PATCH",
-      path: this.resolvePath(PRODUCT_PATH, this.values(params)),
-      query: this.versionQuery(params),
-      headers: { "If-Match": params.ifMatch },
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `PUT .../products/{productId}` (`Product_CreateOrUpdate`) — creates or updates. */
-  async productCreateOrUpdate(
-    params: CreateOrUpdateProductParams,
-    options: RequestOptions = {}
-  ): Promise<ProductContract> {
     const headers: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      headers["If-Match"] = params.ifMatch;
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || key === "body") {
+        continue;
+      }
+      if (key === "ifMatch") {
+        if (typeof value === "string") {
+          headers["If-Match"] = value;
+        }
+        continue;
+      }
+      if (key === "apiVersion") {
+        continue;
+      }
+      if (template.includes(`{${key}}`)) {
+        values[key] = String(value);
+      } else if (value !== null && value !== "") {
+        query[key === "filter" ? "$filter" : key === "top" ? "$top" : key === "skip" ? "$skip" : key] =
+          value as QueryValue;
+      }
     }
-    return this.request<ProductContract>({
-      method: "PUT",
-      path: this.resolvePath(PRODUCT_PATH, this.values(params)),
-      query: this.versionQuery(params),
+    return this.request<AnyResult>({
+      method,
+      path: this.resolvePath(template, values),
+      query,
       headers,
       body: params.body,
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/apis` (`ProductApi_ListByProduct`) — lists product APIs. */
-  async productApiListByProduct(
-    params: ProductChildListParams,
-    options: RequestOptions = {}
-  ): Promise<ApiCollection> {
-    return this.request<ApiCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_APIS_PATH, this.values(params)),
-      query: this.pagingQuery(params),
-      options,
-    });
-  }
-
-  /** `DELETE .../products/{productId}/apis/{apiId}` (`ProductApi_Delete`). */
-  async productApiDelete(
-    params: ProductApiParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "DELETE",
-      path: this.resolvePath(PRODUCT_API_PATH, this.extraValues(params, "apiId", params.apiId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `HEAD .../products/{productId}/apis/{apiId}` (`ProductApi_CheckEntityExists`). */
-  async productApiCheckEntityExists(
-    params: ProductApiParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "HEAD",
-      path: this.resolvePath(PRODUCT_API_PATH, this.extraValues(params, "apiId", params.apiId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `PUT .../products/{productId}/apis/{apiId}` (`ProductApi_CreateOrUpdate`). */
-  async productApiCreateOrUpdate(
-    params: ProductApiParams,
-    options: RequestOptions = {}
-  ): Promise<ApiContract> {
-    return this.request<ApiContract>({
-      method: "PUT",
-      path: this.resolvePath(PRODUCT_API_PATH, this.extraValues(params, "apiId", params.apiId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/groups` (`ProductGroup_ListByProduct`). */
-  async productGroupListByProduct(
-    params: ProductChildListParams,
-    options: RequestOptions = {}
-  ): Promise<GroupCollection> {
-    return this.request<GroupCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_GROUPS_PATH, this.values(params)),
-      query: this.pagingQuery(params),
-      options,
-    });
-  }
-
-  /** `DELETE .../products/{productId}/groups/{groupId}` (`ProductGroup_Delete`). */
-  async productGroupDelete(
-    params: ProductGroupParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "DELETE",
-      path: this.resolvePath(PRODUCT_GROUP_PATH, this.extraValues(params, "groupId", params.groupId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `HEAD .../products/{productId}/groups/{groupId}` (`ProductGroup_CheckEntityExists`). */
-  async productGroupCheckEntityExists(
-    params: ProductGroupParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "HEAD",
-      path: this.resolvePath(PRODUCT_GROUP_PATH, this.extraValues(params, "groupId", params.groupId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `PUT .../products/{productId}/groups/{groupId}` (`ProductGroup_CreateOrUpdate`). */
-  async productGroupCreateOrUpdate(
-    params: ProductGroupParams,
-    options: RequestOptions = {}
-  ): Promise<GroupContract> {
-    return this.request<GroupContract>({
-      method: "PUT",
-      path: this.resolvePath(PRODUCT_GROUP_PATH, this.extraValues(params, "groupId", params.groupId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/policies` (`ProductPolicy_ListByProduct`). */
-  async productPolicyListByProduct(
-    params: ProductParams,
-    options: RequestOptions = {}
-  ): Promise<PolicyCollection> {
-    return this.request<PolicyCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_POLICIES_PATH, this.values(params)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `DELETE .../products/{productId}/policies/{policyId}` (`ProductPolicy_Delete`). */
-  async productPolicyDelete(
-    params: ProductPolicyParams & { ifMatch: string },
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "DELETE",
-      path: this.resolvePath(
-        PRODUCT_POLICY_PATH,
-        this.extraValues(params, "policyId", params.policyId)
-      ),
-      query: this.versionQuery(params),
-      headers: { "If-Match": params.ifMatch },
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/policies/{policyId}` (`ProductPolicy_Get`). */
-  async productPolicyGet(
-    params: ProductPolicyParams,
-    options: RequestOptions = {}
-  ): Promise<PolicyContract> {
-    return this.request<PolicyContract>({
-      method: "GET",
-      path: this.resolvePath(
-        PRODUCT_POLICY_PATH,
-        this.extraValues(params, "policyId", params.policyId)
-      ),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `HEAD .../products/{productId}/policies/{policyId}` (`ProductPolicy_GetEntityTag`). */
-  async productPolicyGetEntityTag(
-    params: ProductPolicyParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "HEAD",
-      path: this.resolvePath(
-        PRODUCT_POLICY_PATH,
-        this.extraValues(params, "policyId", params.policyId)
-      ),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `PUT .../products/{productId}/policies/{policyId}` (`ProductPolicy_CreateOrUpdate`). */
-  async productPolicyCreateOrUpdate(
-    params: CreateOrUpdatePolicyParams,
-    options: RequestOptions = {}
-  ): Promise<PolicyContract> {
-    const headers: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      headers["If-Match"] = params.ifMatch;
-    }
-    return this.request<PolicyContract>({
-      method: "PUT",
-      path: this.resolvePath(
-        PRODUCT_POLICY_PATH,
-        this.extraValues(params, "policyId", params.policyId)
-      ),
-      query: this.versionQuery(params),
-      headers,
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/subscriptions` (`ProductSubscriptions_List`). */
-  async productSubscriptionsList(
-    params: ProductChildListParams,
-    options: RequestOptions = {}
-  ): Promise<SubscriptionCollection> {
-    return this.request<SubscriptionCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_SUBSCRIPTIONS_PATH, this.values(params)),
-      query: this.pagingQuery(params),
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/tags` (`Tag_ListByProduct`). */
-  async tagListByProduct(
-    params: ProductChildListParams,
-    options: RequestOptions = {}
-  ): Promise<TagCollection> {
-    return this.request<TagCollection>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_TAGS_PATH, this.values(params)),
-      query: this.pagingQuery(params),
-      options,
-    });
-  }
-
-  /** `DELETE .../products/{productId}/tags/{tagId}` (`Tag_DetachFromProduct`). */
-  async tagDetachFromProduct(
-    params: ProductTagParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "DELETE",
-      path: this.resolvePath(PRODUCT_TAG_PATH, this.extraValues(params, "tagId", params.tagId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `GET .../products/{productId}/tags/{tagId}` (`Tag_GetByProduct`). */
-  async tagGetByProduct(
-    params: ProductTagParams,
-    options: RequestOptions = {}
-  ): Promise<TagContract> {
-    return this.request<TagContract>({
-      method: "GET",
-      path: this.resolvePath(PRODUCT_TAG_PATH, this.extraValues(params, "tagId", params.tagId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `HEAD .../products/{productId}/tags/{tagId}` (`Tag_GetEntityStateByProduct`). */
-  async tagGetEntityStateByProduct(
-    params: ProductTagParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>({
-      method: "HEAD",
-      path: this.resolvePath(PRODUCT_TAG_PATH, this.extraValues(params, "tagId", params.tagId)),
-      query: this.versionQuery(params),
-      options,
-    });
-  }
-
-  /** `PUT .../products/{productId}/tags/{tagId}` (`Tag_AssignToProduct`). */
-  async tagAssignToProduct(
-    params: ProductTagParams,
-    options: RequestOptions = {}
-  ): Promise<TagContract> {
-    return this.request<TagContract>({
-      method: "PUT",
-      path: this.resolvePath(PRODUCT_TAG_PATH, this.extraValues(params, "tagId", params.tagId)),
-      query: this.versionQuery(params),
       options,
     });
   }
@@ -1018,11 +682,7 @@ export class ProductClient {
           }
           throw lastError;
         }
-        if (
-          error instanceof ApiError ||
-          error instanceof SecurityError ||
-          isAborted(callerSignal)
-        ) {
+        if (error instanceof ApiError || error instanceof SecurityError || isAborted(callerSignal)) {
           throw error;
         }
         lastError = error;

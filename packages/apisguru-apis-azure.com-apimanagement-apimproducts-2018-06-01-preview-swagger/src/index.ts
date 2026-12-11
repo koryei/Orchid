@@ -1,9 +1,12 @@
 export {
   ApiError,
+  OPERATIONS,
   OrchidClient,
   ProductClient,
   SDK_ENDPOINTS,
   createClient,
+  type AnyParams,
+  type AnyResult,
   type ApiCollection,
   type ApiContract,
   type ApiContractProperties,
