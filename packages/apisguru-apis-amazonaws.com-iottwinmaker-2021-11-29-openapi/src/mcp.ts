@@ -3,10 +3,13 @@
  *
  * Every OpenAPI operation becomes one MCP tool with a strict Zod input schema
  * generated from the operation table and a handler wired to the SDK client.
+ * Payloads are screened for prototype-pollution keys, excessive nesting and
+ * oversized strings before Zod validation runs.
  */
 import { z } from "zod";
 import { TwinMakerClient, type JsonObject, type QueryValue, type RequestOptions } from "./client";
 import { OPS, type Op } from "./endpoints";
+import { assertSafeInput, isSafeInput } from "./security";
 
 const paramSchemas: Record<string, z.ZodTypeAny> = {
   workspaceId: z.string().min(1).max(2048).describe("The ID (or ARN) of the workspace."),
@@ -26,6 +29,11 @@ const bodySchemas: Record<string, Record<string, z.ZodTypeAny>> = {
     tags: z.record(z.string(), z.string()).describe("Metadata to add to this resource."),
   },
 };
+
+/** Guard that runs on the RAW payload, before Zod copies any key. */
+const safeInput = z.custom<unknown>((value) => isSafeInput(value), {
+  message: "input rejected: unsafe key, excessive nesting or oversized value",
+});
 
 type Call = (this: TwinMakerClient, ...args: unknown[]) => Promise<unknown>;
 
@@ -58,12 +66,12 @@ function defineTool([id, method, path, pathParams, bodyMode, queryKeys]: Op): Mc
   const names = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of names) {
-    shape[name] = paramSchemas[name] ?? z.string().min(1);
+    shape[name] = paramSchemas[name] ?? z.string().min(1).max(2048);
   }
   for (const [key, schema] of Object.entries(bodySchemas[id] ?? {})) {
     shape[key] = schema;
   }
-  const inputSchema = z.object(shape).passthrough();
+  const inputSchema = z.intersection(safeInput, z.object(shape).passthrough());
   const methodKey = id.charAt(0).toLowerCase() + id.slice(1);
 
   return {
@@ -73,6 +81,7 @@ function defineTool([id, method, path, pathParams, bodyMode, queryKeys]: Op): Mc
     path,
     inputSchema,
     handler: async (input: unknown, client?: TwinMakerClient): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = inputSchema.parse(input) as Record<string, unknown>;
       const active = client ?? getSharedClient();
       const args: unknown[] = [];

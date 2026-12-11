@@ -6,6 +6,16 @@
  * URLSearchParams, Headers and AbortController.
  */
 import { OPS } from "./endpoints";
+import {
+  UnsafeRequestError,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafePath,
+  assertSafeToken,
+  redactToken,
+} from "./security";
+
+export { UnsafeRequestError } from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -86,24 +96,32 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([operationId, met
   operationId,
 }));
 
-/** Percent-encodes one path parameter so it can never traverse the path. */
+/**
+ * Percent-encodes one path parameter so it can never traverse the path.
+ * Dot segments are refused because `encodeURIComponent` leaves them intact.
+ */
 export function segment(value: string): string {
   if (value.length === 0) {
-    throw new Error("path parameter must not be empty");
+    throw new UnsafeRequestError("path parameter must not be empty");
+  }
+  if (value === "." || value === ".." || /^(?:\.|%2e){1,2}$/i.test(value)) {
+    throw new UnsafeRequestError("path parameter must not be a dot segment");
   }
   return encodeURIComponent(value);
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or traversal paths that would escape the base origin
+ * (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const origin = new URL(baseUrl).origin;
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new UnsafeRequestError("Refusing to send a request to a foreign origin");
   }
+  assertSafePath(relative);
   return origin + relative;
 }
 
@@ -179,6 +197,7 @@ function makeClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
   const capMs = config.maxRetryDelayMs ?? MAX_RETRY_DELAY_MS;
   const timeoutMs = config.timeoutMs ?? 15_000;
   const fetchImpl = config.fetch ?? globalThis.fetch;
+  assertSafeHeaders(config.headers);
   let pendingRefresh: Promise<string> | null = null;
 
   const buildUrl = (path: string): string => resolveSameOrigin(base, path);
@@ -215,8 +234,10 @@ function makeClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
     const url = buildUrl(query === undefined ? path : appendQuery(path, query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? config.signal;
+    assertSafeHeaders(options?.headers);
     let attempt = 0;
     let refreshed = false;
+    let token: string | null = null;
 
     for (;;) {
       const controller = new AbortController();
@@ -230,9 +251,12 @@ function makeClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
           ...config.headers,
           ...options?.headers,
         });
-        const token = config.auth === undefined ? null : await config.auth.getToken();
+        token = config.auth === undefined ? null : await config.auth.getToken();
         if (token !== null && !headers.has("Authorization")) {
-          headers.set("Authorization", `Bearer ${token}`);
+          headers.set("Authorization", `Bearer ${assertSafeToken(token)}`);
+        }
+        for (const [name, value] of headers) {
+          assertSafeHeader(name, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -268,7 +292,12 @@ function makeClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
           throw error;
         }
         if (attempt >= maxRetries) {
-          throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          const safe = redactToken(message, token);
+          if (safe === message) {
+            throw error;
+          }
+          throw new Error(safe);
         }
         await sleep(backoff(attempt++, null, capMs));
       } finally {

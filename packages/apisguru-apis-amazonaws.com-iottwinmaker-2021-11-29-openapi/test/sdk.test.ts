@@ -240,7 +240,7 @@ describe("TwinMakerClient", () => {
 
   test("segment percent-encodes path parameters and rejects empty ones", () => {
     expect(segment("a/b")).toBe("a%2Fb");
-    expect(segment("..")).toBe("..");
+    expect(() => segment("..")).toThrow(/dot segment/);
     expect(() => segment("")).toThrow(/must not be empty/);
   });
 
