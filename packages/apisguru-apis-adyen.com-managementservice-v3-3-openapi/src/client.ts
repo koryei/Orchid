@@ -8,20 +8,23 @@
  */
 import { ENDPOINT_ROWS } from "./endpoints";
 import { parseRow } from "./endpoints/parse";
+import { TokenProvider } from "./oauth";
 import {
   assertBoundedJson,
   assertSafeBaseUrl,
   assertSafeHeaderName,
-  createSingleFlight,
   encodePathParam,
   isSafePath,
   isSafeQueryValue,
   redactSecrets,
   sanitizeHeaderValue,
 } from "./security";
+import { isRetryableStatus, retryDelayMs, sleep } from "./retry";
 import type { EndpointSpec, JsonObject } from "./types";
 
 export type { EndpointSpec, JsonObject, ParameterSpec } from "./types";
+export { TokenProvider } from "./oauth";
+export { DEFAULT_MAX_RETRY_DELAY_MS, isRetryableStatus, retryDelayMs } from "./retry";
 
 /** Per-call overrides accepted by every SDK method. */
 export interface RequestOptions {
@@ -43,6 +46,8 @@ export interface ManagementServiceClientConfig {
   timeoutMs?: number;
   /** Number of retries for retryable failures. */
   maxRetries?: number;
+  /** Ceiling for a single backoff delay in milliseconds. */
+  maxRetryDelayMs?: number;
   /** Signal that aborts every request of this client. */
   signal?: AbortSignal;
   /** Optional OAuth-style bearer token provider with single-flight refresh. */
@@ -53,18 +58,28 @@ export interface ManagementServiceClientConfig {
 export class ManagementApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /** Raw `Retry-After` header of the failed response, when the server sent one. */
+  readonly retryAfter: string | null;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfter: string | null = null) {
     super(message);
     this.name = "ManagementApiError";
     this.status = status;
     this.body = body;
+    this.retryAfter = retryAfter;
   }
 }
 
 export const DEFAULT_BASE_URL = "https://management-test.adyen.com/v3";
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** Default per-attempt timeout. */
+export const DEFAULT_TIMEOUT_MS = 15_000;
+
+/** Longest timeout a caller may configure (24 hours). */
+export const MAX_TIMEOUT_MS = 86_400_000;
+
+/** Default number of retries for transient failures. */
+export const DEFAULT_MAX_RETRIES = 2;
 
 /** Every (method, path) pair exposed by this SDK, mirroring the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(parseRow);
@@ -85,41 +100,6 @@ export interface CallOptions extends RequestOptions {
   body?: JsonObject;
 }
 
-/**
- * Caches a bearer token and collapses concurrent refreshes into a single
- * in-flight request, so parallel calls can never race a token refresh.
- */
-export class TokenProvider {
-  private token: string | null = null;
-  private readonly refreshTask: () => Promise<string>;
-  private readonly headerName: string;
-
-  constructor(refresh: () => Promise<string>, headerName = "Authorization") {
-    this.refreshTask = createSingleFlight(refresh);
-    this.headerName = headerName;
-  }
-
-  /** Header name the token is sent under. */
-  get header(): string {
-    return this.headerName;
-  }
-
-  /** Returns the cached token, refreshing it at most once concurrently. */
-  async getToken(): Promise<string> {
-    if (this.token !== null) {
-      return this.token;
-    }
-    const fresh = await this.refreshTask();
-    this.token = fresh;
-    return fresh;
-  }
-
-  /** Drops the cached token so the next call refreshes it. */
-  invalidate(): void {
-    this.token = null;
-  }
-}
-
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -131,18 +111,22 @@ function parseBody(text: string): unknown {
   }
 }
 
-function retryDelayMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return 50 * (attempt + 1);
+function abortError(): DOMException {
+  return new DOMException("Aborted", "AbortError");
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+function clampTimeout(ms: number | undefined): number {
+  if (ms === undefined || !Number.isFinite(ms)) {
+    return DEFAULT_TIMEOUT_MS;
+  }
+  return Math.min(Math.max(Math.trunc(ms), 1), MAX_TIMEOUT_MS);
+}
+
+function clampRetries(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return DEFAULT_MAX_RETRIES;
+  }
+  return Math.min(Math.max(Math.trunc(value), 0), 10);
 }
 
 /**
@@ -159,6 +143,7 @@ export class ManagementServiceClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxRetryDelayMs: number;
   private readonly signal: AbortSignal | undefined;
   private readonly tokenProvider: TokenProvider | undefined;
   private readonly secrets: readonly string[];
@@ -179,8 +164,9 @@ export class ManagementServiceClient {
     }
     this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.timeoutMs = clampTimeout(config.timeoutMs);
+    this.maxRetries = clampRetries(config.maxRetries);
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? 2_000;
     this.signal = config.signal;
     this.tokenProvider = config.tokenProvider;
     this.secrets = config.apiKey === undefined ? [] : [config.apiKey];
@@ -229,6 +215,54 @@ export class ManagementServiceClient {
     return filled;
   }
 
+  /** Runs exactly one network attempt, bounded by the per-attempt timeout. */
+  private async attempt<T>(
+    url: string,
+    verb: string,
+    path: string,
+    payload: string | undefined,
+    options: CallOptions
+  ): Promise<T> {
+    const external = options.signal ?? this.signal;
+    if (external?.aborted === true) {
+      throw abortError();
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const onAbort = (): void => controller.abort();
+    external?.addEventListener("abort", onAbort);
+    try {
+      const headers = new Headers(this.defaultHeaders);
+      if (this.tokenProvider !== undefined) {
+        const { header } = this.tokenProvider;
+        headers.set(header, sanitizeHeaderValue(header, await this.tokenProvider.getToken()));
+      }
+      for (const [key, value] of Object.entries(options.headers ?? {})) {
+        assertSafeHeaderName(key);
+        headers.set(key, sanitizeHeaderValue(key, value));
+      }
+      const response = await this.fetchImpl(url, {
+        method: verb,
+        headers,
+        ...(payload === undefined ? {} : { body: payload }),
+        signal: controller.signal,
+      });
+      const parsed = parseBody(await response.text());
+      if (response.ok) {
+        return parsed as T;
+      }
+      throw new ManagementApiError(
+        redactSecrets(`HTTP ${response.status} for ${verb} ${path}`, this.secrets),
+        response.status,
+        parsed,
+        response.headers.get("Retry-After")
+      );
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onAbort);
+    }
+  }
+
   /** Performs one API request with retries and returns the parsed response body. */
   async call<T = unknown>(method: string, path: string, options: CallOptions = {}): Promise<T> {
     const resolvedPath = ManagementServiceClient.fillPath(path, options.pathParams ?? {});
@@ -239,58 +273,20 @@ export class ManagementServiceClient {
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const verb = method.toUpperCase();
     const external = options.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
+    for (let attempt = 0; ; attempt += 1) {
       try {
-        const headers = new Headers(this.defaultHeaders);
-        if (this.tokenProvider !== undefined) {
-          const { header } = this.tokenProvider;
-          headers.set(header, sanitizeHeaderValue(header, await this.tokenProvider.getToken()));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          assertSafeHeaderName(key);
-          headers.set(key, sanitizeHeaderValue(key, value));
-        }
-        const response = await this.fetchImpl(url, {
-          method: verb,
-          headers,
-          ...(payload === undefined ? {} : { body: payload }),
-          signal: controller.signal,
-        });
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(retryDelayMs(attempt, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new ManagementApiError(
-          redactSecrets(`HTTP ${response.status} for ${verb} ${resolvedPath}`, this.secrets),
-          response.status,
-          parsed
-        );
+        return await this.attempt<T>(url, verb, resolvedPath, payload, options);
       } catch (error) {
-        lastError = error;
-        if (error instanceof ManagementApiError) {
+        const transient =
+          error instanceof ManagementApiError ? isRetryableStatus(error.status) : external?.aborted !== true;
+        if (!transient || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(retryDelayMs(attempt, null));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+        const retryAfter = error instanceof ManagementApiError ? error.retryAfter : null;
+        await sleep(retryDelayMs(attempt, retryAfter, this.maxRetryDelayMs), external);
       }
     }
-    throw lastError;
   }
 }
 

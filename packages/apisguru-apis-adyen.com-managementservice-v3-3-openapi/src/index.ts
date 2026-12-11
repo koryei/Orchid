@@ -1,5 +1,8 @@
 export {
   DEFAULT_BASE_URL,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_TIMEOUT_MS,
+  MAX_TIMEOUT_MS,
   ManagementApiError,
   ManagementServiceClient,
   SDK_ENDPOINTS,
@@ -21,6 +24,8 @@ export { ENDPOINT_ROWS } from "./endpoints";
 
 export { parseRow } from "./endpoints/parse";
 
+export { createSingleFlight } from "./security";
+
 export {
   DEFAULT_JSON_LIMITS,
   assertBoundedJson,
@@ -29,7 +34,6 @@ export {
   assertSafeKey,
   assertSafePath,
   boundedJsonProblem,
-  createSingleFlight,
   encodePathParam,
   isSafePath,
   isSafePathParam,
@@ -39,6 +43,14 @@ export {
 } from "./security";
 
 export type { BoundedJsonLimits } from "./security";
+
+export {
+  DEFAULT_MAX_RETRY_DELAY_MS,
+  RETRYABLE_STATUS,
+  isRetryableStatus,
+  retryDelayMs,
+  sleep,
+} from "./retry";
 
 export { MCP_TOOLS, callTool, configureSharedClient, findTool, getSharedClient, listTools } from "./mcp";
 
