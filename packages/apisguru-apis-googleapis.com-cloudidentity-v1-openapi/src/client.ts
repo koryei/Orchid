@@ -46,6 +46,17 @@ import type {
   UserInvitation,
   WipeDeviceUserRequest,
 } from "./types";
+import {
+  PAYLOAD_BOUNDS,
+  assertBoundedPlainData,
+  assertSafeQueryKey,
+  assertValidHeaders,
+  encodeResourcePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeError,
+  validateHeader,
+} from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -105,55 +116,14 @@ export class CloudIdentityApiError extends Error {
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://cloudidentity.googleapis.com";
-
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-/**
- * Encodes one resource-name path parameter.
- *
- * Google resource names are slash separated (`devices/{id}/deviceUsers/{id}`),
- * so each segment is percent-encoded individually and the separators kept.
- * Dot segments, empty segments, backslashes and control characters are
- * rejected to stop path traversal and CRLF injection.
- */
-function encodeResourcePath(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("\\")) {
-    throw new Error("Path parameter must not contain backslashes");
-  }
-  const segments = raw.split("/");
-  const encoded: string[] = [];
-  for (const segment of segments) {
-    if (segment.length === 0) {
-      throw new Error("Path parameter must not contain empty segments");
-    }
-    if (segment === "." || segment === "..") {
-      throw new Error("Path parameter must not contain dot segments");
-    }
-    encoded.push(encodeURIComponent(segment));
-  }
-  return encoded.join("/");
-}
+const MAX_RETRY_AFTER_MS = 5000;
 
 /**
  * Resolves a templated path against the configured base URL, rejecting any
  * input that could escape the origin (SSRF / path traversal).
  */
 export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Record<string, string>, query?: object): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = parseBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -175,7 +145,7 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Rec
       if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
         throw new Error(`Unsupported query value for "${key}"`);
       }
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(assertSafeQueryKey(key), String(value));
     }
   }
   return url.toString();
@@ -215,10 +185,11 @@ export class CloudIdentityClient {
   private readonly timeoutMs: number;
 
   constructor(options: CloudIdentityClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).origin;
     this.token = options.token;
     this.getToken = options.getToken;
     this.headers = options.headers ?? {};
+    assertValidHeaders(this.headers);
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -228,6 +199,9 @@ export class CloudIdentityClient {
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, opts.query);
+    if (opts.body !== undefined) {
+      assertBoundedPlainData(opts.body, PAYLOAD_BOUNDS);
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.attempt<T>(method, url, opts);
@@ -247,16 +221,19 @@ export class CloudIdentityClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+      validateHeader(key, value);
+      headers.set(key, value);
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
+        validateHeader(key, value);
+        headers.set(key, value);
       }
     }
     const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
     if (bearer) {
-      headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
+      validateHeader("Authorization", `Bearer ${bearer}`);
+      headers.set("Authorization", `Bearer ${bearer}`);
     }
     let payload: string | undefined;
     if (opts.body !== undefined) {
@@ -272,15 +249,26 @@ export class CloudIdentityClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new CloudIdentityApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
+      throw this.apiError(method, url, response, parsed, bearer);
+    } catch (err) {
+      if (err instanceof CloudIdentityApiError) {
+        throw err;
       }
-      throw error;
+      throw sanitizeError(err, [bearer]);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Builds a redacted API error, honouring a bounded `Retry-After` hint. */
+  private apiError(method: string, url: string, response: Response, parsed: unknown, bearer?: string): CloudIdentityApiError {
+    const message = redactSecrets(`HTTP ${response.status} for ${method} ${url}`, [bearer, this.token]);
+    const error = new CloudIdentityApiError(message, response.status, parsed);
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "");
+    if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      error.retryAfterMs = Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
+    }
+    return error;
   }
 
   // ---- devices ------------------------------------------------------------
