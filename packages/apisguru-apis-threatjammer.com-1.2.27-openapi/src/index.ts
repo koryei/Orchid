@@ -17,6 +17,16 @@ export {
 } from "./client";
 
 export {
+  SingleFlightTokenProvider,
+  createAuthorizedFetch,
+  type AuthorizedFetchOptions,
+  type RefreshFn,
+  type TokenProvider,
+  type TokenProviderOptions,
+  type TokenState,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
