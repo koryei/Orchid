@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  parseRetryAfter,
   type ClientOptions,
   type EndpointSpec,
   type FetchLike,
@@ -11,6 +12,14 @@ export {
   type QueryValue,
   type RequestParams,
 } from "./client";
+
+export { ROUTES } from "./endpoints";
+
+export { camelCase, parseRoute, pathParamsOf } from "./routes";
+
+export { querySchema } from "./query";
+
+export { install, methodSignatures, type OrchidApi } from "./sdk";
 
 export {
   MCP_SERVER,

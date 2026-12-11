@@ -50,7 +50,7 @@ export function isWellFormedString(value: string): boolean {
 }
 
 /**
- * Codes of characters that would break out of a single URL path segment or a
+ * True for characters that would break out of a single URL path segment or a
  * header line: C0/C1 controls, space, DEL, backslash, slash, `?`, `#` and `%`
  * (the last one so an already-encoded payload such as `%2e%2e%2f` cannot be
  * decoded a second time upstream).
