@@ -6,6 +6,10 @@
  * and routes every untrusted value through the guards in `./guard` so that
  * SSRF, path traversal, prototype pollution, CRLF injection and credential
  * leakage are blocked before a request is issued.
+ *
+ * Every operation shares one generic dispatcher: a method passes its route
+ * template plus the caller parameters, the dispatcher fills the `{placeholders}`
+ * from those parameters and forwards whatever is left as query parameters.
  */
 
 import {
@@ -31,40 +35,48 @@ const RG_FARMS =
 const FARM = `${RG_FARMS}/{name}`;
 const HYBRID = `${FARM}/hybridConnectionNamespaces/{namespaceName}/relays/{relayName}`;
 const VNET = `${FARM}/virtualNetworkConnections/{vnetName}`;
+const GATEWAY = `${VNET}/gateways/{gatewayName}`;
 const ROUTE = `${VNET}/routes/{routeName}`;
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: FARMS, operationId: "AppServicePlans_List" },
-  { method: "GET", path: RG_FARMS, operationId: "AppServicePlans_ListByResourceGroup" },
-  { method: "DELETE", path: FARM, operationId: "AppServicePlans_Delete" },
-  { method: "GET", path: FARM, operationId: "AppServicePlans_Get" },
-  { method: "PATCH", path: FARM, operationId: "AppServicePlans_Update" },
-  { method: "PUT", path: FARM, operationId: "AppServicePlans_CreateOrUpdate" },
-  { method: "GET", path: `${FARM}/capabilities`, operationId: "AppServicePlans_ListCapabilities" },
-  { method: "DELETE", path: HYBRID, operationId: "AppServicePlans_DeleteHybridConnection" },
-  { method: "GET", path: HYBRID, operationId: "AppServicePlans_GetHybridConnection" },
-  { method: "POST", path: `${HYBRID}/listKeys`, operationId: "AppServicePlans_ListHybridConnectionKeys" },
-  { method: "GET", path: `${HYBRID}/sites`, operationId: "AppServicePlans_ListWebAppsByHybridConnection" },
-  { method: "GET", path: `${FARM}/hybridConnectionPlanLimits/limit`, operationId: "AppServicePlans_GetHybridConnectionPlanLimit" },
-  { method: "GET", path: `${FARM}/hybridConnectionRelays`, operationId: "AppServicePlans_ListHybridConnections" },
-  { method: "GET", path: `${FARM}/metricdefinitions`, operationId: "AppServicePlans_ListMetricDefintions" },
-  { method: "GET", path: `${FARM}/metrics`, operationId: "AppServicePlans_ListMetrics" },
-  { method: "POST", path: `${FARM}/restartSites`, operationId: "AppServicePlans_RestartWebApps" },
-  { method: "GET", path: `${FARM}/sites`, operationId: "AppServicePlans_ListWebApps" },
-  { method: "GET", path: `${FARM}/skus`, operationId: "AppServicePlans_GetServerFarmSkus" },
-  { method: "GET", path: `${FARM}/usages`, operationId: "AppServicePlans_ListUsages" },
-  { method: "GET", path: `${FARM}/virtualNetworkConnections`, operationId: "AppServicePlans_ListVnets" },
-  { method: "GET", path: VNET, operationId: "AppServicePlans_GetVnetFromServerFarm" },
-  { method: "GET", path: `${VNET}/gateways/{gatewayName}`, operationId: "AppServicePlans_GetVnetGateway" },
-  { method: "PUT", path: `${VNET}/gateways/{gatewayName}`, operationId: "AppServicePlans_UpdateVnetGateway" },
-  { method: "GET", path: `${VNET}/routes`, operationId: "AppServicePlans_ListRoutesForVnet" },
-  { method: "DELETE", path: ROUTE, operationId: "AppServicePlans_DeleteVnetRoute" },
-  { method: "GET", path: ROUTE, operationId: "AppServicePlans_GetRouteForVnet" },
-  { method: "PATCH", path: ROUTE, operationId: "AppServicePlans_UpdateVnetRoute" },
-  { method: "PUT", path: ROUTE, operationId: "AppServicePlans_CreateOrUpdateVnetRoute" },
-  { method: "POST", path: `${FARM}/workers/{workerName}/reboot`, operationId: "AppServicePlans_RebootWorker" },
+/** `[method, path template, operationId suffix]` for every OpenAPI operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", FARMS, "List"],
+  ["GET", RG_FARMS, "ListByResourceGroup"],
+  ["DELETE", FARM, "Delete"],
+  ["GET", FARM, "Get"],
+  ["PATCH", FARM, "Update"],
+  ["PUT", FARM, "CreateOrUpdate"],
+  ["GET", `${FARM}/capabilities`, "ListCapabilities"],
+  ["DELETE", HYBRID, "DeleteHybridConnection"],
+  ["GET", HYBRID, "GetHybridConnection"],
+  ["POST", `${HYBRID}/listKeys`, "ListHybridConnectionKeys"],
+  ["GET", `${HYBRID}/sites`, "ListWebAppsByHybridConnection"],
+  ["GET", `${FARM}/hybridConnectionPlanLimits/limit`, "GetHybridConnectionPlanLimit"],
+  ["GET", `${FARM}/hybridConnectionRelays`, "ListHybridConnections"],
+  ["GET", `${FARM}/metricdefinitions`, "ListMetricDefintions"],
+  ["GET", `${FARM}/metrics`, "ListMetrics"],
+  ["POST", `${FARM}/restartSites`, "RestartWebApps"],
+  ["GET", `${FARM}/sites`, "ListWebApps"],
+  ["GET", `${FARM}/skus`, "GetServerFarmSkus"],
+  ["GET", `${FARM}/usages`, "ListUsages"],
+  ["GET", `${FARM}/virtualNetworkConnections`, "ListVnets"],
+  ["GET", VNET, "GetVnetFromServerFarm"],
+  ["GET", GATEWAY, "GetVnetGateway"],
+  ["PUT", GATEWAY, "UpdateVnetGateway"],
+  ["GET", `${VNET}/routes`, "ListRoutesForVnet"],
+  ["DELETE", ROUTE, "DeleteVnetRoute"],
+  ["GET", ROUTE, "GetRouteForVnet"],
+  ["PATCH", ROUTE, "UpdateVnetRoute"],
+  ["PUT", ROUTE, "CreateOrUpdateVnetRoute"],
+  ["POST", `${FARM}/workers/{workerName}/reboot`, "RebootWorker"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, id]) => ({
+  method,
+  path,
+  operationId: `AppServicePlans_${id}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -82,18 +94,6 @@ export interface AzureResource {
   readonly type?: string;
 }
 
-/** Description of a SKU for a scalable resource. */
-export interface SkuDescription {
-  readonly capabilities?: readonly SkuCapability[];
-  readonly capacity?: number;
-  readonly family?: string;
-  readonly locations?: readonly string[];
-  readonly name?: string;
-  readonly size?: string;
-  readonly skuCapacity?: SkuCapacity;
-  readonly tier?: string;
-}
-
 /** Describes a capability permitted for a specific SKU. */
 export interface SkuCapability {
   readonly name?: string;
@@ -107,6 +107,25 @@ export interface SkuCapacity {
   readonly maximum?: number;
   readonly minimum?: number;
   readonly scaleType?: string;
+}
+
+/** Description of a SKU for a scalable resource. */
+export interface SkuDescription {
+  readonly capabilities?: readonly SkuCapability[];
+  readonly capacity?: number;
+  readonly family?: string;
+  readonly locations?: readonly string[];
+  readonly name?: string;
+  readonly size?: string;
+  readonly skuCapacity?: SkuCapacity;
+  readonly tier?: string;
+}
+
+/** Specification for an App Service Environment. */
+export interface HostingEnvironmentProfile {
+  readonly id?: string;
+  readonly name?: string;
+  readonly type?: string;
 }
 
 /** AppServicePlan resource specific properties. */
@@ -130,13 +149,6 @@ export interface AppServicePlanProperties {
   readonly workerTierName?: string;
 }
 
-/** Specification for an App Service Environment. */
-export interface HostingEnvironmentProfile {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
-
 /** App Service plan. */
 export interface AppServicePlan extends AzureResource {
   readonly properties?: AppServicePlanProperties;
@@ -154,7 +166,7 @@ export interface AppServicePlanCollection {
   readonly value: readonly AppServicePlan[];
 }
 
-/** Describes a capability permitted for a specific SKU. */
+/** Capabilities of an App Service plan. */
 export type CapabilityList = readonly SkuCapability[];
 
 /** Hybrid Connection contract. */
@@ -272,6 +284,16 @@ export interface WebAppCollection {
   readonly value: readonly AzureResource[];
 }
 
+/** Virtual Network route contract. */
+export interface VnetRoute extends AzureResource {
+  readonly properties?: {
+    readonly endAddress?: string;
+    readonly name?: string;
+    readonly routeType?: "DEFAULT" | "INHERITED" | "STATIC";
+    readonly startAddress?: string;
+  };
+}
+
 /** Virtual Network information contract. */
 export interface VnetInfo extends AzureResource {
   readonly properties?: {
@@ -281,16 +303,6 @@ export interface VnetInfo extends AzureResource {
     readonly resyncRequired?: boolean;
     readonly routes?: readonly VnetRoute[];
     readonly vnetResourceId?: string;
-  };
-}
-
-/** Virtual Network route contract. */
-export interface VnetRoute extends AzureResource {
-  readonly properties?: {
-    readonly endAddress?: string;
-    readonly name?: string;
-    readonly routeType?: "DEFAULT" | "INHERITED" | "STATIC";
-    readonly startAddress?: string;
   };
 }
 
@@ -393,10 +405,7 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-09-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
-
-function segment(value: string, label: string): string {
-  return pathSegment(value, label);
-}
+const PLACEHOLDER = /\{([^{}]+)\}/g;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -417,10 +426,7 @@ function callerAborted(signal: AbortSignal | undefined): boolean {
 /** Error representing a caller abort, preserving the caller's reason. */
 function abortError(signal: AbortSignal | undefined): Error {
   const reason: unknown = signal?.reason;
-  if (reason instanceof Error) {
-    return reason;
-  }
-  return new Error("The operation was aborted.");
+  return reason instanceof Error ? reason : new Error("The operation was aborted.");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -511,13 +517,7 @@ export class OrchidClient {
     params: ScopeParams & { detailed?: boolean },
     options: RequestOptions = {}
   ): Promise<AppServicePlanCollection> {
-    return this.request<AppServicePlanCollection>(
-      "GET",
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Web/serverfarms`,
-      { detailed: params.detailed, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", FARMS, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Web/serverfarms` */
@@ -525,35 +525,17 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<AppServicePlanCollection> {
-    return this.request<AppServicePlanCollection>(
-      "GET",
-      `${this.groupPath(params)}/serverfarms`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", RG_FARMS, params, options);
   }
 
   /** `DELETE .../serverfarms/{name}` */
   async delete(params: ServerFarmParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.farmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.call("DELETE", FARM, params, options);
   }
 
   /** `GET .../serverfarms/{name}` */
   async get(params: ServerFarmParams, options: RequestOptions = {}): Promise<AppServicePlan> {
-    return this.request<AppServicePlan>(
-      "GET",
-      this.farmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", FARM, params, options);
   }
 
   /** `PATCH .../serverfarms/{name}` */
@@ -561,13 +543,7 @@ export class OrchidClient {
     params: ServerFarmParams & { body: AppServicePlanPatchResource },
     options: RequestOptions = {}
   ): Promise<AppServicePlan> {
-    return this.request<AppServicePlan>(
-      "PATCH",
-      this.farmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call("PATCH", FARM, params, options);
   }
 
   /** `PUT .../serverfarms/{name}` */
@@ -575,35 +551,17 @@ export class OrchidClient {
     params: ServerFarmParams & { body: AppServicePlan },
     options: RequestOptions = {}
   ): Promise<AppServicePlan> {
-    return this.request<AppServicePlan>(
-      "PUT",
-      this.farmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call("PUT", FARM, params, options);
   }
 
   /** `GET .../serverfarms/{name}/capabilities` */
   async listCapabilities(params: ServerFarmParams, options: RequestOptions = {}): Promise<CapabilityList> {
-    return this.request<CapabilityList>(
-      "GET",
-      `${this.farmPath(params)}/capabilities`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/capabilities`, params, options);
   }
 
   /** `DELETE .../hybridConnectionNamespaces/{namespaceName}/relays/{relayName}` */
   async deleteHybridConnection(params: HybridConnectionParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.hybridPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.call("DELETE", HYBRID, params, options);
   }
 
   /** `GET .../hybridConnectionNamespaces/{namespaceName}/relays/{relayName}` */
@@ -611,13 +569,7 @@ export class OrchidClient {
     params: HybridConnectionParams,
     options: RequestOptions = {}
   ): Promise<HybridConnection> {
-    return this.request<HybridConnection>(
-      "GET",
-      this.hybridPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", HYBRID, params, options);
   }
 
   /** `POST .../relays/{relayName}/listKeys` */
@@ -625,13 +577,7 @@ export class OrchidClient {
     params: HybridConnectionParams,
     options: RequestOptions = {}
   ): Promise<HybridConnectionKey> {
-    return this.request<HybridConnectionKey>(
-      "POST",
-      `${this.hybridPath(params)}/listKeys`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("POST", `${HYBRID}/listKeys`, params, options);
   }
 
   /** `GET .../relays/{relayName}/sites` */
@@ -639,13 +585,7 @@ export class OrchidClient {
     params: HybridConnectionParams,
     options: RequestOptions = {}
   ): Promise<ResourceCollection> {
-    return this.request<ResourceCollection>(
-      "GET",
-      `${this.hybridPath(params)}/sites`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${HYBRID}/sites`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/hybridConnectionPlanLimits/limit` */
@@ -653,13 +593,7 @@ export class OrchidClient {
     params: ServerFarmParams,
     options: RequestOptions = {}
   ): Promise<HybridConnectionLimits> {
-    return this.request<HybridConnectionLimits>(
-      "GET",
-      `${this.farmPath(params)}/hybridConnectionPlanLimits/limit`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/hybridConnectionPlanLimits/limit`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/hybridConnectionRelays` */
@@ -667,13 +601,7 @@ export class OrchidClient {
     params: ServerFarmParams,
     options: RequestOptions = {}
   ): Promise<HybridConnectionCollection> {
-    return this.request<HybridConnectionCollection>(
-      "GET",
-      `${this.farmPath(params)}/hybridConnectionRelays`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/hybridConnectionRelays`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/metricdefinitions` */
@@ -681,13 +609,7 @@ export class OrchidClient {
     params: ServerFarmParams,
     options: RequestOptions = {}
   ): Promise<ResourceMetricDefinitionCollection> {
-    return this.request<ResourceMetricDefinitionCollection>(
-      "GET",
-      `${this.farmPath(params)}/metricdefinitions`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/metricdefinitions`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/metrics` */
@@ -695,13 +617,7 @@ export class OrchidClient {
     params: ServerFarmParams & { details?: boolean; filter?: string },
     options: RequestOptions = {}
   ): Promise<ResourceMetricCollection> {
-    return this.request<ResourceMetricCollection>(
-      "GET",
-      `${this.farmPath(params)}/metrics`,
-      { details: params.details, $filter: params.filter, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/metrics`, params, options, { $filter: params.filter });
   }
 
   /** `POST .../serverfarms/{name}/restartSites` */
@@ -709,13 +625,7 @@ export class OrchidClient {
     params: ServerFarmParams & { softRestart?: boolean },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.farmPath(params)}/restartSites`,
-      { softRestart: params.softRestart, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.call("POST", `${FARM}/restartSites`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/sites` */
@@ -723,18 +633,11 @@ export class OrchidClient {
     params: ServerFarmParams & { skipToken?: string; filter?: string; top?: string },
     options: RequestOptions = {}
   ): Promise<WebAppCollection> {
-    return this.request<WebAppCollection>(
-      "GET",
-      `${this.farmPath(params)}/sites`,
-      {
-        $skipToken: params.skipToken,
-        $filter: params.filter,
-        $top: params.top,
-        "api-version": params.apiVersion ?? this.apiVersion,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/sites`, params, options, {
+      $skipToken: params.skipToken,
+      $filter: params.filter,
+      $top: params.top,
+    });
   }
 
   /** `GET .../serverfarms/{name}/skus` */
@@ -742,13 +645,7 @@ export class OrchidClient {
     params: ServerFarmParams,
     options: RequestOptions = {}
   ): Promise<Record<string, unknown>> {
-    return this.request<Record<string, unknown>>(
-      "GET",
-      `${this.farmPath(params)}/skus`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/skus`, params, options);
   }
 
   /** `GET .../serverfarms/{name}/usages` */
@@ -756,46 +653,22 @@ export class OrchidClient {
     params: ServerFarmParams & { filter?: string },
     options: RequestOptions = {}
   ): Promise<CsmUsageQuotaCollection> {
-    return this.request<CsmUsageQuotaCollection>(
-      "GET",
-      `${this.farmPath(params)}/usages`,
-      { $filter: params.filter, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/usages`, params, options, { $filter: params.filter });
   }
 
   /** `GET .../serverfarms/{name}/virtualNetworkConnections` */
   async listVnets(params: ServerFarmParams, options: RequestOptions = {}): Promise<readonly VnetInfo[]> {
-    return this.request<readonly VnetInfo[]>(
-      "GET",
-      `${this.farmPath(params)}/virtualNetworkConnections`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${FARM}/virtualNetworkConnections`, params, options);
   }
 
   /** `GET .../virtualNetworkConnections/{vnetName}` */
   async getVnetFromServerFarm(params: VnetParams, options: RequestOptions = {}): Promise<VnetInfo> {
-    return this.request<VnetInfo>(
-      "GET",
-      this.vnetPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", VNET, params, options);
   }
 
   /** `GET .../virtualNetworkConnections/{vnetName}/gateways/{gatewayName}` */
   async getVnetGateway(params: VnetGatewayParams, options: RequestOptions = {}): Promise<VnetGateway> {
-    return this.request<VnetGateway>(
-      "GET",
-      this.gatewayPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", GATEWAY, params, options);
   }
 
   /** `PUT .../virtualNetworkConnections/{vnetName}/gateways/{gatewayName}` */
@@ -803,46 +676,22 @@ export class OrchidClient {
     params: VnetGatewayParams & { body: VnetGateway },
     options: RequestOptions = {}
   ): Promise<VnetGateway> {
-    return this.request<VnetGateway>(
-      "PUT",
-      this.gatewayPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call("PUT", GATEWAY, params, options);
   }
 
   /** `GET .../virtualNetworkConnections/{vnetName}/routes` */
   async listRoutesForVnet(params: VnetParams, options: RequestOptions = {}): Promise<readonly VnetRoute[]> {
-    return this.request<readonly VnetRoute[]>(
-      "GET",
-      `${this.vnetPath(params)}/routes`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", `${VNET}/routes`, params, options);
   }
 
   /** `DELETE .../virtualNetworkConnections/{vnetName}/routes/{routeName}` */
   async deleteVnetRoute(params: VnetRouteParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.routePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.call("DELETE", ROUTE, params, options);
   }
 
   /** `GET .../virtualNetworkConnections/{vnetName}/routes/{routeName}` */
   async getRouteForVnet(params: VnetRouteParams, options: RequestOptions = {}): Promise<readonly VnetRoute[]> {
-    return this.request<readonly VnetRoute[]>(
-      "GET",
-      this.routePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", ROUTE, params, options);
   }
 
   /** `PATCH .../virtualNetworkConnections/{vnetName}/routes/{routeName}` */
@@ -850,13 +699,7 @@ export class OrchidClient {
     params: VnetRouteParams & { body: VnetRoute },
     options: RequestOptions = {}
   ): Promise<VnetRoute> {
-    return this.request<VnetRoute>(
-      "PATCH",
-      this.routePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call("PATCH", ROUTE, params, options);
   }
 
   /** `PUT .../virtualNetworkConnections/{vnetName}/routes/{routeName}` */
@@ -864,55 +707,45 @@ export class OrchidClient {
     params: VnetRouteParams & { body: VnetRoute },
     options: RequestOptions = {}
   ): Promise<VnetRoute> {
-    return this.request<VnetRoute>(
-      "PUT",
-      this.routePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call("PUT", ROUTE, params, options);
   }
 
   /** `POST .../serverfarms/{name}/workers/{workerName}/reboot` */
   async rebootWorker(params: WorkerParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.farmPath(params)}/workers/${segment(params.workerName, "workerName")}/reboot`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.call("POST", `${FARM}/workers/{workerName}/reboot`, params, options);
   }
 
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${segment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.Web"
-    );
-  }
-
-  private farmPath(params: ServerFarmParams): string {
-    return `${this.groupPath(params)}/serverfarms/${segment(params.name, "name")}`;
-  }
-
-  private hybridPath(params: HybridConnectionParams): string {
-    return (
-      `${this.farmPath(params)}/hybridConnectionNamespaces/` +
-      `${segment(params.namespaceName, "namespaceName")}/relays/${segment(params.relayName, "relayName")}`
-    );
-  }
-
-  private vnetPath(params: VnetParams): string {
-    return `${this.farmPath(params)}/virtualNetworkConnections/${segment(params.vnetName, "vnetName")}`;
-  }
-
-  private gatewayPath(params: VnetGatewayParams): string {
-    return `${this.vnetPath(params)}/gateways/${segment(params.gatewayName, "gatewayName")}`;
-  }
-
-  private routePath(params: VnetRouteParams): string {
-    return `${this.vnetPath(params)}/routes/${segment(params.routeName, "routeName")}`;
+  /**
+   * Fill a route template from `params` and dispatch it.
+   *
+   * `extra` renames caller fields to their wire names for handlers whose
+   * parameter names are nicer than the OpenAPI query names.
+   */
+  private async call<T>(
+    method: string,
+    template: string,
+    params: object,
+    options: RequestOptions,
+    extra: Record<string, QueryValue> = {}
+  ): Promise<T> {
+    const fields = params as Record<string, unknown>;
+    const used = new Set<string>();
+    const path = template.replace(PLACEHOLDER, (match: string, key: string) => {
+      used.add(key);
+      const value = fields[key];
+      return typeof value === "string" ? pathSegment(value, key) : match;
+    });
+    const version = fields.apiVersion;
+    const query: Record<string, QueryValue> = {
+      ...extra,
+      "api-version": typeof version === "string" ? version : this.apiVersion,
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (!used.has(key) && key !== "body" && key !== "apiVersion") {
+        query[key] = value as QueryValue;
+      }
+    }
+    return this.request<T>(method, path, query, fields.body, options);
   }
 
   private async request<T>(
