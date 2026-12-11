@@ -4,9 +4,17 @@
  * One tool per route of the SDK route table. Every tool carries a strict Zod
  * `inputSchema` generated from the route's path parameters and an executable
  * `handler` wired to {@link MuxClient}.
+ *
+ * Hostile arguments are neutralised before they reach the transport: schemas are
+ * strict and bounded (see src/schemas.ts), prototype-polluting keys are refused,
+ * and validation failures never echo argument values back (so credentials cannot
+ * leak through error text).
  */
 import { z } from "zod";
-import { MuxClient, SDK_ENDPOINTS, type QueryValue } from "./client";
+import { MuxClient, type QueryValue } from "./client";
+import { SDK_ENDPOINTS } from "./endpoints";
+import { assertSafeBody } from "./guard";
+import { identifierSchema, jsonBodySchema, querySchema } from "./schemas";
 
 /** A single MCP tool exposing one Mux API operation. */
 export interface McpTool {
@@ -17,16 +25,6 @@ export interface McpTool {
   readonly inputSchema: z.ZodTypeAny;
   readonly handler: (args: unknown, client: MuxClient) => Promise<unknown>;
 }
-
-const id = (label: string): z.ZodString => z.string().min(1).max(255).describe(label);
-
-const queryValue = z
-  .union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))])
-  .describe("Query string parameter value");
-
-const querySchema = z.record(z.string(), queryValue).optional().describe("Query string parameters");
-
-const jsonBody = z.record(z.string(), z.unknown()).describe("JSON request body forwarded verbatim to the API");
 
 /** `{ASSET_ID}` -> `asset_id` */
 const paramName = (segment: string): string => segment.replace(/[{}]/g, "").toLowerCase();
@@ -75,15 +73,32 @@ function toolName(method: string, path: string): string {
   return name;
 }
 
+/** Narrows validated query arguments to transport-safe primitives. */
+function toQuery(value: unknown): Record<string, QueryValue> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("query must be an object");
+  }
+  const out: Record<string, QueryValue> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+      out[key] = raw;
+    } else if (Array.isArray(raw)) {
+      out[key] = raw.map((item) => (typeof item === "number" ? item : String(item)));
+    }
+  }
+  return out;
+}
+
 /**
  * Every tool exposed by the MCP server, one per OpenAPI `(METHOD, path)` pair.
  */
 export const MCP_TOOLS: readonly McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
   const params = pathParams(endpoint.path);
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const param of params) shape[paramName(param)] = id(`${param.replace(/_/g, " ").toLowerCase()} identifier`);
+  for (const param of params) shape[paramName(param)] = identifierSchema(`${param.replace(/_/g, " ").toLowerCase()} identifier`);
   const hasBody = endpoint.method === "POST" || endpoint.method === "PUT" || endpoint.method === "PATCH";
-  if (hasBody) shape.body = jsonBody;
+  if (hasBody) shape.body = jsonBodySchema;
   if (endpoint.method === "GET") shape.query = querySchema;
   const inputSchema = z.object(shape).strict();
   return {
@@ -93,12 +108,22 @@ export const MCP_TOOLS: readonly McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
     path: endpoint.path,
     inputSchema,
     handler: async (args: unknown, client: MuxClient): Promise<unknown> => {
-      const input = inputSchema.parse(args) as Record<string, unknown>;
-      const pathParams: Record<string, string> = {};
-      for (const param of params) pathParams[param] = String(input[paramName(param)] ?? "");
-      const opts: { pathParams: Record<string, string>; query?: Record<string, QueryValue>; body?: unknown } = { pathParams };
-      if (input.query !== undefined) opts.query = input.query as Record<string, QueryValue>;
-      if (input.body !== undefined) opts.body = input.body;
+      const parsed = inputSchema.safeParse(args);
+      if (!parsed.success) {
+        throw new Error(`Invalid arguments for ${endpoint.method} ${endpoint.path}`);
+      }
+      const input: Record<string, unknown> = parsed.data;
+      const outParams: Record<string, string> = {};
+      for (const param of params) outParams[param] = String(input[paramName(param)] ?? "");
+      const opts: { pathParams: Record<string, string>; query?: Record<string, QueryValue>; body?: unknown } = {
+        pathParams: outParams,
+      };
+      const query = toQuery(input.query);
+      if (query !== undefined) opts.query = query;
+      if (input.body !== undefined) {
+        assertSafeBody(input.body);
+        opts.body = input.body;
+      }
       return client.request(endpoint.method, endpoint.path, opts);
     },
   };
@@ -113,6 +138,6 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
  */
 export async function callMcpTool(name: string, args: unknown, client: MuxClient): Promise<unknown> {
   const tool = MCP_TOOLS_BY_NAME.get(name);
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
+  if (!tool) throw new Error("Unknown MCP tool");
   return tool.handler(args, client);
 }
