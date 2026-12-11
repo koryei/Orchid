@@ -12,6 +12,7 @@ import {
   redactAuth,
   redactSecrets,
 } from "./guard";
+import { SingleFlightTokenSource, withBearerToken, type TokenSource } from "./auth";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -236,6 +237,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Single-flight OAuth token source used instead of a static `accessToken`. */
+  tokenSource?: TokenSource;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -244,6 +247,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound of one backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -375,16 +380,19 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenSource: TokenSource | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenSource = options.tokenSource;
     this.headers = options.headers ?? {};
     for (const [name, value] of Object.entries(this.headers)) {
       assertSafeHeader(name, value);
@@ -392,6 +400,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -439,6 +448,15 @@ export class OrchidClient {
     );
   }
 
+  /** Fetch implementation that resolves single-flight OAuth tokens when configured. */
+  private transport(): FetchLike {
+    const tokens = this.tokenSource;
+    if (tokens === undefined) {
+      return this.fetchFn;
+    }
+    return withBearerToken(this.fetchFn, tokens);
+  }
+
   /** Scrub credentials from any message before it leaves the client. */
   private redact(message: string): string {
     const secrets = this.accessToken === undefined ? [] : [this.accessToken];
@@ -453,12 +471,24 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const send = this.transport();
+    const callerSignal = options.signal;
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (callerSignal !== undefined) {
+        if (callerSignal.aborted) {
+          controller.abort();
+        } else {
+          callerSignal.addEventListener("abort", forwardAbort, { once: true });
+        }
+      }
       try {
         const headers = new Headers();
         for (const [name, value] of Object.entries(this.headers)) {
@@ -477,7 +507,7 @@ export class OrchidClient {
           init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await send(url, init);
         const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
@@ -492,31 +522,47 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
-        const lastAttempt = attempt >= this.maxRetries;
-        if (error instanceof ApiError || lastAttempt) {
-          if (error instanceof Error && !(error instanceof ApiError)) {
-            throw new Error(this.redact(error.message));
-          }
+        if (error instanceof ApiError) {
           throw error;
+        }
+        const detail = error instanceof Error ? error.message : "Request failed";
+        if (callerSignal?.aborted) {
+          throw new Error(this.redact(`Request aborted for ${method} ${path}: ${detail}`));
+        }
+        if (timedOut) {
+          if (attempt >= this.maxRetries) {
+            throw new Error(
+              this.redact(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`)
+            );
+          }
+        } else if (attempt >= this.maxRetries) {
+          throw new Error(this.redact(`Request failed for ${method} ${path}: ${detail}`));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    const header = response.headers.get("Retry-After");
+    const retryAfter = header === null ? Number.NaN : Number(header);
+    const backoff = this.baseDelayMs * 2 ** attempt;
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(backoff, this.maxDelayMs);
   }
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Build a single-flight OAuth token source for {@link ClientOptions.tokenSource}. */
+export function createTokenSource(refresh: () => Promise<string>): TokenSource {
+  return new SingleFlightTokenSource(refresh);
 }

@@ -3,6 +3,8 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  createTokenSource,
+  fillPath,
   type ClientOptions,
   type EndpointSpec,
   type EndpointType,
@@ -42,6 +44,13 @@ export {
   type TopicTypesListResult,
   type TopicsListResult,
 } from "./client";
+
+export {
+  SingleFlightTokenSource,
+  withBearerToken,
+  type SingleFlightTokenSourceOptions,
+  type TokenSource,
+} from "./auth";
 
 export {
   MCP_SERVER,
