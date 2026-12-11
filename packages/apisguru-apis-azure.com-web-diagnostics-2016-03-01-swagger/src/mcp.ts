@@ -51,10 +51,29 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-web-diagnostics-2016-03-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Hard limits that keep a hostile payload from exhausting the process. */
+const MAX_INPUT_DEPTH = 6;
+const MAX_INPUT_STRING = 4096;
+const MAX_INPUT_KEYS = 32;
+const MAX_INPUT_ITEMS = 64;
+const POLLUTED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 const WEB = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web";
 const SITE = `${WEB}/sites/{siteName}`;
 const SLOT = `${SITE}/slots/{slot}`;
 const ENVIRONMENT = `${WEB}/hostingEnvironments/{name}`;
+
+/** Characters that could escape a path segment, inject a header or smuggle a traversal. */
+const UNSAFE_SEGMENT = /[\\/\u0000-\u001f\u007f%?#]|\.\./;
+
+function boundedName(label: string, max = 256): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !UNSAFE_SEGMENT.test(value), { message: `${label} contains unsafe characters` })
+    .describe(label);
+}
 
 const subscriptionIdSchema = z
   .string()
@@ -70,29 +89,24 @@ const resourceGroupNameSchema = z
   .regex(/^[-\w.()]+$/)
   .describe("Name of the resource group to which the resource belongs");
 
-const siteNameSchema = z.string().min(1).max(256).describe("Site name");
-
-const slotSchema = z.string().min(1).max(256).describe("Slot name");
-
-const environmentNameSchema = z.string().min(1).max(256).describe("App Service Environment name");
-
-const detectorNameSchema = z.string().min(1).max(256).describe("Detector resource name");
-
-const diagnosticCategorySchema = z.string().min(1).max(256).describe("Diagnostic category name");
-
-const analysisNameSchema = z.string().min(1).max(256).describe("Analysis resource name");
+const siteNameSchema = boundedName("Site name");
+const slotSchema = boundedName("Slot name");
+const environmentNameSchema = boundedName("App Service Environment name");
+const detectorNameSchema = boundedName("Detector resource name");
+const diagnosticCategorySchema = boundedName("Diagnostic category name");
+const analysisNameSchema = boundedName("Analysis resource name");
 
 const apiVersionSchema = z
   .string()
-  .min(1)
+  .regex(/^\d{4}-\d{2}-\d{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2016-03-01)");
 
-const startTimeSchema = z.string().datetime().optional().describe("Start time of the query window");
-const endTimeSchema = z.string().datetime().optional().describe("End time of the query window");
+const startTimeSchema = z.string().datetime().max(64).optional().describe("Start time of the query window");
+const endTimeSchema = z.string().datetime().max(64).optional().describe("End time of the query window");
 const timeGrainSchema = z
   .string()
-  .regex(/^PT[1-9][0-9]+[SMH]$/)
+  .regex(/^PT[1-9][0-9]{0,5}[SMH]$/)
   .optional()
   .describe("Time grain, for example PT1H");
 
@@ -232,13 +246,53 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Fixed, value-free error text: never echoes input, headers or tokens. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  if (error instanceof ApiError) {
+    return { content: [{ type: "text", text: `${error.status}: Request failed` }], isError: true };
+  }
+  return { content: [{ type: "text", text: "Invalid or unsafe tool input" }], isError: true };
+}
+
+/** Walk the raw input before any schema runs, refusing oversized or polluted payloads. */
+function inspectInput(value: unknown, depth = 0): string | null {
+  if (depth > MAX_INPUT_DEPTH) {
+    return "Input nesting too deep";
+  }
+  if (typeof value === "string") {
+    return value.length > MAX_INPUT_STRING ? "Input string too long" : null;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_INPUT_ITEMS) {
+      return "Input array too long";
+    }
+    for (const item of value) {
+      const problem = inspectInput(item, depth + 1);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value);
+    if (entries.length > MAX_INPUT_KEYS) {
+      return "Input object too large";
+    }
+    for (const [key, item] of entries) {
+      if (POLLUTED_KEYS.has(key)) {
+        return "Unsafe input key";
+      }
+      if (key.length > MAX_INPUT_STRING) {
+        return "Input key too long";
+      }
+      const problem = inspectInput(item, depth + 1);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+  }
+  return null;
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -246,14 +300,15 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  if (inspectInput(input) !== null) {
+    return errorResult(new Error("unsafe input"));
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(new Error("invalid input"));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -657,7 +712,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
