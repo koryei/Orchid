@@ -5,10 +5,7 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. The service speaks the AWS JSON 1.1 protocol, so every
  * operation posts to the service root with an `X-Amz-Target` header naming the
- * operation and a JSON body carrying the request members. Every operation is a
- * thin typed wrapper over one shared transport that resolves the OpenAPI path
- * template described by
- * `specs/valid/apisguru-apis-amazonaws.com-compute-optimizer-2019-11-01-openapi.json`.
+ * operation and a JSON body carrying the request members.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -56,11 +53,16 @@ export class ComputeOptimizerApiError extends Error {
 }
 
 export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://compute-optimizer.${DEFAULT_REGION}.amazonaws.com`;
+const SERVICE_HOST = "compute-optimizer";
+const AWS_DOMAIN = ".amazonaws.com";
+export const DEFAULT_BASE_URL = `https://${SERVICE_HOST}.${DEFAULT_REGION}${AWS_DOMAIN}`;
 /** Media type of the AWS JSON 1.1 protocol used by Compute Optimizer. */
 export const CONTENT_TYPE = "application/x-amz-json-1.1";
 const TARGET_MARKER = "#X-Amz-Target=";
+const TARGET_PREFIX = "ComputeOptimizerService.";
+const PATH_PREFIX = `/${TARGET_MARKER}${TARGET_PREFIX}`;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
 
 /** ISO-8601 timestamp. */
 export type Timestamp = string;
@@ -418,11 +420,11 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }
@@ -452,140 +454,72 @@ export function appendQuery(path: string, params: QueryParams): string {
   return `${path}${path.includes("?") ? "&" : "?"}${qs}`;
 }
 
+/** Operation names of every endpoint exposed by this SDK, in spec order. */
+const OPERATIONS = [
+  "DeleteRecommendationPreferences",
+  "DescribeRecommendationExportJobs",
+  "ExportAutoScalingGroupRecommendations",
+  "ExportEBSVolumeRecommendations",
+  "ExportEC2InstanceRecommendations",
+  "ExportECSServiceRecommendations",
+  "ExportLambdaFunctionRecommendations",
+  "GetAutoScalingGroupRecommendations",
+  "GetEBSVolumeRecommendations",
+  "GetEC2InstanceRecommendations",
+  "GetEC2RecommendationProjectedMetrics",
+  "GetECSServiceRecommendationProjectedMetrics",
+  "GetECSServiceRecommendations",
+  "GetEffectiveRecommendationPreferences",
+  "GetEnrollmentStatus",
+  "GetEnrollmentStatusesForOrganization",
+  "GetLambdaFunctionRecommendations",
+  "GetRecommendationPreferences",
+  "GetRecommendationSummaries",
+  "PutRecommendationPreferences",
+  "UpdateEnrollmentStatus",
+] as const;
+
+/** Path template of one operation. */
+function pathOf(operationId: string): string {
+  return PATH_PREFIX + operationId;
+}
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.DeleteRecommendationPreferences",
-    operationId: "DeleteRecommendationPreferences",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.DescribeRecommendationExportJobs",
-    operationId: "DescribeRecommendationExportJobs",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportAutoScalingGroupRecommendations",
-    operationId: "ExportAutoScalingGroupRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportEBSVolumeRecommendations",
-    operationId: "ExportEBSVolumeRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportEC2InstanceRecommendations",
-    operationId: "ExportEC2InstanceRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportECSServiceRecommendations",
-    operationId: "ExportECSServiceRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportLambdaFunctionRecommendations",
-    operationId: "ExportLambdaFunctionRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetAutoScalingGroupRecommendations",
-    operationId: "GetAutoScalingGroupRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEBSVolumeRecommendations",
-    operationId: "GetEBSVolumeRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEC2InstanceRecommendations",
-    operationId: "GetEC2InstanceRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEC2RecommendationProjectedMetrics",
-    operationId: "GetEC2RecommendationProjectedMetrics",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendationProjectedMetrics",
-    operationId: "GetECSServiceRecommendationProjectedMetrics",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendations",
-    operationId: "GetECSServiceRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEffectiveRecommendationPreferences",
-    operationId: "GetEffectiveRecommendationPreferences",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatus",
-    operationId: "GetEnrollmentStatus",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatusesForOrganization",
-    operationId: "GetEnrollmentStatusesForOrganization",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetLambdaFunctionRecommendations",
-    operationId: "GetLambdaFunctionRecommendations",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationPreferences",
-    operationId: "GetRecommendationPreferences",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationSummaries",
-    operationId: "GetRecommendationSummaries",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.PutRecommendationPreferences",
-    operationId: "PutRecommendationPreferences",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.UpdateEnrollmentStatus",
-    operationId: "UpdateEnrollmentStatus",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operationId) => ({
+  method: "POST",
+  path: pathOf(operationId),
+  operationId,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
+/** Request members that travel as query parameters instead of the JSON body. */
+const PAGINATION_KEYS = ["maxResults", "nextToken"] as const;
+const QUERY_KEYS: Record<string, readonly string[]> = {
+  DescribeRecommendationExportJobs: PAGINATION_KEYS,
+  GetEnrollmentStatusesForOrganization: PAGINATION_KEYS,
+  GetLambdaFunctionRecommendations: PAGINATION_KEYS,
+  GetRecommendationPreferences: PAGINATION_KEYS,
+  GetRecommendationSummaries: PAGINATION_KEYS,
+};
+
 interface CallOptions {
   query?: QueryParams;
-  body?: JsonObject;
+  body?: Record<string, unknown>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    return text.length === 0 ? undefined : text;
   }
 }
 
 function errorCode(body: unknown): string | undefined {
-  if (typeof body !== "object" || body === null) {
-    return undefined;
-  }
-  const value = (body as Record<string, unknown>)["__type"];
+  const value = (body as Record<string, unknown> | null | undefined)?.["__type"];
   return typeof value === "string" ? value : undefined;
 }
 
@@ -595,12 +529,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
 }
 
 /**
@@ -620,9 +554,7 @@ export class ComputeOptimizerClient {
 
   constructor(config: ComputeOptimizerClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://compute-optimizer.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = config.baseUrl ?? `https://${SERVICE_HOST}.${region}${AWS_DOMAIN}`;
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -641,33 +573,41 @@ export class ComputeOptimizerClient {
     return splitTarget(template).target;
   }
 
+  /** Dispatches one operation, moving pagination members into the query. */
+  private call<T>(operationId: string, input: object, options?: RequestOptions): Promise<T> {
+    const body: Record<string, unknown> = { ...input };
+    const query: QueryParams = {};
+    for (const key of QUERY_KEYS[operationId] ?? []) {
+      query[key] = body[key] as QueryValue;
+      delete body[key];
+    }
+    return this.request<T>("POST", operationId, pathOf(operationId), { query, body, ...options });
+  }
+
   private async request<T>(
     method: string,
     operationId: string,
     template: string,
     options: CallOptions = {}
   ): Promise<T> {
-    const target = this.targetFor(template);
+    const target = splitTarget(template).target;
     const url = this.buildUrl(template, options.query);
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const external = options.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      let retryAfter: string | null = null;
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers({ ...this.defaultHeaders, ...options.headers });
         if (target !== undefined) {
           headers.set("X-Amz-Target", target);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", CONTENT_TYPE);
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
           method,
@@ -680,31 +620,25 @@ export class ComputeOptimizerClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
+          retryAfter = response.headers.get("Retry-After");
+        } else {
+          throw new ComputeOptimizerApiError(
+            `HTTP ${response.status} for ${operationId}`,
+            response.status,
+            parsed,
+            errorCode(parsed)
+          );
         }
-        throw new ComputeOptimizerApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed,
-          errorCode(parsed)
-        );
       } catch (error) {
-        lastError = error;
-        if (error instanceof ComputeOptimizerApiError) {
+        if (error instanceof ComputeOptimizerApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
+      await sleep(backoffMs(attempt, retryAfter));
     }
-    throw lastError;
   }
 
   /** Deletes a recommendation preference, such as enhanced infrastructure metrics. */
@@ -712,12 +646,7 @@ export class ComputeOptimizerClient {
     input: DeleteRecommendationPreferencesRequest,
     options?: RequestOptions
   ): Promise<PreferenceMutationResponse> {
-    return this.request<PreferenceMutationResponse>(
-      "POST",
-      "DeleteRecommendationPreferences",
-      "/#X-Amz-Target=ComputeOptimizerService.DeleteRecommendationPreferences",
-      { body: { ...input }, ...options }
-    );
+    return this.call<PreferenceMutationResponse>("DeleteRecommendationPreferences", input, options);
   }
 
   /** Describes recommendation export jobs created in the last seven days. */
@@ -725,12 +654,10 @@ export class ComputeOptimizerClient {
     input: DescribeRecommendationExportJobsRequest = {},
     options?: RequestOptions
   ): Promise<DescribeRecommendationExportJobsResponse> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request<DescribeRecommendationExportJobsResponse>(
-      "POST",
+    return this.call<DescribeRecommendationExportJobsResponse>(
       "DescribeRecommendationExportJobs",
-      "/#X-Amz-Target=ComputeOptimizerService.DescribeRecommendationExportJobs",
-      { query: { maxResults, nextToken }, body, ...options }
+      input,
+      options
     );
   }
 
@@ -739,11 +666,10 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.request<ExportRecommendationsResponse>(
-      "POST",
+    return this.call<ExportRecommendationsResponse>(
       "ExportAutoScalingGroupRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.ExportAutoScalingGroupRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -752,12 +678,7 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.request<ExportRecommendationsResponse>(
-      "POST",
-      "ExportEBSVolumeRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.ExportEBSVolumeRecommendations",
-      { body: { ...input }, ...options }
-    );
+    return this.call<ExportRecommendationsResponse>("ExportEBSVolumeRecommendations", input, options);
   }
 
   /** Exports Amazon EC2 instance recommendations to an Amazon S3 bucket. */
@@ -765,12 +686,7 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.request<ExportRecommendationsResponse>(
-      "POST",
-      "ExportEC2InstanceRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.ExportEC2InstanceRecommendations",
-      { body: { ...input }, ...options }
-    );
+    return this.call<ExportRecommendationsResponse>("ExportEC2InstanceRecommendations", input, options);
   }
 
   /** Exports Amazon ECS service recommendations to an Amazon S3 bucket. */
@@ -778,12 +694,7 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.request<ExportRecommendationsResponse>(
-      "POST",
-      "ExportECSServiceRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.ExportECSServiceRecommendations",
-      { body: { ...input }, ...options }
-    );
+    return this.call<ExportRecommendationsResponse>("ExportECSServiceRecommendations", input, options);
   }
 
   /** Exports Lambda function recommendations to an Amazon S3 bucket. */
@@ -791,11 +702,10 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.request<ExportRecommendationsResponse>(
-      "POST",
+    return this.call<ExportRecommendationsResponse>(
       "ExportLambdaFunctionRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.ExportLambdaFunctionRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -804,11 +714,10 @@ export class ComputeOptimizerClient {
     input: GetAutoScalingGroupRecommendationsRequest = {},
     options?: RequestOptions
   ): Promise<GetAutoScalingGroupRecommendationsResponse> {
-    return this.request<GetAutoScalingGroupRecommendationsResponse>(
-      "POST",
+    return this.call<GetAutoScalingGroupRecommendationsResponse>(
       "GetAutoScalingGroupRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.GetAutoScalingGroupRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -817,11 +726,10 @@ export class ComputeOptimizerClient {
     input: GetEBSVolumeRecommendationsRequest = {},
     options?: RequestOptions
   ): Promise<GetEBSVolumeRecommendationsResponse> {
-    return this.request<GetEBSVolumeRecommendationsResponse>(
-      "POST",
+    return this.call<GetEBSVolumeRecommendationsResponse>(
       "GetEBSVolumeRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEBSVolumeRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -830,11 +738,10 @@ export class ComputeOptimizerClient {
     input: GetEC2InstanceRecommendationsRequest = {},
     options?: RequestOptions
   ): Promise<GetEC2InstanceRecommendationsResponse> {
-    return this.request<GetEC2InstanceRecommendationsResponse>(
-      "POST",
+    return this.call<GetEC2InstanceRecommendationsResponse>(
       "GetEC2InstanceRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEC2InstanceRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -843,11 +750,10 @@ export class ComputeOptimizerClient {
     input: GetEC2RecommendationProjectedMetricsRequest,
     options?: RequestOptions
   ): Promise<GetProjectedMetricsResponse> {
-    return this.request<GetProjectedMetricsResponse>(
-      "POST",
+    return this.call<GetProjectedMetricsResponse>(
       "GetEC2RecommendationProjectedMetrics",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEC2RecommendationProjectedMetrics",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -856,11 +762,10 @@ export class ComputeOptimizerClient {
     input: GetECSServiceRecommendationProjectedMetricsRequest,
     options?: RequestOptions
   ): Promise<GetProjectedMetricsResponse> {
-    return this.request<GetProjectedMetricsResponse>(
-      "POST",
+    return this.call<GetProjectedMetricsResponse>(
       "GetECSServiceRecommendationProjectedMetrics",
-      "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendationProjectedMetrics",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -869,11 +774,10 @@ export class ComputeOptimizerClient {
     input: GetECSServiceRecommendationsRequest = {},
     options?: RequestOptions
   ): Promise<GetECSServiceRecommendationsResponse> {
-    return this.request<GetECSServiceRecommendationsResponse>(
-      "POST",
+    return this.call<GetECSServiceRecommendationsResponse>(
       "GetECSServiceRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendations",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -882,11 +786,10 @@ export class ComputeOptimizerClient {
     input: GetEffectiveRecommendationPreferencesRequest,
     options?: RequestOptions
   ): Promise<GetEffectiveRecommendationPreferencesResponse> {
-    return this.request<GetEffectiveRecommendationPreferencesResponse>(
-      "POST",
+    return this.call<GetEffectiveRecommendationPreferencesResponse>(
       "GetEffectiveRecommendationPreferences",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEffectiveRecommendationPreferences",
-      { body: { ...input }, ...options }
+      input,
+      options
     );
   }
 
@@ -895,12 +798,7 @@ export class ComputeOptimizerClient {
     input: GetEnrollmentStatusRequest = {},
     options?: RequestOptions
   ): Promise<GetEnrollmentStatusResponse> {
-    return this.request<GetEnrollmentStatusResponse>(
-      "POST",
-      "GetEnrollmentStatus",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatus",
-      { body: { ...input }, ...options }
-    );
+    return this.call<GetEnrollmentStatusResponse>("GetEnrollmentStatus", input, options);
   }
 
   /** Returns the enrollment statuses of organization member accounts. */
@@ -908,12 +806,10 @@ export class ComputeOptimizerClient {
     input: GetEnrollmentStatusesForOrganizationRequest = {},
     options?: RequestOptions
   ): Promise<GetEnrollmentStatusesForOrganizationResponse> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request<GetEnrollmentStatusesForOrganizationResponse>(
-      "POST",
+    return this.call<GetEnrollmentStatusesForOrganizationResponse>(
       "GetEnrollmentStatusesForOrganization",
-      "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatusesForOrganization",
-      { query: { maxResults, nextToken }, body, ...options }
+      input,
+      options
     );
   }
 
@@ -922,12 +818,10 @@ export class ComputeOptimizerClient {
     input: GetLambdaFunctionRecommendationsRequest = {},
     options?: RequestOptions
   ): Promise<GetLambdaFunctionRecommendationsResponse> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request<GetLambdaFunctionRecommendationsResponse>(
-      "POST",
+    return this.call<GetLambdaFunctionRecommendationsResponse>(
       "GetLambdaFunctionRecommendations",
-      "/#X-Amz-Target=ComputeOptimizerService.GetLambdaFunctionRecommendations",
-      { query: { maxResults, nextToken }, body, ...options }
+      input,
+      options
     );
   }
 
@@ -936,12 +830,10 @@ export class ComputeOptimizerClient {
     input: GetRecommendationPreferencesRequest,
     options?: RequestOptions
   ): Promise<GetRecommendationPreferencesResponse> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request<GetRecommendationPreferencesResponse>(
-      "POST",
+    return this.call<GetRecommendationPreferencesResponse>(
       "GetRecommendationPreferences",
-      "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationPreferences",
-      { query: { maxResults, nextToken }, body, ...options }
+      input,
+      options
     );
   }
 
@@ -950,12 +842,10 @@ export class ComputeOptimizerClient {
     input: GetRecommendationSummariesRequest = {},
     options?: RequestOptions
   ): Promise<GetRecommendationSummariesResponse> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request<GetRecommendationSummariesResponse>(
-      "POST",
+    return this.call<GetRecommendationSummariesResponse>(
       "GetRecommendationSummaries",
-      "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationSummaries",
-      { query: { maxResults, nextToken }, body, ...options }
+      input,
+      options
     );
   }
 
@@ -964,12 +854,7 @@ export class ComputeOptimizerClient {
     input: PutRecommendationPreferencesRequest,
     options?: RequestOptions
   ): Promise<PreferenceMutationResponse> {
-    return this.request<PreferenceMutationResponse>(
-      "POST",
-      "PutRecommendationPreferences",
-      "/#X-Amz-Target=ComputeOptimizerService.PutRecommendationPreferences",
-      { body: { ...input }, ...options }
-    );
+    return this.call<PreferenceMutationResponse>("PutRecommendationPreferences", input, options);
   }
 
   /** Updates the enrollment (opt in and opt out) status of an account. */
@@ -977,12 +862,7 @@ export class ComputeOptimizerClient {
     input: UpdateEnrollmentStatusRequest,
     options?: RequestOptions
   ): Promise<UpdateEnrollmentStatusResponse> {
-    return this.request<UpdateEnrollmentStatusResponse>(
-      "POST",
-      "UpdateEnrollmentStatus",
-      "/#X-Amz-Target=ComputeOptimizerService.UpdateEnrollmentStatus",
-      { body: { ...input }, ...options }
-    );
+    return this.call<UpdateEnrollmentStatusResponse>("UpdateEnrollmentStatus", input, options);
   }
 }
 
