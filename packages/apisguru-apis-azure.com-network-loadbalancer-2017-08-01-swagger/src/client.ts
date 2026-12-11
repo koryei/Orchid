@@ -15,99 +15,121 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
+const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
+const RESOURCE_GROUPS = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}`;
+const SUBSCRIPTION_LOAD_BALANCERS = `${SUBSCRIPTIONS}/providers/Microsoft.Network/loadBalancers`;
+const LOAD_BALANCERS = `${RESOURCE_GROUPS}/providers/Microsoft.Network/loadBalancers`;
+const LOAD_BALANCER = `${LOAD_BALANCERS}/{loadBalancerName}`;
+const BACKEND_POOLS = `${LOAD_BALANCER}/backendAddressPools`;
+const FRONTEND_CONFIGURATIONS = `${LOAD_BALANCER}/frontendIPConfigurations`;
+const INBOUND_NAT_RULES = `${LOAD_BALANCER}/inboundNatRules`;
+const LOAD_BALANCING_RULES = `${LOAD_BALANCER}/loadBalancingRules`;
+const PROBES = `${LOAD_BALANCER}/probes`;
+
+/** Metadata of one API operation: HTTP verb, path template and spec operation id. */
+interface Operation {
+  readonly method: string;
+  readonly template: string;
+  readonly operationId: string;
+}
+
+/**
+ * Single source of truth for the SDK: every entry becomes one `SDK_ENDPOINTS`
+ * record and one typed method of {@link OrchidClient}.
+ */
+const OPERATIONS = {
+  listAllLoadBalancers: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers",
+    template: SUBSCRIPTION_LOAD_BALANCERS,
     operationId: "LoadBalancers_ListAll",
   },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
-    operationId: "LoadBalancers_List",
-  },
-  {
+  listLoadBalancers: { method: "GET", template: LOAD_BALANCERS, operationId: "LoadBalancers_List" },
+  deleteLoadBalancer: {
     method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
+    template: LOAD_BALANCER,
     operationId: "LoadBalancers_Delete",
   },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_Get",
-  },
-  {
+  getLoadBalancer: { method: "GET", template: LOAD_BALANCER, operationId: "LoadBalancers_Get" },
+  createOrUpdateLoadBalancer: {
     method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
+    template: LOAD_BALANCER,
     operationId: "LoadBalancers_CreateOrUpdate",
   },
-  {
+  listBackendAddressPools: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools",
+    template: BACKEND_POOLS,
     operationId: "LoadBalancerBackendAddressPools_List",
   },
-  {
+  getBackendAddressPool: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}",
+    template: `${BACKEND_POOLS}/{backendAddressPoolName}`,
     operationId: "LoadBalancerBackendAddressPools_Get",
   },
-  {
+  listFrontendIPConfigurations: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations",
+    template: FRONTEND_CONFIGURATIONS,
     operationId: "LoadBalancerFrontendIPConfigurations_List",
   },
-  {
+  getFrontendIPConfiguration: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}",
+    template: `${FRONTEND_CONFIGURATIONS}/{frontendIPConfigurationName}`,
     operationId: "LoadBalancerFrontendIPConfigurations_Get",
   },
-  {
+  listInboundNatRules: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules",
+    template: INBOUND_NAT_RULES,
     operationId: "InboundNatRules_List",
   },
-  {
+  deleteInboundNatRule: {
     method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
+    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
     operationId: "InboundNatRules_Delete",
   },
-  {
+  getInboundNatRule: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
+    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
     operationId: "InboundNatRules_Get",
   },
-  {
+  createOrUpdateInboundNatRule: {
     method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
+    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
     operationId: "InboundNatRules_CreateOrUpdate",
   },
-  {
+  listLoadBalancingRules: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules",
+    template: LOAD_BALANCING_RULES,
     operationId: "LoadBalancerLoadBalancingRules_List",
   },
-  {
+  getLoadBalancingRule: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}",
+    template: `${LOAD_BALANCING_RULES}/{loadBalancingRuleName}`,
     operationId: "LoadBalancerLoadBalancingRules_Get",
   },
-  {
+  listLoadBalancerNetworkInterfaces: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces",
+    template: `${LOAD_BALANCER}/networkInterfaces`,
     operationId: "LoadBalancerNetworkInterfaces_List",
   },
-  {
+  listLoadBalancerProbes: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes",
+    template: PROBES,
     operationId: "LoadBalancerProbes_List",
   },
-  {
+  getLoadBalancerProbe: {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}",
+    template: `${PROBES}/{probeName}`,
     operationId: "LoadBalancerProbes_Get",
   },
-];
+} satisfies Record<string, Operation>;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(OPERATIONS).map(
+  (operation) => ({
+    method: operation.method,
+    path: operation.template,
+    operationId: operation.operationId,
+  })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -389,51 +411,79 @@ export interface CreateInboundNatRuleOptions extends ChildResourceOptions {
   body: InboundNatRule;
 }
 
+/** Structural view of any operation options, used by the shared dispatcher. */
+interface ScopedOptions extends SubscriptionOptions {
+  resourceGroupName?: string;
+  loadBalancerName?: string;
+  childResourceName?: string;
+  expand?: string;
+  body?: unknown;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-  /** Server requested backoff in milliseconds (`Retry-After`), when present. */
-  readonly retryAfterMs: number | undefined;
+  name = "ApiError";
 
-  constructor(message: string, status: number, body: unknown, retryAfterMs?: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+    readonly retryAfterMs?: number
+  ) {
     super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-    this.retryAfterMs = retryAfterMs;
   }
 }
 
 /** Error thrown when a single HTTP attempt exceeds the configured timeout. */
 export class TimeoutError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "TimeoutError";
-  }
+  name = "TimeoutError";
 }
 
 /** Error thrown when input could escape the API origin or smuggle unsafe data. */
 export class SecurityError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SecurityError";
-  }
+  name = "SecurityError";
+}
+
+/** Typed operation surface of {@link OrchidClient}, one method per OpenAPI operation. */
+export interface OrchidClient {
+  listAllLoadBalancers(options?: SubscriptionOptions): Promise<LoadBalancerListResult>;
+  listLoadBalancers(options: ResourceGroupOptions): Promise<LoadBalancerListResult>;
+  deleteLoadBalancer(options: LoadBalancerOptions): Promise<void>;
+  getLoadBalancer(options: GetLoadBalancerOptions): Promise<LoadBalancer>;
+  createOrUpdateLoadBalancer(options: CreateLoadBalancerOptions): Promise<LoadBalancer>;
+  listBackendAddressPools(
+    options: LoadBalancerOptions
+  ): Promise<LoadBalancerBackendAddressPoolListResult>;
+  getBackendAddressPool(options: ChildResourceOptions): Promise<BackendAddressPool>;
+  listFrontendIPConfigurations(
+    options: LoadBalancerOptions
+  ): Promise<LoadBalancerFrontendIPConfigurationListResult>;
+  getFrontendIPConfiguration(options: ChildResourceOptions): Promise<FrontendIPConfiguration>;
+  listInboundNatRules(options: LoadBalancerOptions): Promise<InboundNatRuleListResult>;
+  deleteInboundNatRule(options: ChildResourceOptions): Promise<void>;
+  getInboundNatRule(options: GetInboundNatRuleOptions): Promise<InboundNatRule>;
+  createOrUpdateInboundNatRule(options: CreateInboundNatRuleOptions): Promise<InboundNatRule>;
+  listLoadBalancingRules(
+    options: LoadBalancerOptions
+  ): Promise<LoadBalancerLoadBalancingRuleListResult>;
+  getLoadBalancingRule(options: ChildResourceOptions): Promise<LoadBalancingRule>;
+  listLoadBalancerNetworkInterfaces(
+    options: LoadBalancerOptions
+  ): Promise<NetworkInterfaceListResult>;
+  listLoadBalancerProbes(options: LoadBalancerOptions): Promise<LoadBalancerProbeListResult>;
+  getLoadBalancerProbe(options: ChildResourceOptions): Promise<Probe>;
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
-const MAX_SEGMENT_LENGTH = 512;
-const MAX_TOKEN_LENGTH = 8_192;
-const MAX_PAYLOAD_DEPTH = 64;
-const MIN_REDACT_LENGTH = 8;
 const REDACTED = "[REDACTED]";
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CRLF = /[\r\n\u0000]/;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const PLACEHOLDER = /\{([^}]+)\}/g;
 
 function sanitizeHeaderName(name: string): string {
   if (!HEADER_NAME.test(name)) {
@@ -443,24 +493,24 @@ function sanitizeHeaderName(name: string): string {
 }
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n\u0000]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new SecurityError("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
 function validateToken(token: string): string {
-  if (token.length > MAX_TOKEN_LENGTH) {
+  if (token.length > 8_192) {
     throw new SecurityError("Bearer token exceeds the maximum length");
   }
   return sanitizeHeaderValue(token);
 }
 
 function redact(text: string, secret: string | undefined): string {
-  if (secret === undefined || secret.length < MIN_REDACT_LENGTH) {
+  if (secret === undefined || secret.length < 8) {
     return text;
   }
-  return text.split(secret).join(REDACTED);
+  return text.replaceAll(secret, REDACTED);
 }
 
 function normalizeBaseUrl(input: string): URL {
@@ -483,23 +533,17 @@ function normalizeBaseUrl(input: string): URL {
 }
 
 function assertSafeJson(value: unknown, depth = 0): void {
-  if (depth > MAX_PAYLOAD_DEPTH) {
+  if (depth > 64) {
     throw new SecurityError("JSON payload nesting is too deep");
   }
   if (value === null || typeof value !== "object") {
     return;
   }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      assertSafeJson(item, depth + 1);
-    }
-    return;
-  }
-  for (const key of Object.keys(value)) {
+  for (const [key, child] of Object.entries(value)) {
     if (UNSAFE_KEYS.has(key)) {
       throw new SecurityError(`Prototype pollution vector rejected: ${key}`);
     }
-    assertSafeJson((value as Record<string, unknown>)[key], depth + 1);
+    assertSafeJson(child, depth + 1);
   }
 }
 
@@ -549,7 +593,7 @@ function encodeSegment(value: PathValue): string {
   if (text.length === 0) {
     throw new SecurityError("Path parameter must not be empty");
   }
-  if (text.length > MAX_SEGMENT_LENGTH) {
+  if (text.length > 512) {
     throw new SecurityError("Path parameter exceeds the maximum length");
   }
   if (CONTROL_CHARS.test(text) || text.includes("\\") || DOT_SEGMENT.test(text)) {
@@ -562,13 +606,8 @@ function encodeSegment(value: PathValue): string {
   return encoded;
 }
 
-/** Outcome of one HTTP attempt, before retry / refresh policy is applied. */
-interface AttemptResult {
-  readonly ok: boolean;
-  readonly status: number;
-  readonly body: unknown;
-  readonly retryAfterMs: number | undefined;
-}
+/** One HTTP attempt: `[ok, status, body, retryAfterMs]`, before retry / refresh policy. */
+type AttemptResult = [boolean, number, unknown, number | undefined];
 
 /**
  * Typed client for the Azure Network LoadBalancer management API.
@@ -590,42 +629,50 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   readonly subscriptionId: string | undefined;
-  private readonly origin: string;
-  private token: string | undefined;
-  private readonly auth: TokenSource | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private refreshPromise: Promise<string> | undefined;
+  private readonly o: string;
+  private t: string | undefined;
+  private readonly a: TokenSource | undefined;
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly to: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly f: FetchLike;
+  private rp: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     const base = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
-    const prefix = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
-    this.origin = base.origin;
+    const prefix = base.pathname.replace(/\/$/, "");
+    this.o = base.origin;
     this.baseUrl = `${base.origin}${prefix}`;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? "2017-08-01";
     this.subscriptionId = options.subscriptionId;
-    this.token = options.accessToken;
-    this.auth = options.auth;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.t = options.accessToken;
+    this.a = options.auth;
+    this.h = options.headers ?? {};
+    this.to = options.timeoutMs ?? 15_000;
+    this.mr = options.maxRetries ?? 2;
+    this.bd = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
+    const methods: Record<string, (options?: ScopedOptions) => Promise<unknown>> = {};
+    for (const [name, operation] of Object.entries(OPERATIONS)) {
+      methods[name] = (callOptions: ScopedOptions = {}) => {
+        const pending = this.call(operation, callOptions);
+        return operation.method === "DELETE" ? pending.then(() => undefined) : pending;
+      };
+    }
+    Object.assign(this, methods);
   }
 
   /** Expand a path template such as `/subscriptions/{subscriptionId}` with concrete values. */
   expandPath(template: string, values: Readonly<Record<string, PathValue>>): string {
-    const expanded = template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
+    const expanded = template.replace(PLACEHOLDER, (match: string, name: string): string => {
       const value = values[name];
       if (value === undefined) {
         throw new SecurityError(`Missing path parameter: ${name}`);
       }
       return encodeSegment(value);
     });
-    if (/\{[^}]+\}/.test(expanded)) {
+    if (expanded.includes("{")) {
       throw new SecurityError(`Unresolved path parameter in ${expanded}`);
     }
     return expanded;
@@ -633,10 +680,8 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path (SSRF-safe). */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    if (path.length === 0 || !path.startsWith("/")) {
-      throw new SecurityError("Path must be an absolute path");
-    }
     if (
+      !path.startsWith("/") ||
       path.includes("//") ||
       path.includes("@") ||
       path.includes(":") ||
@@ -646,7 +691,7 @@ export class OrchidClient {
       throw new SecurityError("Path contains unsafe characters");
     }
     const url = new URL(`${this.baseUrl}${path}`);
-    if (url.origin !== this.origin) {
+    if (url.origin !== this.o) {
       throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     if (url.username.length > 0 || url.password.length > 0) {
@@ -667,362 +712,50 @@ export class OrchidClient {
     return url;
   }
 
-  private subscription(options: SubscriptionOptions): string {
-    const id = options.subscriptionId ?? this.subscriptionId;
-    if (id === undefined || id.length === 0) {
+  /** Resolve every `{placeholder}` of a route template from the call options. */
+  private pathFor(template: string, options: ScopedOptions): string {
+    const subscriptionId = options.subscriptionId ?? this.subscriptionId;
+    if (subscriptionId === undefined || subscriptionId.length === 0) {
       throw new SecurityError("subscriptionId is required");
     }
-    return id;
-  }
-
-  private commonQuery(options: SubscriptionOptions): Record<string, QueryValue> {
-    return { "api-version": options.apiVersion ?? this.apiVersion };
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers` */
-  async listAllLoadBalancers(
-    options: SubscriptionOptions = {}
-  ): Promise<LoadBalancerListResult> {
-    return this.request<LoadBalancerListResult>(
-      "GET",
-      this.expandPath("/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers", {
-        subscriptionId: this.subscription(options),
-      }),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers` */
-  async listLoadBalancers(options: ResourceGroupOptions): Promise<LoadBalancerListResult> {
-    return this.request<LoadBalancerListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
-        { subscriptionId: this.subscription(options), resourceGroupName: options.resourceGroupName }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async deleteLoadBalancer(options: LoadBalancerOptions): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
+    const values: Record<string, PathValue> = { subscriptionId };
+    if (options.resourceGroupName !== undefined) {
+      values.resourceGroupName = options.resourceGroupName;
+    }
+    if (options.loadBalancerName !== undefined) {
+      values.loadBalancerName = options.loadBalancerName;
+    }
+    if (options.childResourceName !== undefined) {
+      for (const [, name] of template.matchAll(PLACEHOLDER)) {
+        if (name !== undefined && values[name] === undefined) {
+          values[name] = options.childResourceName;
         }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
+      }
+    }
+    return this.expandPath(template, values);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async getLoadBalancer(options: GetLoadBalancerOptions): Promise<LoadBalancer> {
-    return this.request<LoadBalancer>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      { ...this.commonQuery(options), $expand: options.expand },
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}` */
-  async createOrUpdateLoadBalancer(options: CreateLoadBalancerOptions): Promise<LoadBalancer> {
-    return this.request<LoadBalancer>(
-      "PUT",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
+  /** Single dispatch point shared by every generated operation method. */
+  private async call(operation: Operation, options: ScopedOptions): Promise<unknown> {
+    return this.request(
+      operation.method,
+      this.pathFor(operation.template, options),
+      { "api-version": options.apiVersion ?? this.apiVersion, $expand: options.expand },
       options.body,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/backendAddressPools` */
-  async listBackendAddressPools(
-    options: LoadBalancerOptions
-  ): Promise<LoadBalancerBackendAddressPoolListResult> {
-    return this.request<LoadBalancerBackendAddressPoolListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}` */
-  async getBackendAddressPool(options: ChildResourceOptions): Promise<BackendAddressPool> {
-    return this.request<BackendAddressPool>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          backendAddressPoolName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/frontendIPConfigurations` */
-  async listFrontendIPConfigurations(
-    options: LoadBalancerOptions
-  ): Promise<LoadBalancerFrontendIPConfigurationListResult> {
-    return this.request<LoadBalancerFrontendIPConfigurationListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}` */
-  async getFrontendIPConfiguration(options: ChildResourceOptions): Promise<FrontendIPConfiguration> {
-    return this.request<FrontendIPConfiguration>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          frontendIPConfigurationName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/inboundNatRules` */
-  async listInboundNatRules(options: LoadBalancerOptions): Promise<InboundNatRuleListResult> {
-    return this.request<InboundNatRuleListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `DELETE .../loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async deleteInboundNatRule(options: ChildResourceOptions): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          inboundNatRuleName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async getInboundNatRule(options: GetInboundNatRuleOptions): Promise<InboundNatRule> {
-    return this.request<InboundNatRule>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          inboundNatRuleName: options.childResourceName,
-        }
-      ),
-      { ...this.commonQuery(options), $expand: options.expand },
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `PUT .../loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}` */
-  async createOrUpdateInboundNatRule(
-    options: CreateInboundNatRuleOptions
-  ): Promise<InboundNatRule> {
-    return this.request<InboundNatRule>(
-      "PUT",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          inboundNatRuleName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      options.body,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/loadBalancingRules` */
-  async listLoadBalancingRules(
-    options: LoadBalancerOptions
-  ): Promise<LoadBalancerLoadBalancingRuleListResult> {
-    return this.request<LoadBalancerLoadBalancingRuleListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}` */
-  async getLoadBalancingRule(options: ChildResourceOptions): Promise<LoadBalancingRule> {
-    return this.request<LoadBalancingRule>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          loadBalancingRuleName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/networkInterfaces` */
-  async listLoadBalancerNetworkInterfaces(
-    options: LoadBalancerOptions
-  ): Promise<NetworkInterfaceListResult> {
-    return this.request<NetworkInterfaceListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/probes` */
-  async listLoadBalancerProbes(options: LoadBalancerOptions): Promise<LoadBalancerProbeListResult> {
-    return this.request<LoadBalancerProbeListResult>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
-      options.signal
-    );
-  }
-
-  /** `GET .../loadBalancers/{loadBalancerName}/probes/{probeName}` */
-  async getLoadBalancerProbe(options: ChildResourceOptions): Promise<Probe> {
-    return this.request<Probe>(
-      "GET",
-      this.expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}",
-        {
-          subscriptionId: this.subscription(options),
-          resourceGroupName: options.resourceGroupName,
-          loadBalancerName: options.loadBalancerName,
-          probeName: options.childResourceName,
-        }
-      ),
-      this.commonQuery(options),
-      undefined,
       options.signal
     );
   }
 
   /** Token currently in use, sourced from the OAuth2 token source when configured. */
   private async currentToken(): Promise<string | undefined> {
-    if (this.auth !== undefined) {
-      const token = await this.auth.getToken();
+    if (this.a !== undefined) {
+      const token = await this.a.getToken();
       if (token !== undefined) {
-        this.token = token;
+        this.t = token;
         return token;
       }
     }
-    return this.token;
+    return this.t;
   }
 
   /**
@@ -1032,31 +765,33 @@ export class OrchidClient {
    * looping or injecting headers.
    */
   private async refreshToken(stale: string | undefined): Promise<string> {
-    const auth = this.auth;
-    if (auth === undefined || auth.refresh === undefined) {
+    const auth = this.a;
+    if (auth?.refresh === undefined) {
       throw new SecurityError("No OAuth refresh handler configured");
     }
-    if (this.refreshPromise === undefined) {
-      const pending = auth.refresh(stale).then((fresh) => {
-        const token = validateToken(fresh);
-        if (token.length === 0) {
-          throw new SecurityError("OAuth refresh returned an empty token");
-        }
-        if (token === stale) {
-          throw new SecurityError("OAuth refresh returned the stale token");
-        }
-        this.token = token;
-        return token;
-      });
-      this.refreshPromise = pending.finally(() => {
-        this.refreshPromise = undefined;
-      });
+    if (this.rp === undefined) {
+      this.rp = auth
+        .refresh(stale)
+        .then((fresh) => {
+          const token = validateToken(fresh);
+          if (token.length === 0) {
+            throw new SecurityError("OAuth refresh returned an empty token");
+          }
+          if (token === stale) {
+            throw new SecurityError("OAuth refresh returned the stale token");
+          }
+          this.t = token;
+          return token;
+        })
+        .finally(() => {
+          this.rp = undefined;
+        });
     }
-    return this.refreshPromise;
+    return this.rp;
   }
 
   private backoff(attempt: number): number {
-    return this.baseDelayMs * (attempt + 1);
+    return this.bd * (attempt + 1);
   }
 
   /** One HTTP attempt guarded by a timeout `AbortController` and the caller signal. */
@@ -1075,12 +810,12 @@ export class OrchidClient {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.timeoutMs);
+    }, this.to);
     const forwardAbort = (): void => controller.abort();
     signal?.addEventListener("abort", forwardAbort, { once: true });
     try {
       const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
+      for (const [key, value] of Object.entries(this.h)) {
         headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
       }
       headers.set("Accept", "application/json");
@@ -1093,32 +828,22 @@ export class OrchidClient {
         headers.set("Content-Type", "application/json");
         payload = JSON.stringify(body);
       }
-      const response = await this.fetchFn(url, {
+      const response = await this.f(url, {
         method,
         headers,
         body: payload,
         signal: controller.signal,
       });
       const text = await response.text();
-      if (response.ok) {
-        return {
-          ok: true,
-          status: response.status,
-          body: parseBody(text, true, response.status),
-          retryAfterMs: undefined,
-        };
-      }
-      return {
-        ok: false,
-        status: response.status,
-        body: parseBody(text, false, response.status),
-        retryAfterMs: retryAfterMs(response),
-      };
+      return [
+        response.ok,
+        response.status,
+        parseBody(text, response.ok, response.status),
+        response.ok ? undefined : retryAfterMs(response),
+      ];
     } catch (error) {
       if (timedOut) {
-        throw new TimeoutError(
-          `Request timed out after ${this.timeoutMs}ms: ${method} ${url.pathname}`
-        );
+        throw new TimeoutError(`Request timed out after ${this.to}ms: ${method} ${url.pathname}`);
       }
       throw error;
     } finally {
@@ -1144,18 +869,10 @@ export class OrchidClient {
       try {
         result = await this.fetchOnce(url, method, token, body, signal);
       } catch (error) {
-        if (error instanceof TimeoutError) {
-          if (attempt < this.maxRetries) {
-            await sleep(this.backoff(attempt));
-            attempt += 1;
-            continue;
-          }
-          throw error;
-        }
         if (error instanceof SecurityError || signal?.aborted) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
+        if (attempt < this.mr) {
           await sleep(this.backoff(attempt));
           attempt += 1;
           continue;
@@ -1163,11 +880,12 @@ export class OrchidClient {
         throw error;
       }
 
-      if (result.ok) {
-        return result.body as T;
+      const [ok, status, responseBody, retry] = result;
+      if (ok) {
+        return responseBody as T;
       }
 
-      if (result.status === 401 && !refreshed && this.auth?.refresh !== undefined) {
+      if (status === 401 && !refreshed && this.a?.refresh !== undefined) {
         refreshed = true;
         try {
           await this.refreshToken(token);
@@ -1179,17 +897,17 @@ export class OrchidClient {
         continue;
       }
 
-      if (RETRYABLE_STATUS.has(result.status) && attempt < this.maxRetries) {
-        await sleep(result.retryAfterMs ?? this.backoff(attempt));
+      if (RETRYABLE.has(status) && attempt < this.mr) {
+        await sleep(retry ?? this.backoff(attempt));
         attempt += 1;
         continue;
       }
 
       throw new ApiError(
-        redact(`HTTP ${result.status} for ${method} ${path}`, token),
-        result.status,
-        result.body,
-        result.retryAfterMs
+        redact(`HTTP ${status} for ${method} ${path}`, token),
+        status,
+        responseBody,
+        retry
       );
     }
   }
