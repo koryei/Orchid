@@ -5,7 +5,21 @@
  * AbortController. Every operation is a plain REST call against
  * `https://appmesh.{region}.amazonaws.com`, signed with AWS Signature V4
  * (the `Authorization` header is supplied by the caller).
+ *
+ * Hostile input never reaches the wire: path parameters are validated and
+ * fragment-escaped, the target origin is pinned, header names and values are
+ * validated, and request bodies are deep-sanitised before serialisation.
  */
+import {
+  assertSafeHeader,
+  assertSafePathParam,
+  escapeFragment,
+  isPollutingKey,
+  redactSecrets,
+  resolvePath,
+  sanitizePayload,
+  SecurityError,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -111,166 +125,42 @@ export interface TagRef {
 
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS = [
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes",
-    operationId: "CreateGatewayRoute",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes",
-    operationId: "ListGatewayRoutes",
-  },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes", operationId: "CreateGatewayRoute" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes", operationId: "ListGatewayRoutes" },
   { method: "PUT", path: "/v20190125/meshes", operationId: "CreateMesh" },
   { method: "GET", path: "/v20190125/meshes", operationId: "ListMeshes" },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes",
-    operationId: "CreateRoute",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes",
-    operationId: "ListRoutes",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateways",
-    operationId: "CreateVirtualGateway",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateways",
-    operationId: "ListVirtualGateways",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualNodes",
-    operationId: "CreateVirtualNode",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualNodes",
-    operationId: "ListVirtualNodes",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouters",
-    operationId: "CreateVirtualRouter",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouters",
-    operationId: "ListVirtualRouters",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualServices",
-    operationId: "CreateVirtualService",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualServices",
-    operationId: "ListVirtualServices",
-  },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    operationId: "DeleteGatewayRoute",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    operationId: "DescribeGatewayRoute",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    operationId: "UpdateGatewayRoute",
-  },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes", operationId: "CreateRoute" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes", operationId: "ListRoutes" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualGateways", operationId: "CreateVirtualGateway" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualGateways", operationId: "ListVirtualGateways" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualNodes", operationId: "CreateVirtualNode" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualNodes", operationId: "ListVirtualNodes" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualRouters", operationId: "CreateVirtualRouter" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualRouters", operationId: "ListVirtualRouters" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualServices", operationId: "CreateVirtualService" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualServices", operationId: "ListVirtualServices" },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}", operationId: "DeleteGatewayRoute" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}", operationId: "DescribeGatewayRoute" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}", operationId: "UpdateGatewayRoute" },
   { method: "DELETE", path: "/v20190125/meshes/{meshName}", operationId: "DeleteMesh" },
   { method: "GET", path: "/v20190125/meshes/{meshName}", operationId: "DescribeMesh" },
   { method: "PUT", path: "/v20190125/meshes/{meshName}", operationId: "UpdateMesh" },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    operationId: "DeleteRoute",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    operationId: "DescribeRoute",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    operationId: "UpdateRoute",
-  },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    operationId: "DeleteVirtualGateway",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    operationId: "DescribeVirtualGateway",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    operationId: "UpdateVirtualGateway",
-  },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    operationId: "DeleteVirtualNode",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    operationId: "DescribeVirtualNode",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    operationId: "UpdateVirtualNode",
-  },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    operationId: "DeleteVirtualRouter",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    operationId: "DescribeVirtualRouter",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    operationId: "UpdateVirtualRouter",
-  },
-  {
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    operationId: "DeleteVirtualService",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    operationId: "DescribeVirtualService",
-  },
-  {
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    operationId: "UpdateVirtualService",
-  },
-  {
-    method: "GET",
-    path: "/v20190125/tags#resourceArn",
-    operationId: "ListTagsForResource",
-  },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}", operationId: "DeleteRoute" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}", operationId: "DescribeRoute" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}", operationId: "UpdateRoute" },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}", operationId: "DeleteVirtualGateway" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}", operationId: "DescribeVirtualGateway" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}", operationId: "UpdateVirtualGateway" },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}", operationId: "DeleteVirtualNode" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}", operationId: "DescribeVirtualNode" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}", operationId: "UpdateVirtualNode" },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}", operationId: "DeleteVirtualRouter" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}", operationId: "DescribeVirtualRouter" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}", operationId: "UpdateVirtualRouter" },
+  { method: "DELETE", path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}", operationId: "DeleteVirtualService" },
+  { method: "GET", path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}", operationId: "DescribeVirtualService" },
+  { method: "PUT", path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}", operationId: "UpdateVirtualService" },
+  { method: "GET", path: "/v20190125/tags#resourceArn", operationId: "ListTagsForResource" },
   { method: "PUT", path: "/v20190125/tag#resourceArn", operationId: "TagResource" },
   { method: "PUT", path: "/v20190125/untag#resourceArn", operationId: "UntagResource" },
 ] as const;
@@ -281,8 +171,10 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
+ * A `#` in a value is escaped so it cannot start a fragment.
  *
  * @throws Error when a placeholder has no matching value.
+ * @throws SecurityError when a value would escape its segment.
  */
 export function fillPath(template: string, params: PathParams): string {
   return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
@@ -290,28 +182,30 @@ export function fillPath(template: string, params: PathParams): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    assertSafePathParam(value);
+    return escapeFragment(encodeURIComponent(value));
   });
 }
 
 /**
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
- * empty values are dropped so callers can pass optional fields directly.
+ * empty values are dropped, prototype-pollution keys are ignored, and values
+ * carrying control characters are refused.
  */
 export function appendQuery(path: string, params: object): string {
   const entries: Array<[string, string]> = [];
   const source = params as Record<string, QueryValue>;
   for (const [key, value] of Object.entries(source)) {
-    if (value === undefined || value === "") {
+    if (value === undefined || value === "" || isPollutingKey(key)) {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        entries.push([key, item]);
+    const values = Array.isArray(value) ? value : [String(value)];
+    for (const item of values) {
+      if (/[\r\n\u0000]/.test(item)) {
+        throw new SecurityError("query-injection", `Refusing a control character in ${key}`);
       }
-      continue;
+      entries.push([key, item]);
     }
-    entries.push([key, String(value)]);
   }
   if (entries.length === 0) {
     return path;
@@ -328,21 +222,13 @@ export function appendQuery(path: string, params: object): string {
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
  * backslash-smuggled paths that would escape the base origin (SSRF guard).
  *
- * @throws Error when the resolved URL is not on the base origin.
+ * @throws SecurityError when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  return url.toString();
+  return resolvePath(baseUrl, path);
 }
 
+/** Parses a response body, redacting control characters out of plain text. */
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -350,7 +236,7 @@ function parseBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    return redactSecrets(text);
   }
 }
 
@@ -373,8 +259,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the AWS App Mesh API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, hostile
+ * input refusal) live in one place so each endpoint method stays a thin,
+ * typed wrapper.
  */
 export class AppMeshClient {
   private readonly baseUrl: string;
@@ -396,7 +283,7 @@ export class AppMeshClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
+    return resolvePath(this.baseUrl, path);
   }
 
   private async request<T>(
@@ -406,8 +293,12 @@ export class AppMeshClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
+    const overrides = Object.entries(options?.headers ?? {});
+    for (const [name, value] of overrides) {
+      assertSafeHeader(name, value);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -416,12 +307,16 @@ export class AppMeshClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.defaultHeaders)) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
+        for (const [name, value] of overrides) {
+          headers.set(name, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -438,7 +333,7 @@ export class AppMeshClient {
           continue;
         }
         throw new AppMeshApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
           response.status,
           parsed
         );
@@ -479,14 +374,7 @@ export class AppMeshClient {
     query: MeshOwnerQuery = {},
     options?: RequestOptions
   ): Promise<JsonResult> {
-    return this.send(
-      "PUT",
-      SDK_ENDPOINTS[0].path,
-      { meshName, virtualGatewayName },
-      body,
-      query,
-      options
-    );
+    return this.send("PUT", SDK_ENDPOINTS[0].path, { meshName, virtualGatewayName }, body, query, options);
   }
 
   /** Returns a list of existing gateway routes that are associated to a virtual gateway. */
@@ -496,14 +384,7 @@ export class AppMeshClient {
     query: ListGatewayRoutesQuery = {},
     options?: RequestOptions
   ): Promise<JsonResult> {
-    return this.send(
-      "GET",
-      SDK_ENDPOINTS[1].path,
-      { meshName, virtualGatewayName },
-      undefined,
-      query,
-      options
-    );
+    return this.send("GET", SDK_ENDPOINTS[1].path, { meshName, virtualGatewayName }, undefined, query, options);
   }
 
   /** Creates a service mesh. */
@@ -524,14 +405,7 @@ export class AppMeshClient {
     query: MeshOwnerQuery = {},
     options?: RequestOptions
   ): Promise<JsonResult> {
-    return this.send(
-      "PUT",
-      SDK_ENDPOINTS[4].path,
-      { meshName, virtualRouterName },
-      body,
-      query,
-      options
-    );
+    return this.send("PUT", SDK_ENDPOINTS[4].path, { meshName, virtualRouterName }, body, query, options);
   }
 
   /** Returns a list of existing routes in a service mesh. */
@@ -541,14 +415,7 @@ export class AppMeshClient {
     query: ListRoutesQuery = {},
     options?: RequestOptions
   ): Promise<JsonResult> {
-    return this.send(
-      "GET",
-      SDK_ENDPOINTS[5].path,
-      { meshName, virtualRouterName },
-      undefined,
-      query,
-      options
-    );
+    return this.send("GET", SDK_ENDPOINTS[5].path, { meshName, virtualRouterName }, undefined, query, options);
   }
 
   /** Creates a virtual gateway. */

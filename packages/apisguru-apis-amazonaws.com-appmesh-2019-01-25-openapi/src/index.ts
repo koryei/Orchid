@@ -27,11 +27,44 @@ export type {
   MeshOwnerQuery,
   PageQuery,
   PathParams,
+  QueryValue,
   RequestOptions,
   SdkEndpoint,
   TagRef,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MCP_TOOLS,
+  TAG_REF_SCHEMA,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+  payloadProblem,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export { jsonObjectSchema } from "./payload";
+
+export { CONTROL_CHARS, UNSAFE_SEGMENT_CHARS, hasUnsafeSegment } from "./path-param";
+
+export {
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_ITEMS,
+  MAX_PAYLOAD_STRING,
+  REDACTED,
+  SecurityError,
+  TokenGate,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePathParam,
+  boundedNamePattern,
+  escapeFragment,
+  escapeRegExp,
+  isPollutingKey,
+  redactSecrets,
+  resolvePath,
+  sanitizePayload,
+  serializePayload,
+} from "./security";

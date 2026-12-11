@@ -3,20 +3,36 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are generated from the endpoint table so no operation is hand-typed,
+ * and every pattern is bounded so hostile input cannot trigger ReDoS.
  */
 import { z } from "zod";
 import {
   AppMeshClient,
+  SDK_ENDPOINTS,
   type JsonObject,
-  type MeshOwnerQuery,
-  type PageQuery,
+  type PathParams,
+  type QueryValue,
+  type RequestOptions,
 } from "./client";
+import { jsonObjectSchema, payloadProblem } from "./payload";
+import { boundedNamePattern, SecurityError } from "./security";
+
+const nameMessage = "Must be 1-255 characters without control characters or path separators.";
 
 const resourceNameSchema = z
   .string()
   .min(1)
   .max(255)
+  .regex(boundedNamePattern(""), { message: nameMessage })
   .describe("Name of the App Mesh resource (1-255 characters).");
+
+const virtualServiceNameSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  .regex(boundedNamePattern(""), { message: nameMessage })
+  .describe("Name of the virtual service.");
 
 const accountIdSchema = z
   .string()
@@ -27,6 +43,9 @@ const resourceArnSchema = z
   .string()
   .min(1)
   .max(2048)
+  .regex(/^arn:[a-z-]{1,20}:[a-z0-9-]{1,20}:[a-z0-9-]{0,20}:[0-9]{0,12}:[^\s]{1,1024}$/, {
+    message: "Must be an Amazon Resource Name without whitespace.",
+  })
   .describe("Amazon Resource Name (ARN) that identifies the App Mesh resource.");
 
 const limitSchema = z
@@ -38,23 +57,13 @@ const limitSchema = z
 
 const nextTokenSchema = z
   .string()
+  .max(4096)
   .describe("Opaque pagination token returned by a previous list call.");
-
-const jsonObjectSchema = z
-  .record(z.unknown())
-  .describe("JSON request payload exactly as documented by the App Mesh API operation.");
 
 const tagRefSchema = z.object({
   key: z.string().min(1).max(128).describe("Tag key, up to 128 characters."),
   value: z.string().max(256).describe("Tag value, up to 256 characters."),
 });
-
-const pageSchema = {
-  limit: limitSchema.optional(),
-  nextToken: nextTokenSchema.optional(),
-};
-
-const meshOwnerSchema = { meshOwner: accountIdSchema.optional() };
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -71,13 +80,130 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: AppMeshClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: AppMeshClient) => Promise<unknown>;
+/**
+ * Structural view of the client's shared request pipeline: the MCP server
+ * dispatches through exactly the same origin pinning, header validation and
+ * payload sanitising as the typed SDK methods.
+ */
+interface EndpointDispatcher {
+  send<T>(
+    method: string,
+    template: string,
+    params: PathParams,
+    body: JsonObject | undefined,
+    query?: object,
+    options?: RequestOptions
+  ): Promise<T>;
+}
+
+function dispatcher(client: AppMeshClient): EndpointDispatcher {
+  return client as unknown as EndpointDispatcher;
+}
+
+/** Short semantic summary for every operation, keyed by operationId. */
+const DESCRIPTIONS: Record<string, string> = {
+  CreateGatewayRoute: "Creates a gateway route attached to a virtual gateway in a service mesh.",
+  ListGatewayRoutes: "Lists the gateway routes associated to a virtual gateway.",
+  CreateMesh: "Creates a service mesh, the logical boundary for traffic between services.",
+  ListMeshes: "Returns a list of existing service meshes.",
+  CreateRoute: "Creates a route that is associated with a virtual router.",
+  ListRoutes: "Returns a list of existing routes in a service mesh.",
+  CreateVirtualGateway: "Creates a virtual gateway that lets outside resources reach a mesh.",
+  ListVirtualGateways: "Returns a list of existing virtual gateways in a service mesh.",
+  CreateVirtualNode: "Creates a virtual node, a logical pointer to a task group.",
+  ListVirtualNodes: "Returns a list of existing virtual nodes.",
+  CreateVirtualRouter: "Creates a virtual router within a service mesh.",
+  ListVirtualRouters: "Returns a list of existing virtual routers in a service mesh.",
+  CreateVirtualService: "Creates a virtual service abstraction within a service mesh.",
+  ListVirtualServices: "Returns a list of existing virtual services in a service mesh.",
+  DeleteGatewayRoute: "Deletes an existing gateway route.",
+  DescribeGatewayRoute: "Describes an existing gateway route.",
+  UpdateGatewayRoute: "Updates an existing gateway route for a virtual gateway.",
+  DeleteMesh: "Deletes an existing service mesh that has no remaining resources.",
+  DescribeMesh: "Describes an existing service mesh.",
+  UpdateMesh: "Updates an existing service mesh.",
+  DeleteRoute: "Deletes an existing route from a virtual router.",
+  DescribeRoute: "Describes an existing route.",
+  UpdateRoute: "Updates an existing route for a service mesh and virtual router.",
+  DeleteVirtualGateway: "Deletes an existing virtual gateway that has no gateway routes.",
+  DescribeVirtualGateway: "Describes an existing virtual gateway.",
+  UpdateVirtualGateway: "Updates an existing virtual gateway in a specified service mesh.",
+  DeleteVirtualNode: "Deletes an existing virtual node.",
+  DescribeVirtualNode: "Describes an existing virtual node.",
+  UpdateVirtualNode: "Updates an existing virtual node in a specified service mesh.",
+  DeleteVirtualRouter: "Deletes an existing virtual router that has no routes.",
+  DescribeVirtualRouter: "Describes an existing virtual router.",
+  UpdateVirtualRouter: "Updates an existing virtual router in a specified service mesh.",
+  DeleteVirtualService: "Deletes an existing virtual service.",
+  DescribeVirtualService: "Describes an existing virtual service.",
+  UpdateVirtualService: "Updates an existing virtual service in a specified service mesh.",
+  ListTagsForResource: "Lists the tags for an App Mesh resource.",
+  TagResource: "Associates the specified tags to a resource with the specified ARN.",
+  UntagResource: "Deletes specified tags from a resource.",
+};
+
+const PLACEHOLDER = /\{([A-Za-z0-9_]+)\}/g;
+
+/** Names of the path placeholders used by a template. */
+function pathParamNames(path: string): string[] {
+  return [...path.matchAll(PLACEHOLDER)].map((match) => match[1] ?? "");
+}
+
+function paramSchema(name: string): z.ZodTypeAny {
+  return name === "virtualServiceName" ? virtualServiceNameSchema : resourceNameSchema;
+}
+
+/** Builds the strict input schema for one endpoint row. */
+function buildSchema(path: string, method: string, isList: boolean): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of pathParamNames(path)) {
+    shape[name] = paramSchema(name);
+  }
+  if (path.includes("{meshName}")) {
+    shape.meshOwner = accountIdSchema.optional();
+  }
+  if (path.includes("#resourceArn")) {
+    shape.resourceArn = resourceArnSchema;
+  }
+  if (isList) {
+    shape.limit = limitSchema.optional();
+    shape.nextToken = nextTokenSchema.optional();
+  }
+  if (method === "PUT") {
+    shape.body = jsonObjectSchema;
+  }
+  return z.object(shape);
+}
+
+/** Builds the handler for one endpoint row from its path and method. */
+function buildHandler(
+  path: string,
+  method: string,
+  isList: boolean
+): (input: Record<string, unknown>, client: AppMeshClient) => Promise<unknown> {
+  return (input, client) => {
+    const params: PathParams = {};
+    for (const name of pathParamNames(path)) {
+      params[name] = String(input[name]);
+    }
+    const query: Record<string, QueryValue> = {};
+    if (typeof input.meshOwner === "string") {
+      query.meshOwner = input.meshOwner;
+    }
+    if (typeof input.resourceArn === "string") {
+      query.resourceArn = input.resourceArn;
+    }
+    if (isList) {
+      if (typeof input.limit === "number") {
+        query.limit = input.limit;
+      }
+      if (typeof input.nextToken === "string") {
+        query.nextToken = input.nextToken;
+      }
+    }
+    const body = method === "PUT" ? (input.body as JsonObject) : undefined;
+    return dispatcher(client).send(method, path, params, body, query);
+  };
 }
 
 let sharedClient: AppMeshClient | null = null;
@@ -90,566 +216,26 @@ export function getSharedClient(): AppMeshClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+/** Every MCP tool exposed by this server, one per OpenAPI operation. */
+export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
+  const isList = endpoint.operationId.startsWith("List");
+  const inputSchema = buildSchema(endpoint.path, endpoint.method, isList);
+  const run = buildHandler(endpoint.path, endpoint.method, isList);
   return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
+    name: endpoint.operationId,
+    description: DESCRIPTIONS[endpoint.operationId] ?? `Calls ${endpoint.operationId}.`,
+    method: endpoint.method,
+    path: endpoint.path,
+    inputSchema,
     handler: (input: unknown, client?: AppMeshClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
+      const parsed = inputSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new SecurityError("mcp-input", `Invalid input for MCP tool ${endpoint.operationId}`);
+      }
+      return run(parsed.data as Record<string, unknown>, client ?? getSharedClient());
     },
   };
-}
-
-function ownerQuery(input: { meshOwner?: string }): MeshOwnerQuery {
-  return input.meshOwner === undefined ? {} : { meshOwner: input.meshOwner };
-}
-
-function pageQuery(input: { limit?: number; nextToken?: string }): PageQuery {
-  const query: PageQuery = {};
-  if (input.limit !== undefined) {
-    query.limit = input.limit;
-  }
-  if (input.nextToken !== undefined) {
-    query.nextToken = input.nextToken;
-  }
-  return query;
-}
-
-/** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "CreateGatewayRoute",
-    description: "Creates a gateway route attached to a virtual gateway in a service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createGatewayRoute(
-        input.meshName,
-        input.virtualGatewayName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "ListGatewayRoutes",
-    description: "Returns a list of existing gateway routes that are associated to a virtual gateway.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      ...meshOwnerSchema,
-      ...pageSchema,
-    }),
-    handler: (input, client) =>
-      client.listGatewayRoutes(input.meshName, input.virtualGatewayName, {
-        ...ownerQuery(input),
-        ...pageQuery(input),
-      }),
-  }),
-  defineTool({
-    name: "CreateMesh",
-    description: "Creates a service mesh, the logical boundary for traffic between services.",
-    method: "PUT",
-    path: "/v20190125/meshes",
-    inputSchema: z.object({ body: jsonObjectSchema }),
-    handler: (input, client) => client.createMesh(input.body as JsonObject),
-  }),
-  defineTool({
-    name: "ListMeshes",
-    description: "Returns a list of existing service meshes.",
-    method: "GET",
-    path: "/v20190125/meshes",
-    inputSchema: z.object({ ...pageSchema }),
-    handler: (input, client) => client.listMeshes(pageQuery(input)),
-  }),
-  defineTool({
-    name: "CreateRoute",
-    description: "Creates a route that is associated with a virtual router.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createRoute(
-        input.meshName,
-        input.virtualRouterName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "ListRoutes",
-    description: "Returns a list of existing routes in a service mesh.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      ...meshOwnerSchema,
-      ...pageSchema,
-    }),
-    handler: (input, client) =>
-      client.listRoutes(input.meshName, input.virtualRouterName, {
-        ...ownerQuery(input),
-        ...pageQuery(input),
-      }),
-  }),
-  defineTool({
-    name: "CreateVirtualGateway",
-    description: "Creates a virtual gateway that lets resources outside a mesh reach inside it.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateways",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createVirtualGateway(input.meshName, input.body as JsonObject, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "ListVirtualGateways",
-    description: "Returns a list of existing virtual gateways in a service mesh.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateways",
-    inputSchema: z.object({ meshName: resourceNameSchema, ...meshOwnerSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listVirtualGateways(input.meshName, { ...ownerQuery(input), ...pageQuery(input) }),
-  }),
-  defineTool({
-    name: "CreateVirtualNode",
-    description: "Creates a virtual node, a logical pointer to a task group such as an ECS service.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualNodes",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createVirtualNode(input.meshName, input.body as JsonObject, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "ListVirtualNodes",
-    description: "Returns a list of existing virtual nodes.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualNodes",
-    inputSchema: z.object({ meshName: resourceNameSchema, ...meshOwnerSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listVirtualNodes(input.meshName, { ...ownerQuery(input), ...pageQuery(input) }),
-  }),
-  defineTool({
-    name: "CreateVirtualRouter",
-    description: "Creates a virtual router within a service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouters",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createVirtualRouter(input.meshName, input.body as JsonObject, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "ListVirtualRouters",
-    description: "Returns a list of existing virtual routers in a service mesh.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouters",
-    inputSchema: z.object({ meshName: resourceNameSchema, ...meshOwnerSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listVirtualRouters(input.meshName, { ...ownerQuery(input), ...pageQuery(input) }),
-  }),
-  defineTool({
-    name: "CreateVirtualService",
-    description: "Creates a virtual service abstraction within a service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualServices",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.createVirtualService(input.meshName, input.body as JsonObject, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "ListVirtualServices",
-    description: "Returns a list of existing virtual services in a service mesh.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualServices",
-    inputSchema: z.object({ meshName: resourceNameSchema, ...meshOwnerSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listVirtualServices(input.meshName, { ...ownerQuery(input), ...pageQuery(input) }),
-  }),
-  defineTool({
-    name: "DeleteGatewayRoute",
-    description: "Deletes an existing gateway route.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      gatewayRouteName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteGatewayRoute(
-        input.meshName,
-        input.virtualGatewayName,
-        input.gatewayRouteName,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DescribeGatewayRoute",
-    description: "Describes an existing gateway route.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      gatewayRouteName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeGatewayRoute(
-        input.meshName,
-        input.virtualGatewayName,
-        input.gatewayRouteName,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "UpdateGatewayRoute",
-    description: "Updates an existing gateway route associated to a specified virtual gateway.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateway/{virtualGatewayName}/gatewayRoutes/{gatewayRouteName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      gatewayRouteName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateGatewayRoute(
-        input.meshName,
-        input.virtualGatewayName,
-        input.gatewayRouteName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DeleteMesh",
-    description: "Deletes an existing service mesh that has no remaining resources.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}",
-    inputSchema: z.object({ meshName: resourceNameSchema }),
-    handler: (input, client) => client.deleteMesh(input.meshName),
-  }),
-  defineTool({
-    name: "DescribeMesh",
-    description: "Describes an existing service mesh.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}",
-    inputSchema: z.object({ meshName: resourceNameSchema, ...meshOwnerSchema }),
-    handler: (input, client) => client.describeMesh(input.meshName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "UpdateMesh",
-    description: "Updates an existing service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}",
-    inputSchema: z.object({ meshName: resourceNameSchema, body: jsonObjectSchema }),
-    handler: (input, client) => client.updateMesh(input.meshName, input.body as JsonObject),
-  }),
-  defineTool({
-    name: "DeleteRoute",
-    description: "Deletes an existing route from a virtual router.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      routeName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteRoute(input.meshName, input.virtualRouterName, input.routeName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "DescribeRoute",
-    description: "Describes an existing route.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      routeName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeRoute(
-        input.meshName,
-        input.virtualRouterName,
-        input.routeName,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "UpdateRoute",
-    description: "Updates an existing route for a specified service mesh and virtual router.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouter/{virtualRouterName}/routes/{routeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      routeName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateRoute(
-        input.meshName,
-        input.virtualRouterName,
-        input.routeName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DeleteVirtualGateway",
-    description: "Deletes an existing virtual gateway that has no gateway routes.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteVirtualGateway(input.meshName, input.virtualGatewayName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "DescribeVirtualGateway",
-    description: "Describes an existing virtual gateway.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeVirtualGateway(input.meshName, input.virtualGatewayName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "UpdateVirtualGateway",
-    description: "Updates an existing virtual gateway in a specified service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualGateways/{virtualGatewayName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualGatewayName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateVirtualGateway(
-        input.meshName,
-        input.virtualGatewayName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DeleteVirtualNode",
-    description: "Deletes an existing virtual node.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualNodeName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteVirtualNode(input.meshName, input.virtualNodeName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "DescribeVirtualNode",
-    description: "Describes an existing virtual node.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualNodeName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeVirtualNode(input.meshName, input.virtualNodeName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "UpdateVirtualNode",
-    description: "Updates an existing virtual node in a specified service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualNodes/{virtualNodeName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualNodeName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateVirtualNode(
-        input.meshName,
-        input.virtualNodeName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DeleteVirtualRouter",
-    description: "Deletes an existing virtual router that has no routes.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteVirtualRouter(input.meshName, input.virtualRouterName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "DescribeVirtualRouter",
-    description: "Describes an existing virtual router.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeVirtualRouter(input.meshName, input.virtualRouterName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "UpdateVirtualRouter",
-    description: "Updates an existing virtual router in a specified service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualRouters/{virtualRouterName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualRouterName: resourceNameSchema,
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateVirtualRouter(
-        input.meshName,
-        input.virtualRouterName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "DeleteVirtualService",
-    description: "Deletes an existing virtual service.",
-    method: "DELETE",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualServiceName: z.string().min(1).describe("Name of the virtual service."),
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.deleteVirtualService(input.meshName, input.virtualServiceName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "DescribeVirtualService",
-    description: "Describes an existing virtual service.",
-    method: "GET",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualServiceName: z.string().min(1).describe("Name of the virtual service."),
-      ...meshOwnerSchema,
-    }),
-    handler: (input, client) =>
-      client.describeVirtualService(input.meshName, input.virtualServiceName, ownerQuery(input)),
-  }),
-  defineTool({
-    name: "UpdateVirtualService",
-    description: "Updates an existing virtual service in a specified service mesh.",
-    method: "PUT",
-    path: "/v20190125/meshes/{meshName}/virtualServices/{virtualServiceName}",
-    inputSchema: z.object({
-      meshName: resourceNameSchema,
-      virtualServiceName: z.string().min(1).describe("Name of the virtual service."),
-      ...meshOwnerSchema,
-      body: jsonObjectSchema,
-    }),
-    handler: (input, client) =>
-      client.updateVirtualService(
-        input.meshName,
-        input.virtualServiceName,
-        input.body as JsonObject,
-        ownerQuery(input)
-      ),
-  }),
-  defineTool({
-    name: "ListTagsForResource",
-    description: "Lists the tags for an App Mesh resource.",
-    method: "GET",
-    path: "/v20190125/tags#resourceArn",
-    inputSchema: z.object({ resourceArn: resourceArnSchema, ...pageSchema }),
-    handler: (input, client) => client.listTagsForResource(input.resourceArn, pageQuery(input)),
-  }),
-  defineTool({
-    name: "TagResource",
-    description: "Associates the specified tags to a resource with the specified ARN.",
-    method: "PUT",
-    path: "/v20190125/tag#resourceArn",
-    inputSchema: z.object({
-      resourceArn: resourceArnSchema,
-      tags: z.array(tagRefSchema).max(50).describe("Tags to add to the resource."),
-    }),
-    handler: (input, client) =>
-      client.tagResource(input.resourceArn, { tags: input.tags } as JsonObject),
-  }),
-  defineTool({
-    name: "UntagResource",
-    description: "Deletes specified tags from a resource.",
-    method: "PUT",
-    path: "/v20190125/untag#resourceArn",
-    inputSchema: z.object({
-      resourceArn: resourceArnSchema,
-      tagKeys: z
-        .array(z.string().min(1).max(128))
-        .max(50)
-        .describe("Keys of the tags to be removed; values are ignored."),
-    }),
-    handler: (input, client) =>
-      client.untagResource(input.resourceArn, { tagKeys: input.tagKeys } as JsonObject),
-  }),
-];
+});
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
@@ -664,7 +250,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new SecurityError("mcp-tool", "Unknown MCP tool");
   }
   return tool.handler(input, client);
 }
@@ -677,3 +263,8 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+export { payloadProblem };
+
+/** Tag payload schema re-exported for hosts that validate tags themselves. */
+export const TAG_REF_SCHEMA = tagRefSchema;
