@@ -6,6 +6,7 @@ export {
   SDK_ENDPOINTS,
   appendQuery,
   createClient,
+  endpoint,
   fillPath,
   resolveSameOrigin,
 } from "./client";
@@ -13,6 +14,7 @@ export {
 export type {
   ApiResult,
   AppSyncClientConfig,
+  CallArgs,
   DefinitionFormat,
   EndpointSpec,
   JsonObject,
