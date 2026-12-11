@@ -12,63 +12,68 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v4/boundaries", operationId: "uploadBoundary" },
-  { method: "POST", path: "/v4/boundaries/query", operationId: "fetchBoundaries" },
-  { method: "GET", path: "/v4/boundaries/{boundaryId}", operationId: "fetchBoundaryById" },
-  { method: "POST", path: "/v4/exports", operationId: "postExport" },
-  { method: "GET", path: "/v4/exports/{exportId}/contents", operationId: "fetchExportContentsById" },
-  { method: "GET", path: "/v4/exports/{exportId}/status", operationId: "fetchExportStatusById" },
-  {
-    method: "GET",
-    path: "/v4/farmOrganizations/{farmOrganizationType}/{farmOrganizationId}",
-    operationId: "fetchFarmOrganizationByTypeAndId",
-  },
-  { method: "GET", path: "/v4/fields", operationId: "fetchFields" },
-  { method: "GET", path: "/v4/fields/all", operationId: "fetchAllFields" },
-  { method: "GET", path: "/v4/fields/{fieldId}", operationId: "fetchFieldById" },
-  { method: "GET", path: "/v4/layers/asApplied", operationId: "get_/v4/layers/asApplied" },
-  {
-    method: "GET",
-    path: "/v4/layers/asApplied/{activityId}/contents",
-    operationId: "get_/v4/layers/asApplied/{activityId}/contents",
-  },
-  { method: "GET", path: "/v4/layers/asHarvested", operationId: "get_/v4/layers/asHarvested" },
-  {
-    method: "GET",
-    path: "/v4/layers/asHarvested/{activityId}/contents",
-    operationId: "get_/v4/layers/asHarvested/{activityId}/contents",
-  },
-  { method: "GET", path: "/v4/layers/asPlanted", operationId: "get_/v4/layers/asPlanted" },
-  {
-    method: "GET",
-    path: "/v4/layers/asPlanted/{activityId}/contents",
-    operationId: "get_/v4/layers/asPlanted/{activityId}/contents",
-  },
-  { method: "GET", path: "/v4/layers/scoutingObservations", operationId: "get_/v4/layers/scoutingObservations" },
-  {
-    method: "GET",
-    path: "/v4/layers/scoutingObservations/{scoutingObservationId}",
-    operationId: "get_/v4/layers/scoutingObservations/{scoutingObservationId}",
-  },
-  {
-    method: "GET",
-    path: "/v4/layers/scoutingObservations/{scoutingObservationId}/attachments",
-    operationId: "get_/v4/layers/scoutingObservations/{scoutingObservationId}/attachments",
-  },
-  {
-    method: "GET",
-    path: "/v4/layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents",
-    operationId: "get_/v4/layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents",
-  },
-  { method: "GET", path: "/v4/operations/all", operationId: "fetchOperations" },
-  { method: "GET", path: "/v4/resourceOwners/{resourceOwnerId}", operationId: "getResourceOwner" },
-  { method: "POST", path: "/v4/uploads", operationId: "postUpload" },
-  { method: "POST", path: "/v4/uploads/status/query", operationId: "fetchUploadStatuses" },
-  { method: "PUT", path: "/v4/uploads/{uploadId}", operationId: "chunkedUpload" },
-  { method: "GET", path: "/v4/uploads/{uploadId}/status", operationId: "fetchUploadStatusById" },
+/**
+ * Every operation of the OpenAPI document as one compact row:
+ * `"<name> <METHOD> <path-without-/v4> <flags>"`.
+ *
+ * The flags select how a call's arguments are turned into a request:
+ *
+ * - `1` JSON request body
+ * - `2` paging headers (`X-Next-Token`, `X-Limit`) and the `fieldName` filter
+ * - `4` layer list headers and the layer query filters
+ * - `8` download headers (`Accept`, `Range`)
+ * - `16` binary response instead of JSON
+ * - `32` `X-Recipient-Email` header
+ * - `64` chunked upload (`Content-Range` + raw body)
+ * - `128` plain query parameters
+ */
+const ROWS: readonly string[] = [
+  "uploadBoundary POST /boundaries 1",
+  "fetchBoundaries POST /boundaries/query 1",
+  "fetchBoundaryById GET /boundaries/{boundaryId} 0",
+  "postExport POST /exports 1",
+  "fetchExportContentsById GET /exports/{exportId}/contents 24",
+  "fetchExportStatusById GET /exports/{exportId}/status 0",
+  "fetchFarmOrganizationByTypeAndId GET /farmOrganizations/{farmOrganizationType}/{farmOrganizationId} 0",
+  "fetchFields GET /fields 2",
+  "fetchAllFields GET /fields/all 2",
+  "fetchFieldById GET /fields/{fieldId} 0",
+  "fetchApplicationActivities GET /layers/asApplied 4",
+  "fetchApplicationActivityContents GET /layers/asApplied/{activityId}/contents 24",
+  "fetchHarvestActivities GET /layers/asHarvested 4",
+  "fetchHarvestActivityContents GET /layers/asHarvested/{activityId}/contents 24",
+  "fetchPlantingActivities GET /layers/asPlanted 4",
+  "fetchPlantingActivityContents GET /layers/asPlanted/{activityId}/contents 24",
+  "fetchScoutingObservations GET /layers/scoutingObservations 4",
+  "fetchScoutingObservationById GET /layers/scoutingObservations/{scoutingObservationId} 0",
+  "fetchScoutingObservationAttachments GET /layers/scoutingObservations/{scoutingObservationId}/attachments 2",
+  "fetchScoutingObservationAttachmentContents GET /layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents 24",
+  "fetchOperations GET /operations/all 128",
+  "getResourceOwner GET /resourceOwners/{resourceOwnerId} 0",
+  "postUpload POST /uploads 33",
+  "fetchUploadStatuses POST /uploads/status/query 1",
+  "chunkedUpload PUT /uploads/{uploadId} 64",
+  "fetchUploadStatusById GET /uploads/{uploadId}/status 0",
 ];
+
+interface Row {
+  readonly name: string;
+  readonly method: string;
+  readonly path: string;
+  readonly flags: number;
+}
+
+const OPERATIONS: readonly Row[] = ROWS.map((row) => {
+  const [name, method, path, flags] = row.split(" ");
+  return { name: name ?? "", method: method ?? "", path: `/v4${path ?? ""}`, flags: Number(flags ?? 0) };
+});
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((op) => ({
+  method: op.method,
+  path: op.path,
+  operationId: op.name,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -415,30 +420,29 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://platform.climate.com";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
-const DEFAULT_BINARY_ACCEPT = "*/*";
-const MAX_JSON_DEPTH = 32;
-const MAX_JSON_NODES = 20_000;
-const MAX_BODY_BYTES = 8 * 1024 * 1024;
-const TRAVERSAL_PATTERN = /(?:^|[\\/])(?:\.{1,2})(?:[\\/]|$)|%2e|%2f|%5c|%252e/i;
-const UNSAFE_SEGMENT_PATTERN = /[\\/\u0000-\u001f\u007f]/;
-const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const REDACTED = "[redacted]";
+const U = "https://platform.climate.com";
+const RS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
+const TD = /(?:^|[\\/])(?:\.{1,2})(?:[\\/]|$)|%2e|%2f|%5c|%252e/i;
+const US = /[\\/\u0000-\u001f\u007f]/;
+const HN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const UK: ReadonlySet<string> = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CR = /[\r\n\u0000]/;
+const RD = "[redacted]";
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_BYTES = 8 * 1024 * 1024;
 
-function containsCrlf(value: string): boolean {
-  return /[\r\n\u0000]/.test(value);
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (containsCrlf(value)) {
+/** Reject CRLF (and NUL) injection in any header value. */
+function hv(value: string): string {
+  if (CR.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
+/** Reject header names that are not RFC 7230 tokens. */
+function hn(name: string): string {
+  if (!HN.test(name)) {
     throw new Error("Invalid header name");
   }
   return name;
@@ -449,19 +453,13 @@ function sanitizeHeaderName(name: string): string {
  * error messages, logs and MCP tool results can never leak a token.
  */
 export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
-  let output = message;
+  let out = message;
   for (const secret of secrets) {
     if (secret !== undefined && secret.length >= 4) {
-      output = output.split(secret).join(REDACTED);
+      out = out.split(secret).join(RD);
     }
   }
-  return output;
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw signal.reason instanceof Error ? signal.reason : new Error("Request aborted");
-  }
+  return out;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -469,21 +467,21 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     return Promise.resolve();
   }
   return new Promise<void>((resolve, reject) => {
-    const cleanup = (): void => {
+    const stop = (): void => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
     };
     const onAbort = (): void => {
-      cleanup();
+      stop();
       reject(new Error("Request aborted"));
     };
     const timer = setTimeout(() => {
-      cleanup();
+      stop();
       resolve();
     }, ms);
     if (signal) {
       if (signal.aborted) {
-        cleanup();
+        stop();
         reject(new Error("Request aborted"));
         return;
       }
@@ -510,96 +508,264 @@ function parseBody(text: string): unknown {
  */
 export function assertSafeJson(value: unknown, label = "payload"): void {
   const bytes = JSON.stringify(value) ?? "";
-  if (bytes.length > MAX_BODY_BYTES) {
+  if (bytes.length > MAX_BYTES) {
     throw new Error(`Refusing oversized ${label} (${bytes.length} bytes)`);
   }
   const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
-  let visited = 0;
+  let seen = 0;
   while (stack.length > 0) {
     const entry = stack.pop();
     if (entry === undefined) {
       break;
     }
     const { node, depth } = entry;
-    visited += 1;
-    if (visited > MAX_JSON_NODES) {
+    seen += 1;
+    if (seen > MAX_NODES) {
       throw new Error(`Refusing oversized ${label} (too many nodes)`);
     }
-    if (depth > MAX_JSON_DEPTH) {
+    if (depth > MAX_DEPTH) {
       throw new Error(`Refusing deeply nested ${label}`);
     }
     if (Array.isArray(node)) {
       for (const item of node) {
         stack.push({ node: item, depth: depth + 1 });
       }
-      continue;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const key of Object.keys(node as Record<string, unknown>)) {
-        if (key === "__proto__" || key === "constructor" || key === "prototype") {
+    } else if (node !== null && typeof node === "object") {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (UK.has(key)) {
           throw new Error(`Refusing unsafe key in ${label}: ${key}`);
         }
-        stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+        stack.push({ node: record[key], depth: depth + 1 });
       }
     }
   }
 }
 
-function assertSafePathValue(rawKey: string, value: string): string {
-  if (TRAVERSAL_PATTERN.test(value)) {
-    throw new Error(`Unsafe path parameter: ${rawKey}`);
+function safeSegment(key: string, value: string): string {
+  if (TD.test(value)) {
+    throw new Error(`Unsafe path parameter: ${key}`);
   }
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      throw new Error(`Malformed path parameter: ${rawKey}`);
-    }
-  })();
-  if (UNSAFE_SEGMENT_PATTERN.test(decoded) || TRAVERSAL_PATTERN.test(decoded)) {
-    throw new Error(`Unsafe path parameter: ${rawKey}`);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    throw new Error(`Malformed path parameter: ${key}`);
   }
-  if (decoded === "." || decoded === "..") {
-    throw new Error(`Unsafe path parameter: ${rawKey}`);
+  if (US.test(decoded) || TD.test(decoded) || decoded === "." || decoded === "..") {
+    throw new Error(`Unsafe path parameter: ${key}`);
   }
   return decoded;
 }
 
 function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const value = params[rawKey];
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = params[key];
     if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${rawKey}`);
+      throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(assertSafePathValue(rawKey, sanitizeHeaderValue(value)));
+    return encodeURIComponent(safeSegment(key, hv(value)));
   });
 }
 
 function parseBaseUrl(baseUrl: string): URL {
-  let parsed: URL;
+  let url: URL;
   try {
-    parsed = new URL(baseUrl);
+    url = new URL(baseUrl);
   } catch {
     throw new Error("Invalid base URL");
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${url.protocol}`);
   }
-  if (parsed.username.length > 0 || parsed.password.length > 0) {
+  if (url.username.length > 0 || url.password.length > 0) {
     throw new Error("Base URL must not embed credentials");
   }
-  if (parsed.search.length > 0 || parsed.hash.length > 0) {
+  if (url.search.length > 0 || url.hash.length > 0) {
     throw new Error("Base URL must not carry a query string or fragment");
   }
-  return parsed;
+  return url;
+}
+
+function limitHeader(limit: number | undefined): string | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new Error("xLimit must be an integer between 1 and 100");
+  }
+  return String(limit);
+}
+
+function pagingHeaders(p: PagingParams): Record<string, string | undefined> {
+  return { "X-Next-Token": p.xNextToken, "X-Limit": limitHeader(p.xLimit) };
 }
 
 interface SendOptions {
-  query?: Record<string, QueryValue>;
-  headers?: Record<string, string | undefined>;
-  json?: unknown;
-  body?: BodyInit;
-  signal?: AbortSignal;
+  q?: Record<string, QueryValue>;
+  h?: Record<string, string | undefined>;
+  j?: unknown;
+  b?: BodyInit;
+  s?: AbortSignal;
+}
+
+/**
+ * Turn the positional arguments that follow the path parameters of one
+ * operation into request options, following the flags of its table row.
+ *
+ * Argument order per row: path parameters, an optional JSON body, an
+ * optional `BodyInit` (chunked upload only), an optional params object and
+ * finally an optional `RequestOptions`.
+ */
+function toSend(flags: number, keys: readonly string[], args: readonly unknown[]): SendOptions {
+  const opts: SendOptions = {};
+  let index = keys.length;
+  if (flags & 1) {
+    opts.j = args[index];
+    index += 1;
+  }
+  if (flags & 64) {
+    opts.b = args[index] as BodyInit;
+    index += 1;
+  }
+  const hasParams = (flags & (2 | 4 | 8 | 32 | 64 | 128)) !== 0;
+  const params = (hasParams ? (args[index] ?? {}) : {}) as Record<string, unknown>;
+  if (hasParams) {
+    index += 1;
+  }
+  if (flags & 2) {
+    const paging = params as PagingParams;
+    opts.h = pagingHeaders(paging);
+    opts.q = { fieldName: paging.fieldName };
+  }
+  if (flags & 4) {
+    const layer = params as LayerListParams;
+    opts.h = { Accept: layer.accept ?? "application/json", ...pagingHeaders(layer) };
+    opts.q = {
+      resourceOwnerId: layer.resourceOwnerId,
+      occurredAfter: layer.occurredAfter,
+      occurredBefore: layer.occurredBefore,
+      updatedAfter: layer.updatedAfter,
+    };
+  }
+  if (flags & 8) {
+    const download = params as DownloadParams;
+    opts.h = { Accept: download.accept ?? "*/*", Range: download.range };
+  }
+  if (flags & 128) {
+    opts.q = params as Record<string, QueryValue>;
+  }
+  if (flags & 32) {
+    opts.h = { "X-Recipient-Email": params.recipientEmail as string | undefined };
+  }
+  if (flags & 64) {
+    opts.h = {
+      "Content-Range": params.contentRange as string,
+      "Content-Type": (params.contentType as string | undefined) ?? "application/octet-stream",
+    };
+    opts.s = params.signal as AbortSignal | undefined;
+  } else {
+    opts.s = (args[index] as RequestOptions | undefined)?.signal;
+  }
+  return opts;
+}
+
+/**
+ * The typed surface of every operation method.
+ *
+ * The methods themselves are generated from the compact operation table, so
+ * each operation costs one table row instead of one hand-written body. This
+ * interface is erased at runtime and only exists so callers keep full
+ * parameter and response types.
+ */
+export interface OrchidApi {
+  /** `POST /v4/boundaries` — upload a boundary geometry. */
+  uploadBoundary(body: BoundaryUpload, o?: RequestOptions): Promise<UploadedBoundaryId>;
+  /** `POST /v4/boundaries/query` — retrieve boundaries in batch. */
+  fetchBoundaries(body: BoundariesQuery, o?: RequestOptions): Promise<Boundaries>;
+  /** `GET /v4/boundaries/{boundaryId}` — retrieve one boundary by ID. */
+  fetchBoundaryById(boundaryId: string, o?: RequestOptions): Promise<Boundary>;
+  /** `POST /v4/exports` — initiate a new export request. */
+  postExport(body: ExportRequest, o?: RequestOptions): Promise<CreatedExport>;
+  /** `GET /v4/exports/{exportId}/contents` — download the binary export contents. */
+  fetchExportContentsById(
+    exportId: string,
+    params?: DownloadParams,
+    o?: RequestOptions
+  ): Promise<BinaryResponse>;
+  /** `GET /v4/exports/{exportId}/status` — check the status of an export. */
+  fetchExportStatusById(exportId: string, o?: RequestOptions): Promise<ExportStatus>;
+  /** `GET /v4/farmOrganizations/{farmOrganizationType}/{farmOrganizationId}`. */
+  fetchFarmOrganizationByTypeAndId(
+    farmOrganizationType: FarmOrganizationType,
+    farmOrganizationId: string,
+    o?: RequestOptions
+  ): Promise<FarmOrganization>;
+  /** `GET /v4/fields` — retrieve the list of fields. */
+  fetchFields(params?: PagingParams, o?: RequestOptions): Promise<Fields>;
+  /** `GET /v4/fields/all` — retrieve every field the user can access. */
+  fetchAllFields(params?: PagingParams, o?: RequestOptions): Promise<Fields>;
+  /** `GET /v4/fields/{fieldId}` — retrieve a specific field by ID. */
+  fetchFieldById(fieldId: string, o?: RequestOptions): Promise<Field>;
+  /** `GET /v4/layers/asApplied` — list application activities. */
+  fetchApplicationActivities(params?: LayerListParams, o?: RequestOptions): Promise<ApplicationActivities>;
+  /** `GET /v4/layers/asApplied/{activityId}/contents` — raw application activity. */
+  fetchApplicationActivityContents(
+    activityId: string,
+    params?: DownloadParams,
+    o?: RequestOptions
+  ): Promise<BinaryResponse>;
+  /** `GET /v4/layers/asHarvested` — list harvest activities. */
+  fetchHarvestActivities(params?: LayerListParams, o?: RequestOptions): Promise<HarvestActivities>;
+  /** `GET /v4/layers/asHarvested/{activityId}/contents` — raw harvest activity. */
+  fetchHarvestActivityContents(
+    activityId: string,
+    params?: DownloadParams,
+    o?: RequestOptions
+  ): Promise<BinaryResponse>;
+  /** `GET /v4/layers/asPlanted` — list planting activities. */
+  fetchPlantingActivities(params?: LayerListParams, o?: RequestOptions): Promise<PlantingActivities>;
+  /** `GET /v4/layers/asPlanted/{activityId}/contents` — raw planting activity. */
+  fetchPlantingActivityContents(
+    activityId: string,
+    params?: DownloadParams,
+    o?: RequestOptions
+  ): Promise<BinaryResponse>;
+  /** `GET /v4/layers/scoutingObservations` — list scouting observations. */
+  fetchScoutingObservations(
+    params?: Omit<LayerListParams, "resourceOwnerId" | "updatedAfter">,
+    o?: RequestOptions
+  ): Promise<ScoutingObservations>;
+  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}`. */
+  fetchScoutingObservationById(
+    scoutingObservationId: string,
+    o?: RequestOptions
+  ): Promise<ScoutingObservation>;
+  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}/attachments`. */
+  fetchScoutingObservationAttachments(
+    scoutingObservationId: string,
+    params?: PagingParams,
+    o?: RequestOptions
+  ): Promise<ScoutingObservationAttachments>;
+  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents`. */
+  fetchScoutingObservationAttachmentContents(
+    scoutingObservationId: string,
+    attachmentId: string,
+    params?: DownloadParams,
+    o?: RequestOptions
+  ): Promise<BinaryResponse>;
+  /** `GET /v4/operations/all` — retrieve the operations accessible to the user. */
+  fetchOperations(params?: { resourceOwnerId?: string }, o?: RequestOptions): Promise<Operations>;
+  /** `GET /v4/resourceOwners/{resourceOwnerId}` — retrieve a resource owner by ID. */
+  getResourceOwner(resourceOwnerId: string, o?: RequestOptions): Promise<ResourceOwner>;
+  /** `POST /v4/uploads` — initiate a new upload; resolves to the upload ID. */
+  postUpload(body: UploadRequest, params?: { recipientEmail?: string }, o?: RequestOptions): Promise<string>;
+  /** `POST /v4/uploads/status/query` — retrieve upload statuses in batch. */
+  fetchUploadStatuses(body: UploadStatusQuery, o?: RequestOptions): Promise<UploadStatuses>;
+  /** `PUT /v4/uploads/{uploadId}` — send a chunk of upload data. */
+  chunkedUpload(uploadId: string, data: BodyInit, params: ChunkedUploadParams): Promise<void>;
+  /** `GET /v4/uploads/{uploadId}/status` — retrieve the status of an upload. */
+  fetchUploadStatusById(uploadId: string, o?: RequestOptions): Promise<UploadStatus>;
 }
 
 /**
@@ -614,50 +780,51 @@ interface SendOptions {
  * const client = new OrchidClient({ accessToken: process.env.CLIMATE_TOKEN });
  * const fields = await client.fetchFields({ xLimit: 10 });
  */
-export class OrchidClient {
+export class OrchidClient implements OrchidApi {
   readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
-  private readonly accessToken: string | undefined;
-  private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private token: string | undefined;
-  private pendingToken: Promise<string> | null = null;
+  private readonly k: string | undefined;
+  private readonly a: string | undefined;
+  private readonly p: TokenProvider | undefined;
+  private readonly H: Readonly<Record<string, string>>;
+  private readonly T: number;
+  private readonly R: number;
+  private readonly D: number;
+  private readonly M: number;
+  private readonly F: FetchLike;
+  private c: string | undefined;
+  private w: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const baseUrl = options.baseUrl ?? U;
     parseBaseUrl(baseUrl);
     this.baseUrl = baseUrl;
-    this.apiKey = options.apiKey;
-    this.accessToken = options.accessToken;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxDelayMs = options.maxDelayMs ?? 2_000;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.k = options.apiKey;
+    this.a = options.accessToken;
+    this.p = options.tokenProvider;
+    this.H = options.headers ?? {};
+    this.T = options.timeoutMs ?? 15_000;
+    this.R = options.maxRetries ?? 2;
+    this.D = options.baseDelayMs ?? 50;
+    this.M = options.maxDelayMs ?? 2_000;
+    this.F = options.fetch ?? globalThis.fetch;
+    this.install();
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const base = this.baseUrl.replace(/\/$/, "");
+    const rel = path.startsWith("/") ? path : `/${path}`;
     if (
-      relative.startsWith("//") ||
-      relative.includes("\\") ||
-      relative.includes("?") ||
-      relative.includes("#") ||
-      /(?:^|\/)\.\.?(?:\/|$)/.test(relative) ||
-      /%2e|%2f|%5c/i.test(relative)
+      rel.startsWith("//") ||
+      rel.includes("\\") ||
+      rel.includes("?") ||
+      rel.includes("#") ||
+      /(?:^|\/)\.\.?(?:\/|$)/.test(rel) ||
+      /%2e|%2f|%5c/i.test(rel)
     ) {
       throw new Error("Unsafe request path");
     }
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${rel}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -665,7 +832,7 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      if (UK.has(key)) {
         throw new Error(`Refusing unsafe query key: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -677,12 +844,7 @@ export class OrchidClient {
 
   /** OAuth2 token currently cached by the client (after a refresh). */
   get currentToken(): string | undefined {
-    return this.token ?? this.accessToken;
-  }
-
-  /** Credentials that must never appear in an error message or log line. */
-  private secrets(): readonly (string | undefined)[] {
-    return [this.token, this.accessToken, this.apiKey];
+    return this.c ?? this.a;
   }
 
   /**
@@ -695,382 +857,99 @@ export class OrchidClient {
    * is rejected instead of being cached.
    */
   refreshToken(): Promise<string> {
-    if (this.pendingToken !== null) {
-      return this.pendingToken;
+    if (this.w !== null) {
+      return this.w;
     }
-    if (!this.tokenProvider) {
+    if (!this.p) {
       return Promise.reject(new Error("No token provider configured"));
     }
-    const pending = this.tokenProvider()
+    const pending = this.p()
       .then((value) => {
         if (typeof value !== "string" || value.length === 0) {
           throw new Error("Token provider returned an empty token");
         }
-        const safe = sanitizeHeaderValue(value);
-        this.token = safe;
+        const safe = hv(value);
+        this.c = safe;
         return safe;
       })
       .finally(() => {
-        this.pendingToken = null;
+        this.w = null;
       });
-    this.pendingToken = pending;
+    this.w = pending;
     return pending;
   }
 
-  /** `POST /v4/boundaries` — upload a boundary geometry. */
-  async uploadBoundary(body: BoundaryUpload, options: RequestOptions = {}): Promise<UploadedBoundaryId> {
-    return this.requestJson<UploadedBoundaryId>("POST", "/v4/boundaries", {
-      json: body,
-      signal: options.signal,
-    });
+  /** Credentials that must never appear in an error message or log line. */
+  private x(): readonly (string | undefined)[] {
+    return [this.c, this.a, this.k];
   }
 
-  /** `POST /v4/boundaries/query` — retrieve boundaries in batch. */
-  async fetchBoundaries(body: BoundariesQuery, options: RequestOptions = {}): Promise<Boundaries> {
-    return this.requestJson<Boundaries>("POST", "/v4/boundaries/query", {
-      json: body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/boundaries/{boundaryId}` — retrieve one boundary by ID. */
-  async fetchBoundaryById(boundaryId: string, options: RequestOptions = {}): Promise<Boundary> {
-    return this.requestJson<Boundary>("GET", fillPath("/v4/boundaries/{boundaryId}", { boundaryId }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v4/exports` — initiate a new export request. */
-  async postExport(body: ExportRequest, options: RequestOptions = {}): Promise<CreatedExport> {
-    return this.requestJson<CreatedExport>("POST", "/v4/exports", { json: body, signal: options.signal });
-  }
-
-  /** `GET /v4/exports/{exportId}/contents` — download the binary export contents. */
-  async fetchExportContentsById(
-    exportId: string,
-    params: DownloadParams = {},
-    options: RequestOptions = {}
-  ): Promise<BinaryResponse> {
-    return this.requestBinary("GET", fillPath("/v4/exports/{exportId}/contents", { exportId }), {
-      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/exports/{exportId}/status` — check the status of an export. */
-  async fetchExportStatusById(exportId: string, options: RequestOptions = {}): Promise<ExportStatus> {
-    return this.requestJson<ExportStatus>("GET", fillPath("/v4/exports/{exportId}/status", { exportId }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/farmOrganizations/{farmOrganizationType}/{farmOrganizationId}`. */
-  async fetchFarmOrganizationByTypeAndId(
-    farmOrganizationType: FarmOrganizationType,
-    farmOrganizationId: string,
-    options: RequestOptions = {}
-  ): Promise<FarmOrganization> {
-    return this.requestJson<FarmOrganization>(
-      "GET",
-      fillPath("/v4/farmOrganizations/{farmOrganizationType}/{farmOrganizationId}", {
-        farmOrganizationType,
-        farmOrganizationId,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /v4/fields` — retrieve the list of fields. */
-  async fetchFields(params: PagingParams = {}, options: RequestOptions = {}): Promise<Fields> {
-    return this.requestJson<Fields>("GET", "/v4/fields", {
-      query: { fieldName: params.fieldName },
-      headers: { "X-Next-Token": params.xNextToken, "X-Limit": this.limitHeader(params.xLimit) },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/fields/all` — retrieve every field the user can access. */
-  async fetchAllFields(params: PagingParams = {}, options: RequestOptions = {}): Promise<Fields> {
-    return this.requestJson<Fields>("GET", "/v4/fields/all", {
-      query: { fieldName: params.fieldName },
-      headers: { "X-Next-Token": params.xNextToken, "X-Limit": this.limitHeader(params.xLimit) },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/fields/{fieldId}` — retrieve a specific field by ID. */
-  async fetchFieldById(fieldId: string, options: RequestOptions = {}): Promise<Field> {
-    return this.requestJson<Field>("GET", fillPath("/v4/fields/{fieldId}", { fieldId }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asApplied` — list application activities. */
-  async fetchApplicationActivities(
-    params: LayerListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationActivities> {
-    return this.requestJson<ApplicationActivities>("GET", "/v4/layers/asApplied", {
-      headers: this.layerHeaders(params),
-      query: this.layerQuery(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asApplied/{activityId}/contents` — raw application activity. */
-  async fetchApplicationActivityContents(
-    activityId: string,
-    params: DownloadParams = {},
-    options: RequestOptions = {}
-  ): Promise<BinaryResponse> {
-    return this.requestBinary("GET", fillPath("/v4/layers/asApplied/{activityId}/contents", { activityId }), {
-      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asHarvested` — list harvest activities. */
-  async fetchHarvestActivities(
-    params: LayerListParams = {},
-    options: RequestOptions = {}
-  ): Promise<HarvestActivities> {
-    return this.requestJson<HarvestActivities>("GET", "/v4/layers/asHarvested", {
-      headers: this.layerHeaders(params),
-      query: this.layerQuery(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asHarvested/{activityId}/contents` — raw harvest activity. */
-  async fetchHarvestActivityContents(
-    activityId: string,
-    params: DownloadParams = {},
-    options: RequestOptions = {}
-  ): Promise<BinaryResponse> {
-    return this.requestBinary("GET", fillPath("/v4/layers/asHarvested/{activityId}/contents", { activityId }), {
-      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asPlanted` — list planting activities. */
-  async fetchPlantingActivities(
-    params: LayerListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PlantingActivities> {
-    return this.requestJson<PlantingActivities>("GET", "/v4/layers/asPlanted", {
-      headers: this.layerHeaders(params),
-      query: this.layerQuery(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/asPlanted/{activityId}/contents` — raw planting activity. */
-  async fetchPlantingActivityContents(
-    activityId: string,
-    params: DownloadParams = {},
-    options: RequestOptions = {}
-  ): Promise<BinaryResponse> {
-    return this.requestBinary("GET", fillPath("/v4/layers/asPlanted/{activityId}/contents", { activityId }), {
-      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/scoutingObservations` — list scouting observations. */
-  async fetchScoutingObservations(
-    params: Omit<LayerListParams, "resourceOwnerId" | "updatedAfter"> = {},
-    options: RequestOptions = {}
-  ): Promise<ScoutingObservations> {
-    return this.requestJson<ScoutingObservations>("GET", "/v4/layers/scoutingObservations", {
-      headers: { "X-Next-Token": params.xNextToken, "X-Limit": this.limitHeader(params.xLimit) },
-      query: { occurredAfter: params.occurredAfter, occurredBefore: params.occurredBefore },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}`. */
-  async fetchScoutingObservationById(
-    scoutingObservationId: string,
-    options: RequestOptions = {}
-  ): Promise<ScoutingObservation> {
-    return this.requestJson<ScoutingObservation>(
-      "GET",
-      fillPath("/v4/layers/scoutingObservations/{scoutingObservationId}", { scoutingObservationId }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}/attachments`. */
-  async fetchScoutingObservationAttachments(
-    scoutingObservationId: string,
-    params: PagingParams = {},
-    options: RequestOptions = {}
-  ): Promise<ScoutingObservationAttachments> {
-    return this.requestJson<ScoutingObservationAttachments>(
-      "GET",
-      fillPath("/v4/layers/scoutingObservations/{scoutingObservationId}/attachments", { scoutingObservationId }),
-      {
-        headers: { "X-Next-Token": params.xNextToken, "X-Limit": this.limitHeader(params.xLimit) },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /v4/layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents`. */
-  async fetchScoutingObservationAttachmentContents(
-    scoutingObservationId: string,
-    attachmentId: string,
-    params: DownloadParams = {},
-    options: RequestOptions = {}
-  ): Promise<BinaryResponse> {
-    return this.requestBinary(
-      "GET",
-      fillPath(
-        "/v4/layers/scoutingObservations/{scoutingObservationId}/attachments/{attachmentId}/contents",
-        { scoutingObservationId, attachmentId }
-      ),
-      {
-        headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /v4/operations/all` — retrieve the operations accessible to the user. */
-  async fetchOperations(
-    params: { resourceOwnerId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operations> {
-    return this.requestJson<Operations>("GET", "/v4/operations/all", {
-      query: { resourceOwnerId: params.resourceOwnerId },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v4/resourceOwners/{resourceOwnerId}` — retrieve a resource owner by ID. */
-  async getResourceOwner(resourceOwnerId: string, options: RequestOptions = {}): Promise<ResourceOwner> {
-    return this.requestJson<ResourceOwner>(
-      "GET",
-      fillPath("/v4/resourceOwners/{resourceOwnerId}", { resourceOwnerId }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST /v4/uploads` — initiate a new upload; resolves to the upload ID. */
-  async postUpload(
-    body: UploadRequest,
-    params: { recipientEmail?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<string> {
-    return this.requestJson<string>("POST", "/v4/uploads", {
-      json: body,
-      headers: { "X-Recipient-Email": params.recipientEmail },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v4/uploads/status/query` — retrieve upload statuses in batch. */
-  async fetchUploadStatuses(body: UploadStatusQuery, options: RequestOptions = {}): Promise<UploadStatuses> {
-    return this.requestJson<UploadStatuses>("POST", "/v4/uploads/status/query", {
-      json: body,
-      signal: options.signal,
-    });
-  }
-
-  /** `PUT /v4/uploads/{uploadId}` — send a chunk of upload data. */
-  async chunkedUpload(uploadId: string, data: BodyInit, params: ChunkedUploadParams): Promise<void> {
-    await this.send("PUT", fillPath("/v4/uploads/{uploadId}", { uploadId }), {
-      headers: {
-        "Content-Range": params.contentRange,
-        "Content-Type": params.contentType ?? "application/octet-stream",
-      },
-      body: data,
-      signal: params.signal,
-    });
-  }
-
-  /** `GET /v4/uploads/{uploadId}/status` — retrieve the status of an upload. */
-  async fetchUploadStatusById(uploadId: string, options: RequestOptions = {}): Promise<UploadStatus> {
-    return this.requestJson<UploadStatus>("GET", fillPath("/v4/uploads/{uploadId}/status", { uploadId }), {
-      signal: options.signal,
-    });
-  }
-
-  private limitHeader(limit: number | undefined): string | undefined {
-    if (limit === undefined) {
-      return undefined;
+  /**
+   * Install one generated method per operation row on this instance: it
+   * interpolates the path parameters, converts the remaining arguments into
+   * request options and dispatches to the JSON or binary pipeline.
+   */
+  private install(): void {
+    const target = this as unknown as Record<string, unknown>;
+    for (const op of OPERATIONS) {
+      const keys = [...op.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+      target[op.name] = async (...args: readonly unknown[]): Promise<unknown> => {
+        const path: Record<string, string> = {};
+        keys.forEach((key, index) => {
+          path[key] = String(args[index]);
+        });
+        const full = fillPath(op.path, path);
+        const opts = toSend(op.flags, keys, args);
+        return op.flags & 16 ? this.b("GET", full, opts) : this.j(op.method, full, opts);
+      };
     }
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new Error("xLimit must be an integer between 1 and 100");
-    }
-    return String(limit);
   }
 
-  private layerHeaders(params: LayerListParams): Record<string, string | undefined> {
-    return {
-      Accept: params.accept ?? "application/json",
-      "X-Next-Token": params.xNextToken,
-      "X-Limit": this.limitHeader(params.xLimit),
-    };
-  }
-
-  private layerQuery(params: LayerListParams): Record<string, QueryValue> {
-    return {
-      resourceOwnerId: params.resourceOwnerId,
-      occurredAfter: params.occurredAfter,
-      occurredBefore: params.occurredBefore,
-      updatedAfter: params.updatedAfter,
-    };
-  }
-
-  private async requestJson<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const response = await this.send(method, path, {
-      ...options,
-      headers: { Accept: "application/json", ...(options.headers ?? {}) },
-    });
+  private async j(method: string, path: string, o: SendOptions): Promise<unknown> {
+    const response = await this.s(method, path, { ...o, h: { Accept: "application/json", ...o.h } });
     const text = await response.text();
     if (text.length === 0) {
-      return undefined as T;
+      return undefined;
     }
     try {
-      return JSON.parse(text) as T;
+      return JSON.parse(text) as unknown;
     } catch {
-      throw new ApiError("Malformed JSON response", response.status, redactSecrets(text, this.secrets()));
+      throw new ApiError("Malformed JSON response", response.status, redactSecrets(text, this.x()));
     }
   }
 
-  private async requestBinary(method: string, path: string, options: SendOptions): Promise<BinaryResponse> {
-    const response = await this.send(method, path, options);
-    const body = await response.arrayBuffer();
+  private async b(method: string, path: string, o: SendOptions): Promise<BinaryResponse> {
+    const response = await this.s(method, path, o);
     return {
       status: response.status,
       contentRange: response.headers.get("Content-Range"),
       nextToken: response.headers.get("X-Next-Token"),
-      body,
+      body: await response.arrayBuffer(),
     };
   }
 
-  private async send(method: string, path: string, options: SendOptions): Promise<Response> {
-    const url = this.buildUrl(path, options.query);
-    if (options.json !== undefined) {
-      assertSafeJson(options.json, "request body");
+  private async s(method: string, path: string, o: SendOptions): Promise<Response> {
+    const url = this.buildUrl(path, o.q);
+    if (o.j !== undefined) {
+      assertSafeJson(o.j, "request body");
     }
-    let lastError: unknown = null;
-    let attemptedRefresh = false;
+    let last: unknown = null;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      throwIfAborted(options.signal);
+    for (let attempt = 0; attempt <= this.R; attempt += 1) {
+      if (o.s?.aborted) {
+        throw o.s.reason instanceof Error ? o.s.reason : new Error("Request aborted");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.T);
+      const forward = (): void => controller.abort();
+      o.s?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = await this.buildHeaders(options.headers);
-        let body: BodyInit | undefined = options.body;
-        if (options.json !== undefined) {
+        const headers = await this.h(o.h);
+        let body: BodyInit | undefined = o.b;
+        if (o.j !== undefined) {
           headers.set("Content-Type", "application/json");
-          body = JSON.stringify(options.json);
+          body = JSON.stringify(o.j);
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -1078,91 +957,99 @@ export class OrchidClient {
           init.body = body;
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.F(url, init);
         if (response.ok) {
           return response;
         }
-        if (response.status === 401 && this.tokenProvider !== undefined && !attemptedRefresh) {
-          attemptedRefresh = true;
+        if (response.status === 401 && this.p !== undefined && !refreshed) {
+          refreshed = true;
           await response.text();
           await this.refreshToken();
           attempt -= 1;
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RS.has(response.status) && attempt < this.R) {
           await response.text();
-          await sleep(this.retryDelay(response, attempt), options.signal);
+          await sleep(this.d(response, attempt), o.s);
           continue;
         }
         const text = await response.text();
         throw new ApiError(
           `HTTP ${response.status} for ${method} ${path}`,
           response.status,
-          redactSecrets(text, this.secrets()) === text ? parseBody(text) : REDACTED
+          redactSecrets(text, this.x()) === text ? parseBody(text) : RD
         );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (options.signal?.aborted) {
+        if (o.s?.aborted) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
+        last = error;
+        if (attempt < this.R) {
+          await sleep(this.D * (attempt + 1), o.s);
           continue;
         }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed", this.secrets()));
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed", this.x()));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.s?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message, this.secrets()));
+    if (last instanceof Error) {
+      throw new Error(redactSecrets(last.message, this.x()));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private async buildHeaders(extra: Record<string, string | undefined> | undefined): Promise<Headers> {
+  private async h(extra: Record<string, string | undefined> | undefined): Promise<Headers> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    const set = (key: string, value: string | undefined): void => {
+      if (value !== undefined) {
+        headers.set(hn(key), hv(value));
+      }
+    };
+    for (const [key, value] of Object.entries(this.H)) {
+      set(key, value);
     }
-    if (this.apiKey !== undefined) {
-      headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
-    }
-    let token = this.token ?? this.accessToken;
-    if (token === undefined && this.tokenProvider !== undefined) {
+    set("X-Api-Key", this.k);
+    let token = this.c ?? this.a;
+    if (token === undefined && this.p !== undefined) {
       token = await this.refreshToken();
     }
     if (token !== undefined) {
-      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+      set("Authorization", `Bearer ${token}`);
     }
     for (const [key, value] of Object.entries(extra ?? {})) {
-      if (value !== undefined) {
-        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-      }
+      set(key, value);
     }
     return headers;
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private d(response: Response, attempt: number): number {
     const raw = response.headers.get("Retry-After");
     if (raw !== null && raw.length > 0) {
       const seconds = Number(raw);
       if (Number.isFinite(seconds) && seconds >= 0) {
-        return Math.min(seconds * 1000, this.maxDelayMs);
+        return Math.min(seconds * 1000, this.M);
       }
       const date = Date.parse(raw);
       if (Number.isFinite(date)) {
-        return Math.min(Math.max(date - Date.now(), 0), this.maxDelayMs);
+        return Math.min(Math.max(date - Date.now(), 0), this.M);
       }
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.D * (attempt + 1);
   }
 }
+
+/**
+ * Declaration merge: the generated operation methods are installed on the
+ * instance in the constructor, and this interface gives them their exact
+ * parameter and response types.
+ */
+export interface OrchidClient extends OrchidApi {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
