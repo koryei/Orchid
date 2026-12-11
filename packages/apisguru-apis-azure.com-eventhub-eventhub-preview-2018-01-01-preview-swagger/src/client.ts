@@ -1,12 +1,11 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure Event Hubs Cluster, IP Filter
- * Rules, Virtual Network Rules and Namespace management API
- * (`apisguru-apis-azure.com-eventhub-eventhub-preview-2018-01-01-preview-swagger`).
+ * Rules, Virtual Network Rules and Namespace management API.
  *
  * Built purely on Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All request inputs pass through the hostile-input guards in this file so the
- * SDK cannot be turned into an SSRF, traversal, prototype-pollution, header
- * injection or token-leak primitive.
+ * Every request input passes the hostile-input guards below so the SDK cannot be
+ * turned into SSRF, traversal, prototype-pollution, header-injection or
+ * token-leakage primitive.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -16,135 +15,66 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const SUB = "{subscriptionId}";
+const GROUP = "{resourceGroupName}";
+const NS_NAME = "{namespaceName}";
+const CL_NAME = "{clusterName}";
+const IP_NAME = "{ipFilterRuleName}";
+const VNET_NAME = "{virtualNetworkRuleName}";
+
+const SUB_PATH = `/subscriptions/${SUB}`;
+const RG_PATH = `${SUB_PATH}/resourceGroups/${GROUP}`;
+const EH_PATH = `${RG_PATH}/providers/Microsoft.EventHub`;
+const NS_PATH = `${EH_PATH}/namespaces/${NS_NAME}`;
+const CL_PATH = `${EH_PATH}/clusters/${CL_NAME}`;
+const OPERATIONS = "/providers/Microsoft.EventHub/operations";
+const REGIONS = `${SUB_PATH}/providers/Microsoft.EventHub/availableClusterRegions`;
+const SUB_NAMESPACES = `${SUB_PATH}/providers/Microsoft.EventHub/namespaces`;
+const CLUSTERS = `${EH_PATH}/clusters`;
+const GROUP_NAMESPACES = `${EH_PATH}/namespaces`;
+const CL_NAMESPACES = `${CL_PATH}/namespaces`;
+const CL_QUOTA = `${CL_PATH}/quotaConfiguration/default`;
+const IP_RULES = `${NS_PATH}/ipfilterrules`;
+const IP_RULE = `${IP_RULES}/${IP_NAME}`;
+const NETWORK_RULE_SET = `${NS_PATH}/networkRuleSets/default`;
+const VNET_RULES = `${NS_PATH}/virtualnetworkrules`;
+const VNET_RULE = `${VNET_RULES}/${VNET_NAME}`;
+
+const ROUTES = [
+  ["GET", OPERATIONS, "Operations_List"],
+  ["GET", REGIONS, "Clusters_ListAvailableClusters"],
+  ["GET", SUB_NAMESPACES, "Namespaces_List"],
+  ["GET", CLUSTERS, "Clusters_ListByResourceGroup"],
+  ["DELETE", CL_PATH, "Clusters_Delete"],
+  ["GET", CL_PATH, "Clusters_Get"],
+  ["PATCH", CL_PATH, "Clusters_Patch"],
+  ["PUT", CL_PATH, "Clusters_Put"],
+  ["GET", CL_NAMESPACES, "Clusters_ListNamespaces"],
+  ["GET", CL_QUOTA, "Configuration_Get"],
+  ["PATCH", CL_QUOTA, "Configuration_Patch"],
+  ["GET", GROUP_NAMESPACES, "Namespaces_ListByResourceGroup"],
+  ["DELETE", NS_PATH, "Namespaces_Delete"],
+  ["GET", NS_PATH, "Namespaces_Get"],
+  ["PATCH", NS_PATH, "Namespaces_Update"],
+  ["PUT", NS_PATH, "Namespaces_CreateOrUpdate"],
+  ["GET", IP_RULES, "Namespaces_ListIPFilterRules"],
+  ["DELETE", IP_RULE, "Namespaces_DeleteIpFilterRule"],
+  ["GET", IP_RULE, "Namespaces_GetIpFilterRule"],
+  ["PUT", IP_RULE, "Namespaces_CreateOrUpdateIpFilterRule"],
+  ["GET", NETWORK_RULE_SET, "Namespaces_GetNetworkRuleSet"],
+  ["PUT", NETWORK_RULE_SET, "Namespaces_CreateOrUpdateNetworkRuleSet"],
+  ["GET", VNET_RULES, "Namespaces_ListVirtualNetworkRules"],
+  ["DELETE", VNET_RULE, "Namespaces_DeleteVirtualNetworkRule"],
+  ["GET", VNET_RULE, "Namespaces_GetVirtualNetworkRule"],
+  ["PUT", VNET_RULE, "Namespaces_CreateOrUpdateVirtualNetworkRule"],
+] as const;
+
 /** 100% of the operations defined in the Event Hub OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.EventHub/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/availableClusterRegions",
-    operationId: "Clusters_ListAvailableClusters",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces",
-    operationId: "Namespaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters",
-    operationId: "Clusters_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-    operationId: "Clusters_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-    operationId: "Clusters_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-    operationId: "Clusters_Patch",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-    operationId: "Clusters_Put",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/namespaces",
-    operationId: "Clusters_ListNamespaces",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/quotaConfiguration/default",
-    operationId: "Configuration_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/quotaConfiguration/default",
-    operationId: "Configuration_Patch",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces",
-    operationId: "Namespaces_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-    operationId: "Namespaces_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-    operationId: "Namespaces_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-    operationId: "Namespaces_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-    operationId: "Namespaces_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules",
-    operationId: "Namespaces_ListIPFilterRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-    operationId: "Namespaces_DeleteIpFilterRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-    operationId: "Namespaces_GetIpFilterRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-    operationId: "Namespaces_CreateOrUpdateIpFilterRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/networkRuleSets/default",
-    operationId: "Namespaces_GetNetworkRuleSet",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/networkRuleSets/default",
-    operationId: "Namespaces_CreateOrUpdateNetworkRuleSet",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules",
-    operationId: "Namespaces_ListVirtualNetworkRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-    operationId: "Namespaces_DeleteVirtualNetworkRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-    operationId: "Namespaces_GetVirtualNetworkRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-    operationId: "Namespaces_CreateOrUpdateVirtualNetworkRule",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([m, p, o]) => ({
+  method: m,
+  path: p,
+  operationId: o,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -369,35 +299,23 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const MAX_PAYLOAD_DEPTH = 24;
-const MAX_PAYLOAD_STRING_LENGTH = 100_000;
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const FORBIDDEN = ["__proto__", "constructor", "prototype"];
+const MAX_DEPTH = 24;
+const MAX_STRING = 100_000;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
 
 /**
  * Reject `__proto__` / `constructor` / `prototype` keys, over-deep nesting and
  * oversized strings anywhere inside a request payload or tool input.
  */
 export function assertSafePayload(value: unknown, depth = 0): void {
-  if (depth > MAX_PAYLOAD_DEPTH) {
+  if (depth > MAX_DEPTH) {
     throw new Error("Payload nesting exceeds the maximum depth");
   }
   if (typeof value === "string") {
-    if (value.length > MAX_PAYLOAD_STRING_LENGTH) {
+    if (value.length > MAX_STRING) {
       throw new Error("Payload string exceeds the maximum length");
     }
     return;
@@ -410,7 +328,7 @@ export function assertSafePayload(value: unknown, depth = 0): void {
   }
   if (value !== null && typeof value === "object") {
     for (const key of Object.keys(value)) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN.includes(key)) {
         throw new Error(`Prototype pollution key rejected: ${key}`);
       }
       assertSafePayload((value as Record<string, unknown>)[key], depth + 1);
@@ -431,28 +349,25 @@ function validateHeaderName(name: string): void {
   }
 }
 
-function redactSecret(text: string, secret: string | undefined): string {
-  if (secret === undefined || secret.length === 0) {
-    return text;
-  }
-  return text.split(secret).join("[REDACTED]");
+function redact(text: string, secret: string | undefined): string {
+  return secret === undefined || secret.length === 0 ? text : text.split(secret).join("[REDACTED]");
 }
 
 /** Deep-redact a secret from every string in a response payload. */
-function redactValue(value: unknown, secret: string | undefined, depth = 0): unknown {
-  if (secret === undefined || secret.length === 0 || depth > MAX_PAYLOAD_DEPTH) {
+function redactValue(value: unknown, secret: string | undefined): unknown {
+  if (secret === undefined || secret.length === 0) {
     return value;
   }
   if (typeof value === "string") {
-    return redactSecret(value, secret);
+    return redact(value, secret);
   }
   if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, secret, depth + 1));
+    return value.map((item) => redactValue(item, secret));
   }
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(value)) {
-      out[redactSecret(key, secret)] = redactValue((value as Record<string, unknown>)[key], secret, depth + 1);
+      out[redact(key, secret)] = redactValue((value as Record<string, unknown>)[key], secret);
     }
     return out;
   }
@@ -465,19 +380,16 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function decodeOnce(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 function encodeSegment(key: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
   }
-  const decoded = decodeOnce(value);
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    decoded = value;
+  }
   if (value === "." || value === ".." || decoded === "." || decoded === "..") {
     throw new Error("Path traversal segment rejected");
   }
@@ -490,10 +402,12 @@ function encodeSegment(key: string, value: string): string {
   return encodeURIComponent(value);
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
+/** Substitute positional path parameters into a route template, in order. */
+function fillPath(template: string, params: readonly string[]): string {
+  let index = 0;
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    const value = params[index];
+    index += 1;
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
@@ -525,64 +439,56 @@ function parseBody(text: string, ok: boolean): unknown {
 export class EventHubClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly staticToken: string | undefined;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private tokenPromise: Promise<string> | undefined;
-  private tokenGeneration = 0;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly st: string | undefined;
+  private readonly tpv: (() => Promise<string>) | undefined;
+  private tpr: Promise<string> | undefined;
+  private tg = 0;
+  private readonly hs: Headers;
+  private readonly to: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly ff: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.staticToken = options.token;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    for (const [name, value] of Object.entries(this.headers)) {
+    this.st = options.token;
+    this.tpv = options.tokenProvider;
+    this.to = options.timeoutMs ?? 15_000;
+    this.mr = options.maxRetries ?? 2;
+    this.bd = options.baseDelayMs ?? 50;
+    this.ff = options.fetch ?? globalThis.fetch;
+    this.hs = new Headers({ Accept: "application/json" });
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
       validateHeaderName(name);
-      sanitizeHeaderValue(value);
+      this.hs.set(name, sanitizeHeaderValue(value));
     }
-    if (this.staticToken !== undefined) {
-      sanitizeHeaderValue(this.staticToken);
+    if (this.st !== undefined) {
+      sanitizeHeaderValue(this.st);
     }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    let parsedBase: URL;
+    const raw = this.baseUrl.replace(/\/$/, "");
+    let base: URL;
     try {
-      parsedBase = new URL(base);
+      base = new URL(raw);
     } catch {
       throw new Error("Invalid base URL");
     }
-    if (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${parsedBase.protocol}`);
+    if ((base.protocol !== "https:" && base.protocol !== "http:") || base.username || base.password) {
+      throw new Error(base.username || base.password ? "Credentials in base URL are rejected" : `Unsupported protocol: ${base.protocol}`);
     }
-    if (parsedBase.username !== "" || parsedBase.password !== "") {
-      throw new Error("Credentials in base URL are rejected");
-    }
-    const baseOrigin = parsedBase.origin;
     if (path.startsWith("//") || path.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== baseOrigin) {
+    const url = new URL(`${raw}${path.startsWith("/") ? path : `/${path}`}`);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN.includes(key)) {
         throw new Error(`Prototype pollution key rejected: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -594,42 +500,29 @@ export class EventHubClient {
 
   /** `GET /providers/Microsoft.EventHub/operations` - lists all available Event Hub REST API operations. */
   async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.EventHub/operations", {
-      signal: options.signal,
-    });
+    return this.q<OperationListResult>("GET", OPERATIONS, [], options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/availableClusterRegions`. */
+  /** `GET .../availableClusterRegions` - lists pre-provisioned clusters per region. */
   async clustersListAvailableClusters(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<AvailableClustersList> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/availableClusterRegions",
-      { subscriptionId }
-    );
-    return this.send<AvailableClustersList>("GET", path, { signal: options.signal });
+    return this.q<AvailableClustersList>("GET", REGIONS, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces`. */
   async namespacesList(subscriptionId: string, options: RequestOptions = {}): Promise<EHNamespaceListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces", {
-      subscriptionId,
-    });
-    return this.send<EHNamespaceListResult>("GET", path, { signal: options.signal });
+    return this.q<EHNamespaceListResult>("GET", SUB_NAMESPACES, [subscriptionId], options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters`. */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters`. */
   async clustersListByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<ClusterListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<ClusterListResult>("GET", path, { signal: options.signal });
+    return this.q<ClusterListResult>("GET", CLUSTERS, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE .../clusters/{clusterName}` - deletes an existing Event Hubs Cluster (idempotent). */
@@ -639,11 +532,7 @@ export class EventHubClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.q<unknown>("DELETE", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options);
   }
 
   /** `GET .../clusters/{clusterName}` - gets the resource description of a cluster. */
@@ -653,11 +542,7 @@ export class EventHubClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("GET", path, { signal: options.signal });
+    return this.q<Cluster>("GET", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options);
   }
 
   /** `PATCH .../clusters/{clusterName}` - modifies mutable cluster properties (idempotent). */
@@ -668,11 +553,7 @@ export class EventHubClient {
     body: Cluster,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("PATCH", path, { body, signal: options.signal });
+    return this.q<Cluster>("PATCH", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options, body);
   }
 
   /** `PUT .../clusters/{clusterName}` - creates or updates an Event Hubs Cluster. */
@@ -683,11 +564,7 @@ export class EventHubClient {
     body: Cluster,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("PUT", path, { body, signal: options.signal });
+    return this.q<Cluster>("PUT", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options, body);
   }
 
   /** `GET .../clusters/{clusterName}/namespaces` - lists namespace IDs in a dedicated cluster. */
@@ -697,11 +574,12 @@ export class EventHubClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<EHNamespaceIdListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/namespaces",
-      { subscriptionId, resourceGroupName, clusterName }
+    return this.q<EHNamespaceIdListResult>(
+      "GET",
+      CL_NAMESPACES,
+      [subscriptionId, resourceGroupName, clusterName],
+      options
     );
-    return this.send<EHNamespaceIdListResult>("GET", path, { signal: options.signal });
   }
 
   /** `GET .../quotaConfiguration/default` - gets all cluster quota and settings. */
@@ -711,11 +589,12 @@ export class EventHubClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<ClusterQuotaConfigurationProperties> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/quotaConfiguration/default",
-      { subscriptionId, resourceGroupName, clusterName }
+    return this.q<ClusterQuotaConfigurationProperties>(
+      "GET",
+      CL_QUOTA,
+      [subscriptionId, resourceGroupName, clusterName],
+      options
     );
-    return this.send<ClusterQuotaConfigurationProperties>("GET", path, { signal: options.signal });
   }
 
   /** `PATCH .../quotaConfiguration/default` - replaces the specified cluster settings. */
@@ -726,27 +605,22 @@ export class EventHubClient {
     body: ClusterQuotaConfigurationProperties,
     options: RequestOptions = {}
   ): Promise<ClusterQuotaConfigurationProperties> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters/{clusterName}/quotaConfiguration/default",
-      { subscriptionId, resourceGroupName, clusterName }
+    return this.q<ClusterQuotaConfigurationProperties>(
+      "PATCH",
+      CL_QUOTA,
+      [subscriptionId, resourceGroupName, clusterName],
+      options,
+      body
     );
-    return this.send<ClusterQuotaConfigurationProperties>("PATCH", path, {
-      body,
-      signal: options.signal,
-    });
   }
 
-  /** `GET .../namespaces` - lists the namespaces within a resource group. */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`. */
   async namespacesListByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<EHNamespaceListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<EHNamespaceListResult>("GET", path, { signal: options.signal });
+    return this.q<EHNamespaceListResult>("GET", GROUP_NAMESPACES, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE .../namespaces/{namespaceName}` - deletes a namespace and all its resources. */
@@ -756,11 +630,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-      { subscriptionId, resourceGroupName, namespaceName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.q<unknown>("DELETE", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `GET .../namespaces/{namespaceName}` - gets the description of a namespace. */
@@ -770,11 +640,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-      { subscriptionId, resourceGroupName, namespaceName }
-    );
-    return this.send<EHNamespace>("GET", path, { signal: options.signal });
+    return this.q<EHNamespace>("GET", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `PATCH .../namespaces/{namespaceName}` - creates or updates a namespace (idempotent). */
@@ -785,11 +651,13 @@ export class EventHubClient {
     body: EHNamespace,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-      { subscriptionId, resourceGroupName, namespaceName }
+    return this.q<EHNamespace>(
+      "PATCH",
+      NS_PATH,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options,
+      body
     );
-    return this.send<EHNamespace>("PATCH", path, { body, signal: options.signal });
   }
 
   /** `PUT .../namespaces/{namespaceName}` - creates or updates a namespace (idempotent). */
@@ -800,11 +668,7 @@ export class EventHubClient {
     body: EHNamespace,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}",
-      { subscriptionId, resourceGroupName, namespaceName }
-    );
-    return this.send<EHNamespace>("PUT", path, { body, signal: options.signal });
+    return this.q<EHNamespace>("PUT", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/ipfilterrules`. */
@@ -814,11 +678,12 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<IpFilterRuleListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules",
-      { subscriptionId, resourceGroupName, namespaceName }
+    return this.q<IpFilterRuleListResult>(
+      "GET",
+      IP_RULES,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options
     );
-    return this.send<IpFilterRuleListResult>("GET", path, { signal: options.signal });
   }
 
   /** `DELETE .../ipfilterrules/{ipFilterRuleName}`. */
@@ -829,11 +694,12 @@ export class EventHubClient {
     ipFilterRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName }
+    await this.q<unknown>(
+      "DELETE",
+      IP_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
+      options
     );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
   }
 
   /** `GET .../ipfilterrules/{ipFilterRuleName}`. */
@@ -844,11 +710,12 @@ export class EventHubClient {
     ipFilterRuleName: string,
     options: RequestOptions = {}
   ): Promise<IpFilterRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName }
+    return this.q<IpFilterRule>(
+      "GET",
+      IP_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
+      options
     );
-    return this.send<IpFilterRule>("GET", path, { signal: options.signal });
   }
 
   /** `PUT .../ipfilterrules/{ipFilterRuleName}`. */
@@ -860,11 +727,13 @@ export class EventHubClient {
     body: IpFilterRule,
     options: RequestOptions = {}
   ): Promise<IpFilterRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/ipfilterrules/{ipFilterRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName }
+    return this.q<IpFilterRule>(
+      "PUT",
+      IP_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
+      options,
+      body
     );
-    return this.send<IpFilterRule>("PUT", path, { body, signal: options.signal });
   }
 
   /** `GET .../namespaces/{namespaceName}/networkRuleSets/default`. */
@@ -874,11 +743,12 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<NetworkRuleSet> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/networkRuleSets/default",
-      { subscriptionId, resourceGroupName, namespaceName }
+    return this.q<NetworkRuleSet>(
+      "GET",
+      NETWORK_RULE_SET,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options
     );
-    return this.send<NetworkRuleSet>("GET", path, { signal: options.signal });
   }
 
   /** `PUT .../namespaces/{namespaceName}/networkRuleSets/default`. */
@@ -889,11 +759,13 @@ export class EventHubClient {
     body: NetworkRuleSet,
     options: RequestOptions = {}
   ): Promise<NetworkRuleSet> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/networkRuleSets/default",
-      { subscriptionId, resourceGroupName, namespaceName }
+    return this.q<NetworkRuleSet>(
+      "PUT",
+      NETWORK_RULE_SET,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options,
+      body
     );
-    return this.send<NetworkRuleSet>("PUT", path, { body, signal: options.signal });
   }
 
   /** `GET .../namespaces/{namespaceName}/virtualnetworkrules`. */
@@ -903,11 +775,12 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRuleListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules",
-      { subscriptionId, resourceGroupName, namespaceName }
+    return this.q<VirtualNetworkRuleListResult>(
+      "GET",
+      VNET_RULES,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options
     );
-    return this.send<VirtualNetworkRuleListResult>("GET", path, { signal: options.signal });
   }
 
   /** `DELETE .../virtualnetworkrules/{virtualNetworkRuleName}`. */
@@ -918,11 +791,12 @@ export class EventHubClient {
     virtualNetworkRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName }
+    await this.q<unknown>(
+      "DELETE",
+      VNET_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
+      options
     );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
   }
 
   /** `GET .../virtualnetworkrules/{virtualNetworkRuleName}`. */
@@ -933,11 +807,12 @@ export class EventHubClient {
     virtualNetworkRuleName: string,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName }
+    return this.q<VirtualNetworkRule>(
+      "GET",
+      VNET_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
+      options
     );
-    return this.send<VirtualNetworkRule>("GET", path, { signal: options.signal });
   }
 
   /** `PUT .../virtualnetworkrules/{virtualNetworkRuleName}`. */
@@ -949,44 +824,52 @@ export class EventHubClient {
     body: VirtualNetworkRule,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/virtualnetworkrules/{virtualNetworkRuleName}",
-      { subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName }
+    return this.q<VirtualNetworkRule>(
+      "PUT",
+      VNET_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
+      options,
+      body
     );
-    return this.send<VirtualNetworkRule>("PUT", path, { body, signal: options.signal });
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (this.tokenProvider === undefined) {
-      return this.staticToken;
+  /** Fill a route template and return the decoded response payload. */
+  private async q<T>(
+    method: string,
+    template: string,
+    params: readonly string[],
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    return (await this.sr(method, fillPath(template, params), { body, signal: options.signal })) as T;
+  }
+
+  private async tk(): Promise<string | undefined> {
+    if (this.tpv === undefined) {
+      return this.st;
     }
-    if (this.tokenPromise === undefined) {
-      const provider = this.tokenProvider;
+    if (this.tpr === undefined) {
+      const provider = this.tpv;
       const pending: Promise<string> = Promise.resolve().then(() => provider());
-      this.tokenPromise = pending;
+      this.tpr = pending;
       pending.catch(() => {
-        if (this.tokenPromise === pending) {
-          this.tokenPromise = undefined;
+        if (this.tpr === pending) {
+          this.tpr = undefined;
         }
       });
     }
-    return this.tokenPromise;
+    return this.tpr;
   }
 
-  private invalidateToken(generation: number): void {
-    if (generation === this.tokenGeneration) {
-      this.tokenGeneration += 1;
-      this.tokenPromise = undefined;
+  private iv(generation: number): void {
+    if (generation === this.tg) {
+      this.tg += 1;
+      this.tpr = undefined;
     }
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+  private async sr(method: string, path: string, options: { body?: unknown; signal?: AbortSignal }): Promise<unknown> {
+    const url = this.buildUrl(path, { "api-version": this.apiVersion });
     if (options.body !== undefined) {
       assertSafePayload(options.body);
     }
@@ -994,20 +877,15 @@ export class EventHubClient {
     let lastError: unknown = null;
     let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const generation = this.tokenGeneration;
-      const token = await this.resolveToken();
+    for (let attempt = 0; attempt <= this.mr; attempt += 1) {
+      const generation = this.tg;
+      const token = await this.tk();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.to);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          validateHeaderName(key);
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
+        const headers = new Headers(this.hs);
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
@@ -1015,29 +893,33 @@ export class EventHubClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
+        const response = await this.ff(url, {
           method,
           headers,
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed;
         }
-        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
+        if (response.status === 401 && this.tpv !== undefined && !refreshed) {
           refreshed = true;
-          this.invalidateToken(generation);
+          this.iv(generation);
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.mr) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.bd * (attempt + 1)
+          );
           continue;
         }
-        const base = redactSecret(`HTTP ${response.status} for ${method} ${path}`, token);
-        const detail = typeof parsed === "string" ? redactSecret(parsed, token) : "";
+        const base = redact(`HTTP ${response.status} for ${method} ${path}`, token);
+        const detail = typeof parsed === "string" ? redact(parsed, token) : "";
         throw new ApiError(
           detail.length > 0 ? `${base}: ${detail}` : base,
           response.status,
@@ -1048,15 +930,15 @@ export class EventHubClient {
           throw error;
         }
         if (error instanceof Error && error.name === "AbortError") {
-          throw new Error(redactSecret(`Request timed out after ${this.timeoutMs}ms`, token));
+          throw new Error(redact(`Request timed out after ${this.to}ms`, token));
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.mr) {
+          await sleep(this.bd * (attempt + 1));
           continue;
         }
         if (error instanceof Error) {
-          throw new Error(redactSecret(error.message, token));
+          throw new Error(redact(error.message, token));
         }
         throw error;
       } finally {
@@ -1069,14 +951,6 @@ export class EventHubClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
