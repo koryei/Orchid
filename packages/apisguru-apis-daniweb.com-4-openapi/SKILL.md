@@ -1,50 +1,75 @@
 ---
 name: apisguru-apis-daniweb-com-4-openapi
-description: Call the DaniWeb Connect API API (version 4, 67 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-daniweb.com-4-openapi. Use when a task mentions DaniWeb Connect API or operations such as GET /apps, GET /apps/{ID}, GET /audiences.
+description: Call the DaniWeb Connect API (version 4, 67 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package @orchid/apisguru-apis-daniweb.com-4-openapi. Use when a task mentions DaniWeb Connect, or needs conversations, groups, users, metadata, CV positions or webhooks from it.
 ---
 
 # DaniWeb Connect API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the DaniWeb Connect API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task needs to talk to DaniWeb Connect and you want a
+typed client or ready-made MCP tools instead of hand-written HTTP calls. It
+covers 67 operations across apps, audiences, conversations, groups, messages,
+users, positions, markdown and webhooks.
+
+Concrete triggers, drawn from the API's real operations:
+
+- "Show my DaniWeb profile" or "who is the current user?" → `users_me` (`getUsersMe`, `GET /users/~`).
+- "Update my headline" or "change my matching goals" → `users_me_update` (`patchUsersMe`, `PATCH /users/~`).
+- "List my conversations that I have not replied to" → `conversations_statuses` (`getConversationsStatuses`, `GET /conversations/statuses`).
+- "Send a message in conversation 42" → `conversations_messages_create` (`postConversationsMessages`, `POST /conversations/{ID}/messages`).
+- "Archive this conversation" → `conversations_statuses_update` (`patchConversationsIdStatuses`, `PATCH /conversations/{ID}/statuses`).
+- "Poll for new messages in a conversation" → `conversations_messages_list` (`getConversationsMessages`, `GET /conversations/{ID}/messages`).
+- "Create a private group" → `groups_create` (`postGroups`, `POST /groups`).
+- "Who is in group 7?" → `groups_memberships_list` (`getGroupsMemberships`, `GET /groups/{ID}/memberships`).
+- "Post to a group" → `groups_messages_post` (`postGroupsIdMessages`, `POST /groups/{ID}/messages`).
+- "Leave a group" → `groups_memberships_leave` (`deleteGroupsMemberships`, `DELETE /groups/{ID}/memberships`).
+- "Find users near these coordinates" → `users_nearby` (`getUsersNearby`, `GET /users/nearby`).
+- "Search users by profile and CV fields" → `users_searches` (`postUsersSearches`, `POST /users/searches`).
+- "Can I meet this user, and what does it cost?" → `users_synergies_list` (`getUsersSynergies`, `GET /users/{ID}/synergies`).
+- "Mute this match" → `users_synergies_update` (`patchUsersSynergies`, `PATCH /users/{ID}/synergies`).
+- "Add a position to my CV" → `positions_create` (`postPositions`, `POST /positions`).
+- "Tag this user with metadata" → `users_metadata_create` (`postUsersMetadata`, `POST /users/{ID}/metadata`).
+- "Find users whose metadata matches these keys" → `users_metadata_filters` (`postUsersMetadataFilters`, `POST /users/metadata/filters`).
+- "Register a webhook for new group messages" → `webhooks_create` (`postWebhooks`, `POST /webhooks`).
+- "Render some markdown" → `markdown_parse` (`postMarkdown`, `POST /markdown`).
+- "What industries does the platform support?" → `industries_list` (`getIndustries`, `GET /industries`).
+
+Do not use this package for unrelated web APIs, and do not use it to guess
+data: it only ever calls DaniWeb Connect.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-daniweb.com-4-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-daniweb.com-4-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://www.daniweb.com/connect/api/v4`.
-4. Authentication: OAuth 2.0 (`explicitflow`), OAuth 2.0 (`implicitflow`).
+1. SDK: the client lives in `packages/apisguru-apis-daniweb.com-4-openapi/src/client.ts`. Call `createClient({ token })` to get a `DaniWebClient`. `SDK_ENDPOINTS` lists every operation as method, path and operation id; `ENDPOINTS` has the same entries keyed by short name.
+2. MCP: the tools live in `packages/apisguru-apis-daniweb.com-4-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict Zod input schema; `callTool(client, name, args)` runs one.
+3. Path parameters are named `ID` in every tool schema and in `RequestOptions.pathParams`. A number, or a list of numbers, is accepted; a list is sent comma-separated.
+4. Base URL: `https://www.daniweb.com/connect/api/v4` (`DEFAULT_BASE_URL`).
+5. Authentication: OAuth 2.0, authorization code or implicit flow. Pass the access token as `token` (a string or a function that returns one). Scopes: `basic`, `conversations_read`, `conversations_write`, `groups_read`, `groups_write`, `profile_read`, `profile_write`.
+6. Write operations take multipart form fields (`FormFields`), not JSON bodies. Field names are the API's own, such as `text_raw` or `archived_status`.
 
-## Operations (25 of 67 shown)
+```ts
+import { createClient, callTool } from "@orchid/apisguru-apis-daniweb.com-4-openapi";
 
-- `GET /apps`: Fetch all Daniapps that are currently in production mode.
-- `GET /apps/{ID}`: Fetch an array of Daniapps that are currently in production mode.
-- `GET /audiences`: Fetch all Daniapp audience segments that comprise the current access token's bubble.
-- `GET /audiences/{ID}`: Fetch an array of Daniapp audience segments that comprise the current access token's bubble.
-- `POST /audiences/{ID}/memberships`: Create a membership record for the OAuth'ed end-user based on the current audience segment/bubble…
-- `GET /autocompletes`: Retrieve an array of names and locations, filtered by category, that begin with the query string…
-- `POST /conversations/schedules`: Paginated report of information about messages contributed by conversation and date.
-- `POST /conversations/searches`: Fetch messages authored from within the current bubble that match a query string passed in as a…
-- `GET /conversations/statuses`: Retrieve conversations that you are participating in with users who exists within the same bubble…
-- `GET /conversations/{ID}`: Fetch an array of conversations.
-- `GET /conversations/{ID}/messages`: Retrieve the last {limit} messages in the conversation, provided the conversations exist within…
-- `POST /conversations/{ID}/messages`: Post a message to a conversation that is with a user who exists within the current access token's…
-- `POST /conversations/{ID}/schedules`: Paginated report of information about messages contributed by conversation and date.
-- `POST /conversations/{ID}/searches`: Fetch messages authored from within specified conversations that match a query string passed in as…
-- `GET /conversations/{ID}/statuses`: Status information about your current relationship with one or more conversations you…
-- `PATCH /conversations/{ID}/statuses`: Archive or unarchive a conversation that is with a user who exists within the same bubble.
-- `GET /groups`: Fetch an array of all groups that were created by users existing within the current access token's…
-- `POST /groups`: Create a new group for other members to join.
-- `POST /groups/messages/metadata/filters`: Paginated listing of messages filtered by arbitrary metadata criteria.
-- `GET /groups/messages/{ID}`: Fetch an array of group messages.
-- `DELETE /groups/messages/{ID}`: Delete an array of group messages.
-- `GET /groups/messages/{ID}/metadata`: Retrieve all key/value pairs attached to the current message that you have access to, so long as…
-- `POST /groups/messages/{ID}/metadata`: Attach one-to-many key/value pairs of metadata to a group message, so long as the user who…
-- `GET /groups/messages/{ID}/metadata/collections`: Retrieve all key/value pairs attached to the current message that you have access to, so long as…
-- `POST /groups/schedules`: Paginated report of information about messages contributed by group and date.
+const client = createClient({ token: process.env.DANIWEB_TOKEN });
+const me = await client.getUsersMe();
+const groups = await callTool(client, "groups_list", { limit: 5 });
+```
+
+## Operations
+
+All 67 operations are implemented in both the SDK and the MCP server. The
+full list, grouped by resource with the SDK method for each, is in
+[`README.md`](README.md).
+
+## Errors and limits
+
+- `ApiError` is thrown for non-2xx responses and carries `status` and `body`.
+- Timeout is 15 seconds per request by default; 429, 502, 503, 504 and network
+  errors are retried twice by default.
+- Long-polling reads (`timeout` query parameter) intentionally wait on the
+  server; give them a longer `timeoutMs` than the default.
 
 ## Verify
 
