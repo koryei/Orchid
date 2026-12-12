@@ -5,6 +5,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { ENDPOINT_ROWS } from "./endpoints/index";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -13,108 +15,11 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts", operationId: "BillingAccounts_List" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}", operationId: "BillingAccounts_Get" },
-  { method: "PATCH", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}", operationId: "BillingAccounts_Update" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/agreements", operationId: "Agreements_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/agreements/{agreementName}", operationId: "Agreements_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingPermissions", operationId: "BillingPermissions_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles", operationId: "BillingProfiles_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}", operationId: "BillingProfiles_Get" },
-  { method: "PATCH", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}", operationId: "BillingProfiles_Update" },
-  { method: "PUT", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}", operationId: "BillingProfiles_Create" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/availableBalance/default", operationId: "AvailableBalances_GetByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingPermissions", operationId: "BillingPermissions_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingRoleAssignments", operationId: "BillingRoleAssignments_ListByBillingProfile" },
-  { method: "DELETE", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_DeleteByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_GetByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingRoleDefinitions", operationId: "BillingRoleDefinitions_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingRoleDefinitions/{billingRoleDefinitionName}", operationId: "BillingRoleDefinitions_GetByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/billingSubscriptions", operationId: "BillingSubscriptions_ListByBillingProfile" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/createBillingRoleAssignment", operationId: "BillingRoleAssignments_AddByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/customers", operationId: "Customers_ListByBillingProfile" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/customers/{customerName}/initiateTransfer", operationId: "PartnerTransfers_Initiate" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/customers/{customerName}/transfers", operationId: "PartnerTransfers_List" },
-  { method: "DELETE", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/customers/{customerName}/transfers/{transferName}", operationId: "PartnerTransfers_Cancel" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/customers/{customerName}/transfers/{transferName}", operationId: "PartnerTransfers_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/instructions", operationId: "Instructions_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/instructions/{instructionName}", operationId: "Instructions_Get" },
-  { method: "PUT", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/instructions/{instructionName}", operationId: "Instructions_Put" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections", operationId: "InvoiceSections_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}", operationId: "InvoiceSections_Get" },
-  { method: "PATCH", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}", operationId: "InvoiceSections_Update" },
-  { method: "PUT", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}", operationId: "InvoiceSections_Create" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingPermissions", operationId: "BillingPermissions_ListByInvoiceSections" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingRoleAssignments", operationId: "BillingRoleAssignments_ListByInvoiceSection" },
-  { method: "DELETE", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_DeleteByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_GetByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingRoleDefinitions", operationId: "BillingRoleDefinitions_ListByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingRoleDefinitions/{billingRoleDefinitionName}", operationId: "BillingRoleDefinitions_GetByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingSubscriptions", operationId: "BillingSubscriptions_ListByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingSubscriptions/{billingSubscriptionName}", operationId: "BillingSubscriptions_Get" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingSubscriptions/{billingSubscriptionName}/transfer", operationId: "BillingSubscriptions_Transfer" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/billingSubscriptions/{billingSubscriptionName}/validateTransferEligibility", operationId: "BillingSubscriptions_ValidateTransfer" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/createBillingRoleAssignment", operationId: "BillingRoleAssignments_AddByInvoiceSection" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/elevate", operationId: "InvoiceSections_ElevateToBillingProfile" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/initiateTransfer", operationId: "Transfers_Initiate" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/products", operationId: "Products_ListByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/products/{productName}", operationId: "Products_Get" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/products/{productName}/transfer", operationId: "Products_Transfer" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/products/{productName}/updateAutoRenew", operationId: "Products_UpdateAutoRenewByInvoiceSection" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/products/{productName}/validateTransferEligibility", operationId: "Products_ValidateTransfer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/transactions", operationId: "Transactions_ListByInvoiceSection" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/transfers", operationId: "Transfers_List" },
-  { method: "DELETE", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/transfers/{transferName}", operationId: "Transfers_Cancel" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoiceSections/{invoiceSectionName}/transfers/{transferName}", operationId: "Transfers_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoices", operationId: "Invoices_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoices/{invoiceName}", operationId: "Invoices_Get" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/invoices/{invoiceName}/pricesheet/default/download", operationId: "PriceSheet_Download" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/paymentMethods", operationId: "PaymentMethods_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/policies/default", operationId: "Policies_GetByBillingProfile" },
-  { method: "PUT", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/policies/default", operationId: "Policies_Update" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/pricesheet/default/download", operationId: "PriceSheet_DownloadByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/transactions", operationId: "Transactions_ListByBillingProfile" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingProfiles/{billingProfileName}/transactions/{transactionName}", operationId: "Transactions_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingRoleAssignments", operationId: "BillingRoleAssignments_ListByBillingAccount" },
-  { method: "DELETE", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_DeleteByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingRoleAssignments/{billingRoleAssignmentName}", operationId: "BillingRoleAssignments_GetByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingRoleDefinitions", operationId: "BillingRoleDefinitions_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingRoleDefinitions/{billingRoleDefinitionName}", operationId: "BillingRoleDefinitions_GetByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingSubscriptions", operationId: "BillingSubscriptions_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingSubscriptions/{billingSubscriptionName}/invoices", operationId: "Invoices_ListByBillingSubscription" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/billingSubscriptions/{billingSubscriptionName}/invoices/{invoiceName}", operationId: "Invoices_GetById" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/createBillingRoleAssignment", operationId: "BillingRoleAssignments_AddByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers", operationId: "Customers_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}", operationId: "Customers_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/billingPermissions", operationId: "BillingPermissions_ListByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/billingSubscriptions", operationId: "BillingSubscriptions_ListByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/billingSubscriptions/{billingSubscriptionName}", operationId: "BillingSubscriptions_GetByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/policies/default", operationId: "Policies_GetByCustomer" },
-  { method: "PUT", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/policies/default", operationId: "Policies_UpdateCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/products", operationId: "Products_ListByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/products/{productName}", operationId: "Products_GetByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/customers/{customerName}/transactions", operationId: "Transactions_ListByCustomer" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/departments", operationId: "Departments_ListByBillingAccountName" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/departments/{departmentName}", operationId: "Departments_Get" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/enrollmentAccounts", operationId: "EnrollmentAccounts_ListByBillingAccountName" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/enrollmentAccounts/{enrollmentAccountName}", operationId: "EnrollmentAccounts_GetByEnrollmentAccountId" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/invoices", operationId: "Invoices_ListByBillingAccount" },
-  { method: "POST", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/listInvoiceSectionsWithCreateSubscriptionPermission", operationId: "BillingAccounts_ListInvoiceSectionsByCreateSubscriptionPermission" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/paymentMethods", operationId: "PaymentMethods_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/products", operationId: "Products_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountName}/transactions", operationId: "Transactions_ListByBillingAccount" },
-  { method: "GET", path: "/providers/Microsoft.Billing/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/providers/Microsoft.Billing/transfers", operationId: "RecipientTransfers_List" },
-  { method: "GET", path: "/providers/Microsoft.Billing/transfers/{transferName}", operationId: "RecipientTransfers_Get" },
-  { method: "POST", path: "/providers/Microsoft.Billing/transfers/{transferName}/acceptTransfer", operationId: "RecipientTransfers_Accept" },
-  { method: "POST", path: "/providers/Microsoft.Billing/transfers/{transferName}/declineTransfer", operationId: "RecipientTransfers_Decline" },
-  { method: "POST", path: "/providers/Microsoft.Billing/transfers/{transferName}/validateTransfer", operationId: "RecipientTransfers_Validate" },
-  { method: "POST", path: "/providers/Microsoft.Billing/validateAddress", operationId: "Address_Validate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingAccounts/default/lineOfCredit/default", operationId: "LineOfCredits_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingAccounts/default/lineOfCredit/default", operationId: "LineOfCredits_Update" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingProperty/default", operationId: "BillingProperty_Get" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -173,6 +78,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in characters (default 8 MiB). */
+  maxResponseChars?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -207,29 +114,88 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-10-01-preview";
+const DEFAULT_MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const BODY_METHODS = new Set<string>(["POST", "PUT", "PATCH"]);
+const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 
 const ENDPOINT_INDEX: ReadonlyMap<string, EndpointSpec> = new Map(
   SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
 );
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Reject CR/LF and NUL characters that enable header injection. */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: PathValue, label: string): string {
-  const text = String(value);
+/** Reject values that would traverse outside their path slot, raw or percent-encoded. */
+function assertSafeSegment(text: string, label: string): void {
   if (text.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  if (text === "." || text === "..") {
-    throw new Error(`Invalid path parameter (traversal blocked): ${label}`);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    throw new Error(`Invalid path parameter (malformed encoding): ${label}`);
   }
+  for (const candidate of [text, decoded]) {
+    const segments = candidate.split(/[\\/]+/);
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      throw new Error(`Invalid path parameter (traversal blocked): ${label}`);
+    }
+    if (candidate.includes("\\")) {
+      throw new Error(`Invalid path parameter (traversal blocked): ${label}`);
+    }
+  }
+  if (/[\u0000-\u001f]/.test(decoded)) {
+    throw new Error(`Invalid path parameter (control characters): ${label}`);
+  }
+}
+
+function encodeSegment(value: PathValue, label: string): string {
+  const text = String(value);
+  assertSafeSegment(text, label);
   return encodeURIComponent(text);
+}
+
+/**
+ * Deep clone `value`, refusing keys that can rewrite an object prototype.
+ * Throws instead of silently dropping the payload.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeJson(item));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error(`Unsafe object key rejected: ${key}`);
+      }
+      result[key] = sanitizeJson(source[key]);
+    }
+    return result;
+  }
+  if (typeof value === "bigint" || typeof value === "function" || typeof value === "symbol") {
+    throw new Error(`Unsupported JSON value type: ${typeof value}`);
+  }
+  return value;
+}
+
+/** Reject query parameter names that could pollute a prototype or inject headers. */
+function sanitizeQueryKey(key: string): string {
+  if (UNSAFE_KEYS.has(key)) {
+    throw new Error(`Unsafe query parameter rejected: ${key}`);
+  }
+  if (/[\r\n\u0000]/.test(key)) {
+    throw new Error("Invalid CRLF sequence in query parameter name");
+  }
+  return key;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -252,6 +218,14 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Rewrite a message so that a known secret can never appear in it. */
+function redact(message: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length === 0) {
+    return message;
+  }
+  return message.split(secret).join("[REDACTED]");
+}
+
 /**
  * Typed client for the Azure Billing Management API.
  *
@@ -271,6 +245,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseChars: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -281,6 +256,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -296,8 +272,9 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      sanitizeQueryKey(key);
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -366,10 +343,15 @@ export class OrchidClient {
     body?: unknown,
     options: RequestOptions = {}
   ): Promise<T> {
-    const url = path.startsWith("http://") || path.startsWith("https://") ? new URL(path) : this.buildUrl(path, query);
+    const absolute = path.startsWith("http://") || path.startsWith("https://");
+    const url = absolute ? new URL(path) : this.buildUrl(path, query);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.origin !== new URL(this.baseUrl).origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    const payload = body === undefined ? undefined : sanitizeJson(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -380,20 +362,23 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(payload);
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (text.length > this.maxResponseChars) {
+          throw new ApiError("Response body exceeds the configured size limit", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -413,7 +398,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redact(message, this.accessToken));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -421,7 +407,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redact(lastError.message, this.accessToken));
     }
     throw new Error(`Request failed: ${method} ${url.pathname}`);
   }

@@ -52,11 +52,114 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-billing-2019-10-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+/** Nesting, size and count limits that keep hostile payloads cheap to reject. */
+const MAX_DEPTH = 6;
+const MAX_STRING = 8_192;
+const MAX_KEYS = 256;
+const MAX_ITEMS = 512;
+const MAX_QUERY_KEYS = 64;
+const MAX_PATH_LENGTH = 256;
 
-const querySchema = z.record(z.string(), queryValueSchema).optional();
+/** Object keys that can rewrite a prototype when merged downstream. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
-const bodySchema = z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional();
+/** Reject path values that could escape their segment (`..`, encoded or raw). */
+function isSafePathValue(text: string): boolean {
+  if (text.length === 0 || text.length > MAX_PATH_LENGTH) {
+    return false;
+  }
+  if (/[\u0000-\u001f]/.test(text) || text.includes("\\")) {
+    return false;
+  }
+  return text.split(/[\\/]+/).every((segment) => segment !== "." && segment !== "..");
+}
+
+const safeKeySchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((key) => !UNSAFE_KEYS.has(key), { message: "Unsafe object key rejected" })
+  .refine((key) => !/[\r\n\u0000]/.test(key), { message: "Invalid control character in key" });
+
+const queryValueSchema = z.union([
+  z.string().max(MAX_STRING).refine((value) => !/[\r\n\u0000]/.test(value), {
+    message: "Invalid CRLF sequence in query value",
+  }),
+  z.number(),
+  z.boolean(),
+]);
+
+const querySchema = z
+  .record(safeKeySchema, queryValueSchema)
+  .refine((record) => Object.keys(record).length <= MAX_QUERY_KEYS, {
+    message: "Too many query parameters",
+  })
+  .optional();
+
+/** Bounded JSON value schema; the depth is finite so parsing never recurses unbounded. */
+function jsonValueSchema(depth: number): z.ZodType<unknown> {
+  const scalar = z.union([z.string().max(MAX_STRING), z.number(), z.boolean(), z.null()]);
+  if (depth <= 0) {
+    return scalar;
+  }
+  const inner = jsonValueSchema(depth - 1);
+  return z.union([
+    scalar,
+    z.array(inner).max(MAX_ITEMS),
+    z.record(safeKeySchema, inner).refine((record) => Object.keys(record).length <= MAX_KEYS, {
+      message: "Object has too many keys",
+    }),
+  ]);
+}
+
+const bodySchema = jsonValueSchema(MAX_DEPTH).optional();
+
+/** Iteratively measure a payload so hostile input is rejected before any recursion. */
+function assertBounded(value: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_ITEMS * MAX_KEYS) {
+      throw new Error("Payload is too large");
+    }
+    if (entry.depth > MAX_DEPTH) {
+      throw new Error("Payload nesting is too deep");
+    }
+    const current = entry.value;
+    if (typeof current === "string") {
+      if (current.length > MAX_STRING) {
+        throw new Error("Payload string is too long");
+      }
+      continue;
+    }
+    if (Array.isArray(current)) {
+      if (current.length > MAX_ITEMS) {
+        throw new Error("Payload array is too long");
+      }
+      for (const item of current) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    if (current !== null && typeof current === "object") {
+      const keys = Object.keys(current);
+      if (keys.length > MAX_KEYS) {
+        throw new Error("Payload object has too many keys");
+      }
+      for (const key of keys) {
+        if (UNSAFE_KEYS.has(key)) {
+          throw new Error(`Unsafe object key rejected: ${key}`);
+        }
+        stack.push({ value: (current as Record<string, unknown>)[key], depth: entry.depth + 1 });
+      }
+    }
+  }
+}
 
 /** Extract `{placeholder}` names from an OpenAPI path template. */
 function pathParamNames(template: string): readonly string[] {
@@ -78,7 +181,16 @@ function pathParamsSchema(template: string): z.ZodType<Record<string, PathValue>
   }
   const shape: Record<string, z.ZodType<PathValue>> = {};
   for (const name of names) {
-    shape[name] = z.union([z.string().min(1), z.number()]).describe(`Path parameter ${name}`);
+    shape[name] = z
+      .union([
+        z
+          .string()
+          .min(1)
+          .max(MAX_PATH_LENGTH)
+          .refine(isSafePathValue, { message: "Unsafe path parameter rejected" }),
+        z.number().finite(),
+      ])
+      .describe(`Path parameter ${name}`);
   }
   return z.object(shape).strict();
 }
@@ -145,6 +257,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: endpoint.operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          assertBounded(input);
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
           return errorResult(parsed.error);
@@ -167,6 +284,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -178,7 +296,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
