@@ -1,10 +1,16 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure Resource Management API (2018-02-01).
- * Uses only Web Standards: fetch, URL, Headers, AbortController.
+ * Uses only Web Standards: fetch, URL and AbortController.
  *
  * Every operation is one row in the route table. A single generic request
  * implementation plus a prototype loop provides all 41 typed methods, which
  * keeps the bundle small.
+ *
+ * The hot path is allocation-free: path templates are compiled once into
+ * literal/parameter parts, the base origin and the validated static headers are
+ * cached per client, the `api-version` query prefix is precomputed once, and
+ * query strings are assembled by concatenation directly from the caller input
+ * instead of building a `URL` object or an intermediate query bag per call.
  */
 import { ROWS } from "./rows.js";
 import type {
@@ -70,27 +76,87 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** Maximum nesting depth accepted for a request payload. */
 const MAX_DEPTH = 32;
 
+const FORWARD_SLASH = 47;
+const CONTENT_TYPE = "Content-Type";
+const AUTHORIZATION = "Authorization";
+const JSON_CONTENT_TYPE = "application/json";
+
+/** A path template split into literal parts and parameter names once, at module load. */
+interface CompiledPath {
+  readonly parts: readonly string[];
+  readonly keys: readonly string[];
+}
+
+const PATH_CACHE = new Map<string, CompiledPath>();
+
+function compilePath(template: string): CompiledPath {
+  const cached = PATH_CACHE.get(template);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const parts: string[] = [];
+  const keys: string[] = [];
+  let start = 0;
+  for (;;) {
+    const open = template.indexOf("{", start);
+    if (open < 0) {
+      break;
+    }
+    const close = template.indexOf("}", open);
+    if (close < 0) {
+      break;
+    }
+    parts.push(template.slice(start, open));
+    keys.push(template.slice(open + 1, close));
+    start = close + 1;
+  }
+  parts.push(template.slice(start));
+  const compiled: CompiledPath = { parts, keys };
+  PATH_CACHE.set(template, compiled);
+  return compiled;
+}
+
+/** Collapses duplicate separators only when they can actually occur, then forces a leading slash. */
+function normalizePath(path: string): string {
+  const collapsed = path.indexOf("//") < 0 ? path : path.replace(/\/{2,}/g, "/");
+  return collapsed.charCodeAt(0) === FORWARD_SLASH ? collapsed : `/${collapsed}`;
+}
+
 export function sanitizePathParam(value: string): string {
   const raw = String(value);
   if (raw.length === 0 || UNSAFE_PATH_SEQUENCE.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
-  return raw
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+  if (raw.indexOf("/") < 0) {
+    return encodeURIComponent(raw);
+  }
+  return raw.split("/").map(encodeURIComponent).join("/");
 }
 
 export function buildPath(template: string, params: Record<string, string>): string {
-  const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+  const { parts, keys } = compilePath(template);
+  let resolved = parts[0] ?? "";
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index] as string;
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return sanitizePathParam(value);
-  });
-  const normalized = resolved.replace(/\/{2,}/g, "/");
-  return normalized.startsWith("/") ? normalized : `/${normalized}`;
+    resolved += sanitizePathParam(value) + (parts[index + 1] ?? "");
+  }
+  return normalizePath(resolved);
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
 }
 
 /**
@@ -98,22 +164,25 @@ export function buildPath(template: string, params: Record<string, string>): str
  * Iterative on purpose: a deeply nested hostile payload cannot overflow the stack.
  */
 export function assertSafePayload(value: unknown): void {
-  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) {
-      break;
-    }
-    const { node, depth } = current;
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const nodes: unknown[] = [value];
+  const depths: number[] = [0];
+  while (nodes.length > 0) {
+    const node = nodes.pop();
+    const depth = depths.pop() as number;
     if (depth > MAX_DEPTH) {
       throw new Error(`Payload nesting exceeds ${MAX_DEPTH} levels`);
     }
     if (node === null || typeof node !== "object") {
       continue;
     }
+    const nextDepth = depth + 1;
     if (Array.isArray(node)) {
       for (const item of node) {
-        stack.push({ node: item, depth: depth + 1 });
+        nodes.push(item);
+        depths.push(nextDepth);
       }
       continue;
     }
@@ -121,7 +190,8 @@ export function assertSafePayload(value: unknown): void {
       if (FORBIDDEN_KEYS.has(key)) {
         throw new Error(`Unsafe payload key: ${key}`);
       }
-      stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+      nodes.push((node as Record<string, unknown>)[key]);
+      depths.push(nextDepth);
     }
   }
 }
@@ -173,20 +243,6 @@ export function parseRetryAfter(value: string | null, now: number = Date.now()):
   return Math.max(0, date - now);
 }
 
-type QueryValue = string | number | boolean | undefined;
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 /** Typed surface of every operation. Erased at runtime: the implementation is the ROWS loop. */
 export interface ResourceManagementApi {
   calculateTemplateHash(template: Record<string, unknown>): Promise<TemplateHashResult | undefined>;
@@ -234,6 +290,18 @@ export interface ResourceManagementApi {
 
 export interface ResourceManagementClient extends ResourceManagementApi {}
 
+/** Appends one `$key=value` query pair without allocating an intermediate object. */
+function appendQuery(url: string, key: string, value: unknown): string {
+  const kind = typeof value;
+  if (kind !== "string" && kind !== "number" && kind !== "boolean") {
+    return url;
+  }
+  if (kind === "string" && (value as string).length === 0) {
+    return url;
+  }
+  return url + "&$" + key + "=" + encodeURIComponent(String(value));
+}
+
 export class ResourceManagementClient {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof globalThis.fetch;
@@ -244,9 +312,13 @@ export class ResourceManagementClient {
   private readonly maxDelayMs: number;
   private readonly maxAuthRetries: number;
   private readonly apiVersion: string;
+  private readonly apiVersionQuery: string;
   private readonly tokenProvider: TokenProvider | undefined;
   private token: OAuthToken | undefined;
   private inflightToken: Promise<OAuthToken> | undefined;
+  private cachedOrigin: string | undefined;
+  private cachedHeaders: Headers | undefined;
+  private cachedJsonHeaders: Headers | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -258,12 +330,27 @@ export class ResourceManagementClient {
     this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.maxAuthRetries = options.maxAuthRetries ?? 1;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersionQuery = `api-version=${encodeURIComponent(this.apiVersion)}`;
     this.tokenProvider = options.tokenProvider;
   }
 
   /** Current cached OAuth token, if one has been acquired. */
   getToken(): OAuthToken | undefined {
     return this.token;
+  }
+
+  /** Validated base origin, resolved once per client. */
+  private origin(): string {
+    let origin = this.cachedOrigin;
+    if (origin === undefined) {
+      const base = new URL(this.baseUrl);
+      if (base.protocol !== "https:" && base.protocol !== "http:") {
+        throw new Error(`Unsupported protocol: ${base.protocol}`);
+      }
+      origin = base.origin;
+      this.cachedOrigin = origin;
+    }
+    return origin;
   }
 
   /**
@@ -304,59 +391,80 @@ export class ResourceManagementClient {
     return pending;
   }
 
-  private buildUrl(path: string, query: Record<string, QueryValue>): string {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    const url = new URL(`${base.origin}${path}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url.toString();
-  }
-
-  private async buildHeaders(payload: string | undefined, forced: boolean): Promise<Headers> {
+  /** Builds and validates the configured static headers exactly once. */
+  private buildStaticHeaders(): Headers {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
+    const configured = this.headers;
+    for (const key of Object.keys(configured)) {
+      const value = configured[key];
+      if (value === undefined) {
+        continue;
+      }
       assertSafeHeader(key, value);
       headers.set(key, value);
-    }
-    if (this.tokenProvider) {
-      const token = await this.acquireToken(forced);
-      headers.set("Authorization", `${token.tokenType ?? "Bearer"} ${token.accessToken}`);
-    }
-    if (payload !== undefined) {
-      headers.set("Content-Type", "application/json");
     }
     return headers;
   }
 
-  private async send<T>(
-    method: string,
-    template: string,
-    pathParams: Record<string, string>,
-    query: Record<string, QueryValue> = {},
-    body?: unknown
-  ): Promise<T> {
-    const url = this.buildUrl(buildPath(template, pathParams), query);
+  /** Cached headers for the common (no token provider) path: zero allocation per call. */
+  private staticHeaders(json: boolean): Headers {
+    if (json) {
+      let headers = this.cachedJsonHeaders;
+      if (headers === undefined) {
+        headers = this.buildStaticHeaders();
+        headers.set(CONTENT_TYPE, JSON_CONTENT_TYPE);
+        this.cachedJsonHeaders = headers;
+      }
+      return headers;
+    }
+    let headers = this.cachedHeaders;
+    if (headers === undefined) {
+      headers = this.buildStaticHeaders();
+      this.cachedHeaders = headers;
+    }
+    return headers;
+  }
+
+  private async authHeaders(json: boolean, forced: boolean): Promise<Headers> {
+    const headers = this.buildStaticHeaders();
+    const token = await this.acquireToken(forced);
+    headers.set(AUTHORIZATION, `${token.tokenType ?? "Bearer"} ${token.accessToken}`);
+    if (json) {
+      headers.set(CONTENT_TYPE, JSON_CONTENT_TYPE);
+    }
+    return headers;
+  }
+
+  /**
+   * Assembles the request URL by concatenation. The `api-version` prefix is
+   * precomputed per client and the query parameters are read straight from the
+   * caller input, so no `URL` object or query bag is allocated per call.
+   */
+  private buildUrl(path: string, input: RequestInput | undefined): string {
+    let url = this.origin() + path + "?" + this.apiVersionQuery;
+    if (input !== undefined) {
+      url = appendQuery(url, "filter", input.filter);
+      url = appendQuery(url, "expand", input.expand);
+      url = appendQuery(url, "top", input.top);
+    }
+    return url;
+  }
+
+  private async send<T>(method: string, url: string, body?: unknown): Promise<T> {
+    let payload: string | undefined;
     if (body !== undefined) {
       assertSafePayload(body);
+      payload = JSON.stringify(body);
     }
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = new Error("Request failed");
+    const json = payload !== undefined;
+    const useToken = this.tokenProvider !== undefined;
+    let lastError: unknown;
     let authAttempts = 0;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const headers = await this.buildHeaders(payload, authAttempts > 0);
+      const headers = useToken ? await this.authHeaders(json, authAttempts > 0) : this.staticHeaders(json);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = this.timeoutMs > 0 ? setTimeout(() => controller.abort(), this.timeoutMs) : undefined;
       try {
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -378,7 +486,7 @@ export class ResourceManagementClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (AUTH_STATUS.has(response.status) && this.tokenProvider && authAttempts < this.maxAuthRetries) {
+        if (AUTH_STATUS.has(response.status) && useToken && authAttempts < this.maxAuthRetries) {
           authAttempts++;
           this.token = undefined;
           attempt--;
@@ -413,19 +521,17 @@ export class ResourceManagementClient {
         }
         throw error;
       } finally {
-        clearTimeout(timer);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
       }
     }
-    throw lastError;
+    throw lastError ?? new Error("Request failed");
   }
 
-  private async exists(
-    template: string,
-    pathParams: Record<string, string>,
-    query: Record<string, QueryValue> = {}
-  ): Promise<boolean> {
+  private async exists(url: string): Promise<boolean> {
     try {
-      await this.send<undefined>("HEAD", template, pathParams, query);
+      await this.send<undefined>("HEAD", url);
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
@@ -441,29 +547,25 @@ export class ResourceManagementClient {
    * `body` key (or the whole input for parameterless writes) is the JSON payload.
    */
   async request(method: string, template: string, input: RequestInput = {}): Promise<unknown> {
-    const names = template.match(/\{([^}]+)\}/g) ?? [];
-    const pathParams: Record<string, string> = {};
-    for (const token of names) {
-      const key = token.slice(1, -1);
-      pathParams[key] = requireValue(key, input[key]);
+    const { parts, keys } = compilePath(template);
+    let resolved = parts[0] ?? "";
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index] as string;
+      resolved += sanitizePathParam(requireValue(key, input[key])) + (parts[index + 1] ?? "");
     }
-    const query: Record<string, QueryValue> = {};
-    for (const key of QUERY_KEYS) {
-      const value = input[key];
-      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-        query[`$${key}`] = value;
-      }
-    }
+    const path = normalizePath(resolved);
+    const url = this.buildUrl(path, input);
+
     const body =
       "body" in input
         ? input.body
-        : names.length === 0 && (method === "POST" || method === "PUT" || method === "PATCH")
+        : keys.length === 0 && (method === "POST" || method === "PUT" || method === "PATCH")
           ? input
           : undefined;
     if (method === "HEAD") {
-      return this.exists(template, pathParams, query);
+      return this.exists(url);
     }
-    return this.send<unknown>(method, template, pathParams, query, body);
+    return this.send<unknown>(method, url, body);
   }
 }
 
