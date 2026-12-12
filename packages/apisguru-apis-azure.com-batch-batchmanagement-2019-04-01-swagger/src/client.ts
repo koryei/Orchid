@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * The SDK is table driven: every OpenAPI operation is one compact row in
+ * {@link ROUTES}, and the typed methods are generated from those rows, so the
+ * bundle stays small while keeping 100% endpoint parity.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,181 +15,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Batch/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts",
-    operationId: "BatchAccount_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-    operationId: "Location_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas",
-    operationId: "Location_GetQuotas",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-    operationId: "BatchAccount_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications",
-    operationId: "Application_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions",
-    operationId: "ApplicationPackage_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}/activate",
-    operationId: "ApplicationPackage_Activate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates",
-    operationId: "Certificate_ListByBatchAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}/cancelDelete",
-    operationId: "Certificate_CancelDeletion",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/listKeys",
-    operationId: "BatchAccount_GetKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools",
-    operationId: "Pool_ListByBatchAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/disableAutoScale",
-    operationId: "Pool_DisableAutoScale",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/stopResize",
-    operationId: "Pool_StopResize",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/regenerateKeys",
-    operationId: "BatchAccount_RegenerateKey",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/syncAutoStorageKeys",
-    operationId: "BatchAccount_SynchronizeAutoStorageKeys",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -568,11 +397,81 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-04-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE = "https://management.azure.com";
+const VERSION = "2019-04-01";
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+const T = "/subscriptions/{subscriptionId}";
+const P = "/providers/Microsoft.Batch";
+/** `.../batchAccounts/{accountName}` */
+const A = `${T}/resourceGroups/{resourceGroupName}${P}/batchAccounts/{accountName}`;
+/** `.../applications/{applicationName}` */
+const R = `${A}/applications/{applicationName}`;
+/** `.../versions/{versionName}` */
+const V = `${R}/versions/{versionName}`;
+/** `.../certificates/{certificateName}` */
+const C = `${A}/certificates/{certificateName}`;
+/** `.../pools/{poolName}` */
+const O = `${A}/pools/{poolName}`;
+
+/**
+ * Every operation of the OpenAPI document as one compact row:
+ * `[method, path, operationId]`, plus `"b"` when the operation takes a request
+ * body or `"q"` when it takes the list query.
+ */
+type Row = readonly [string, string, string] | readonly [string, string, string, "b" | "q"];
+
+const ROUTES: readonly Row[] = [
+  ["GET", `${P}/operations`, "Operations_List"],
+  ["GET", `${T}${P}/batchAccounts`, "BatchAccount_List"],
+  ["POST", `${T}${P}/locations/{locationName}/checkNameAvailability`, "Location_CheckNameAvailability", "b"],
+  ["GET", `${T}${P}/locations/{locationName}/quotas`, "Location_GetQuotas"],
+  ["GET", `${T}/resourceGroups/{resourceGroupName}${P}/batchAccounts`, "BatchAccount_ListByResourceGroup"],
+  ["DELETE", A, "BatchAccount_Delete"],
+  ["GET", A, "BatchAccount_Get"],
+  ["PATCH", A, "BatchAccount_Update", "b"],
+  ["PUT", A, "BatchAccount_Create", "b"],
+  ["POST", `${A}/listKeys`, "BatchAccount_GetKeys"],
+  ["POST", `${A}/regenerateKeys`, "BatchAccount_RegenerateKey", "b"],
+  ["POST", `${A}/syncAutoStorageKeys`, "BatchAccount_SynchronizeAutoStorageKeys"],
+  ["GET", `${A}/applications`, "Application_List", "q"],
+  ["DELETE", R, "Application_Delete"],
+  ["GET", R, "Application_Get"],
+  ["PATCH", R, "Application_Update", "b"],
+  ["PUT", R, "Application_Create", "b"],
+  ["GET", `${R}/versions`, "ApplicationPackage_List", "q"],
+  ["DELETE", V, "ApplicationPackage_Delete"],
+  ["GET", V, "ApplicationPackage_Get"],
+  ["PUT", V, "ApplicationPackage_Create", "b"],
+  ["POST", `${V}/activate`, "ApplicationPackage_Activate", "b"],
+  ["GET", `${A}/certificates`, "Certificate_ListByBatchAccount", "q"],
+  ["DELETE", C, "Certificate_Delete"],
+  ["GET", C, "Certificate_Get"],
+  ["PATCH", C, "Certificate_Update", "b"],
+  ["PUT", C, "Certificate_Create", "b"],
+  ["POST", `${C}/cancelDelete`, "Certificate_CancelDeletion"],
+  ["GET", `${A}/pools`, "Pool_ListByBatchAccount", "q"],
+  ["DELETE", O, "Pool_Delete"],
+  ["GET", O, "Pool_Get"],
+  ["PATCH", O, "Pool_Update", "b"],
+  ["PUT", O, "Pool_Create", "b"],
+  ["POST", `${O}/disableAutoScale`, "Pool_DisableAutoScale"],
+  ["POST", `${O}/stopResize`, "Pool_StopResize"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** `Operations_List` -> `operationsList`, the public method name of an operation. */
+function camel(id: string): string {
+  return id.replace(/_(\w)/g, (_m, c: string) => c.toUpperCase()).replace(/^\w/, (c) => c.toLowerCase());
+}
+
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -615,12 +514,89 @@ function fillPath(template: string, params: Record<string, string>): string {
   });
 }
 
-function scopeParams(scope: AccountScope): Record<string, string> {
-  return {
-    subscriptionId: scope.subscriptionId,
-    resourceGroupName: scope.resourceGroupName,
-    accountName: scope.accountName,
-  };
+/** The typed surface generated from {@link ROUTES}. */
+export interface BatchApi {
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  batchAccountList(params: { subscriptionId: string }, options?: RequestOptions): Promise<ListResult<BatchAccount>>;
+  locationCheckNameAvailability(
+    params: { subscriptionId: string; locationName: string },
+    body: CheckNameAvailabilityParameters,
+    options?: RequestOptions
+  ): Promise<CheckNameAvailabilityResult>;
+  locationGetQuotas(
+    params: { subscriptionId: string; locationName: string },
+    options?: RequestOptions
+  ): Promise<BatchLocationQuota>;
+  batchAccountListByResourceGroup(
+    params: { subscriptionId: string; resourceGroupName: string },
+    options?: RequestOptions
+  ): Promise<ListResult<BatchAccount>>;
+  batchAccountDelete(scope: AccountScope, options?: RequestOptions): Promise<void>;
+  batchAccountGet(scope: AccountScope, options?: RequestOptions): Promise<BatchAccount>;
+  batchAccountUpdate(
+    scope: AccountScope,
+    body: BatchAccountUpdateParameters,
+    options?: RequestOptions
+  ): Promise<BatchAccount>;
+  batchAccountCreate(
+    scope: AccountScope,
+    body: BatchAccountCreateParameters,
+    options?: RequestOptions
+  ): Promise<BatchAccount>;
+  batchAccountGetKeys(scope: AccountScope, options?: RequestOptions): Promise<BatchAccountKeys>;
+  batchAccountRegenerateKey(
+    scope: AccountScope,
+    body: BatchAccountRegenerateKeyParameters,
+    options?: RequestOptions
+  ): Promise<BatchAccountKeys>;
+  batchAccountSynchronizeAutoStorageKeys(scope: AccountScope, options?: RequestOptions): Promise<void>;
+  applicationList(scope: AccountScope, query?: ListQuery, options?: RequestOptions): Promise<ListResult<Application>>;
+  applicationDelete(scope: ApplicationScope, options?: RequestOptions): Promise<void>;
+  applicationGet(scope: ApplicationScope, options?: RequestOptions): Promise<Application>;
+  applicationUpdate(scope: ApplicationScope, body: Application, options?: RequestOptions): Promise<Application>;
+  applicationCreate(scope: ApplicationScope, body: Application, options?: RequestOptions): Promise<Application>;
+  applicationPackageList(
+    scope: ApplicationScope,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<ListResult<ApplicationPackage>>;
+  applicationPackageDelete(scope: PackageScope, options?: RequestOptions): Promise<void>;
+  applicationPackageGet(scope: PackageScope, options?: RequestOptions): Promise<ApplicationPackage>;
+  applicationPackageCreate(
+    scope: PackageScope,
+    body: ApplicationPackage,
+    options?: RequestOptions
+  ): Promise<ApplicationPackage>;
+  applicationPackageActivate(
+    scope: PackageScope,
+    body: ActivateApplicationPackageParameters,
+    options?: RequestOptions
+  ): Promise<ApplicationPackage>;
+  certificateListByBatchAccount(
+    scope: AccountScope,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<ListResult<Certificate>>;
+  certificateDelete(scope: CertificateScope, options?: RequestOptions): Promise<void>;
+  certificateGet(scope: CertificateScope, options?: RequestOptions): Promise<Certificate>;
+  certificateUpdate(
+    scope: CertificateScope,
+    body: CertificateCreateOrUpdateParameters,
+    options?: RequestOptions
+  ): Promise<Certificate>;
+  certificateCreate(
+    scope: CertificateScope,
+    body: CertificateCreateOrUpdateParameters,
+    options?: RequestOptions
+  ): Promise<Certificate>;
+  certificateCancelDeletion(scope: CertificateScope, options?: RequestOptions): Promise<Certificate>;
+  poolListByBatchAccount(scope: AccountScope, query?: ListQuery, options?: RequestOptions): Promise<ListResult<Pool>>;
+  poolDelete(scope: PoolScope, options?: RequestOptions): Promise<void>;
+  poolGet(scope: PoolScope, options?: RequestOptions): Promise<Pool>;
+  poolUpdate(scope: PoolScope, body: Pool, options?: RequestOptions): Promise<Pool>;
+  poolCreate(scope: PoolScope, body: Pool, options?: RequestOptions): Promise<Pool>;
+  poolDisableAutoScale(scope: PoolScope, options?: RequestOptions): Promise<Pool>;
+  poolStopResize(scope: PoolScope, options?: RequestOptions): Promise<Pool>;
 }
 
 /**
@@ -645,8 +621,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
@@ -658,13 +634,11 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
@@ -675,395 +649,71 @@ export class OrchidClient {
     return url;
   }
 
-  private listQuery(query: ListQuery = {}): Record<string, QueryValue> {
-    return { maxresults: query.maxresults, $select: query.select, $filter: query.filter };
-  }
-
-  /** `GET /providers/Microsoft.Batch/operations` */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.Batch/operations", {}, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts` */
-  async batchAccountList(
-    params: { subscriptionId: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult<BatchAccount>> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts", {
-      subscriptionId: params.subscriptionId,
-    });
-    return this.request<ListResult<BatchAccount>>("GET", path, {}, options);
-  }
-
-  /** `POST .../locations/{locationName}/checkNameAvailability` */
-  async locationCheckNameAvailability(
-    params: { subscriptionId: string; locationName: string },
-    body: CheckNameAvailabilityParameters,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-      { subscriptionId: params.subscriptionId, locationName: params.locationName }
-    );
-    return this.request<CheckNameAvailabilityResult>("POST", path, { body }, options);
-  }
-
-  /** `GET .../locations/{locationName}/quotas` */
-  async locationGetQuotas(
-    params: { subscriptionId: string; locationName: string },
-    options: RequestOptions = {}
-  ): Promise<BatchLocationQuota> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas", {
-      subscriptionId: params.subscriptionId,
-      locationName: params.locationName,
-    });
-    return this.request<BatchLocationQuota>("GET", path, {}, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts` */
-  async batchAccountListByResourceGroup(
-    params: { subscriptionId: string; resourceGroupName: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult<BatchAccount>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName }
-    );
-    return this.request<ListResult<BatchAccount>>("GET", path, {}, options);
-  }
-
-  /** `DELETE .../batchAccounts/{accountName}` */
-  async batchAccountDelete(scope: AccountScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath(ACCOUNT_PATH, scopeParams(scope)), {}, options);
-  }
-
-  /** `GET .../batchAccounts/{accountName}` */
-  async batchAccountGet(scope: AccountScope, options: RequestOptions = {}): Promise<BatchAccount> {
-    return this.request<BatchAccount>("GET", fillPath(ACCOUNT_PATH, scopeParams(scope)), {}, options);
-  }
-
-  /** `PATCH .../batchAccounts/{accountName}` */
-  async batchAccountUpdate(
-    scope: AccountScope,
-    body: BatchAccountUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<BatchAccount> {
-    return this.request<BatchAccount>("PATCH", fillPath(ACCOUNT_PATH, scopeParams(scope)), { body }, options);
-  }
-
-  /** `PUT .../batchAccounts/{accountName}` */
-  async batchAccountCreate(
-    scope: AccountScope,
-    body: BatchAccountCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<BatchAccount> {
-    return this.request<BatchAccount>("PUT", fillPath(ACCOUNT_PATH, scopeParams(scope)), { body }, options);
-  }
-
-  /** `POST .../batchAccounts/{accountName}/listKeys` */
-  async batchAccountGetKeys(scope: AccountScope, options: RequestOptions = {}): Promise<BatchAccountKeys> {
-    return this.request<BatchAccountKeys>("POST", fillPath(`${ACCOUNT_PATH}/listKeys`, scopeParams(scope)), {}, options);
-  }
-
-  /** `POST .../batchAccounts/{accountName}/regenerateKeys` */
-  async batchAccountRegenerateKey(
-    scope: AccountScope,
-    body: BatchAccountRegenerateKeyParameters,
-    options: RequestOptions = {}
-  ): Promise<BatchAccountKeys> {
-    return this.request<BatchAccountKeys>(
-      "POST",
-      fillPath(`${ACCOUNT_PATH}/regenerateKeys`, scopeParams(scope)),
-      { body },
-      options
-    );
-  }
-
-  /** `POST .../batchAccounts/{accountName}/syncAutoStorageKeys` */
-  async batchAccountSynchronizeAutoStorageKeys(scope: AccountScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "POST",
-      fillPath(`${ACCOUNT_PATH}/syncAutoStorageKeys`, scopeParams(scope)),
-      {},
-      options
-    );
-  }
-
-  /** `GET .../batchAccounts/{accountName}/applications` */
-  async applicationList(
-    scope: AccountScope,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult<Application>> {
-    return this.request<ListResult<Application>>(
-      "GET",
-      fillPath(`${ACCOUNT_PATH}/applications`, scopeParams(scope)),
-      { query: this.listQuery(query) },
-      options
-    );
-  }
-
-  /** `DELETE .../applications/{applicationName}` */
-  async applicationDelete(scope: ApplicationScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath(APPLICATION_PATH, applicationParams(scope)), {}, options);
-  }
-
-  /** `GET .../applications/{applicationName}` */
-  async applicationGet(scope: ApplicationScope, options: RequestOptions = {}): Promise<Application> {
-    return this.request<Application>("GET", fillPath(APPLICATION_PATH, applicationParams(scope)), {}, options);
-  }
-
-  /** `PATCH .../applications/{applicationName}` */
-  async applicationUpdate(
-    scope: ApplicationScope,
-    body: Application,
-    options: RequestOptions = {}
-  ): Promise<Application> {
-    return this.request<Application>(
-      "PATCH",
-      fillPath(APPLICATION_PATH, applicationParams(scope)),
-      { body },
-      options
-    );
-  }
-
-  /** `PUT .../applications/{applicationName}` */
-  async applicationCreate(
-    scope: ApplicationScope,
-    body: Application,
-    options: RequestOptions = {}
-  ): Promise<Application> {
-    return this.request<Application>("PUT", fillPath(APPLICATION_PATH, applicationParams(scope)), { body }, options);
-  }
-
-  /** `GET .../applications/{applicationName}/versions` */
-  async applicationPackageList(
-    scope: ApplicationScope,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult<ApplicationPackage>> {
-    return this.request<ListResult<ApplicationPackage>>(
-      "GET",
-      fillPath(`${APPLICATION_PATH}/versions`, applicationParams(scope)),
-      { query: this.listQuery(query) },
-      options
-    );
-  }
-
-  /** `DELETE .../versions/{versionName}` */
-  async applicationPackageDelete(scope: PackageScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath(PACKAGE_PATH, packageParams(scope)), {}, options);
-  }
-
-  /** `GET .../versions/{versionName}` */
-  async applicationPackageGet(scope: PackageScope, options: RequestOptions = {}): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>("GET", fillPath(PACKAGE_PATH, packageParams(scope)), {}, options);
-  }
-
-  /** `PUT .../versions/{versionName}` */
-  async applicationPackageCreate(
-    scope: PackageScope,
-    body: ApplicationPackage,
-    options: RequestOptions = {}
-  ): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>(
-      "PUT",
-      fillPath(PACKAGE_PATH, packageParams(scope)),
-      { body },
-      options
-    );
-  }
-
-  /** `POST .../versions/{versionName}/activate` */
-  async applicationPackageActivate(
-    scope: PackageScope,
-    body: ActivateApplicationPackageParameters,
-    options: RequestOptions = {}
-  ): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>(
-      "POST",
-      fillPath(`${PACKAGE_PATH}/activate`, packageParams(scope)),
-      { body },
-      options
-    );
-  }
-
-  /** `GET .../certificates` */
-  async certificateListByBatchAccount(
-    scope: AccountScope,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult<Certificate>> {
-    return this.request<ListResult<Certificate>>(
-      "GET",
-      fillPath(`${ACCOUNT_PATH}/certificates`, scopeParams(scope)),
-      { query: this.listQuery(query) },
-      options
-    );
-  }
-
-  /** `DELETE .../certificates/{certificateName}` */
-  async certificateDelete(scope: CertificateScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath(CERTIFICATE_PATH, certificateParams(scope)), {}, options);
-  }
-
-  /** `GET .../certificates/{certificateName}` */
-  async certificateGet(scope: CertificateScope, options: RequestOptions = {}): Promise<Certificate> {
-    return this.request<Certificate>("GET", fillPath(CERTIFICATE_PATH, certificateParams(scope)), {}, options);
-  }
-
-  /** `PATCH .../certificates/{certificateName}` */
-  async certificateUpdate(
-    scope: CertificateScope,
-    body: CertificateCreateOrUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Certificate> {
-    return this.request<Certificate>(
-      "PATCH",
-      fillPath(CERTIFICATE_PATH, certificateParams(scope)),
-      { body },
-      options
-    );
-  }
-
-  /** `PUT .../certificates/{certificateName}` */
-  async certificateCreate(
-    scope: CertificateScope,
-    body: CertificateCreateOrUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Certificate> {
-    return this.request<Certificate>("PUT", fillPath(CERTIFICATE_PATH, certificateParams(scope)), { body }, options);
-  }
-
-  /** `POST .../certificates/{certificateName}/cancelDelete` */
-  async certificateCancelDeletion(scope: CertificateScope, options: RequestOptions = {}): Promise<Certificate> {
-    return this.request<Certificate>(
-      "POST",
-      fillPath(`${CERTIFICATE_PATH}/cancelDelete`, certificateParams(scope)),
-      {},
-      options
-    );
-  }
-
-  /** `GET .../pools` */
-  async poolListByBatchAccount(
-    scope: AccountScope,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult<Pool>> {
-    return this.request<ListResult<Pool>>(
-      "GET",
-      fillPath(`${ACCOUNT_PATH}/pools`, scopeParams(scope)),
-      { query: this.listQuery(query) },
-      options
-    );
-  }
-
-  /** `DELETE .../pools/{poolName}` */
-  async poolDelete(scope: PoolScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath(POOL_PATH, poolParams(scope)), {}, options);
-  }
-
-  /** `GET .../pools/{poolName}` */
-  async poolGet(scope: PoolScope, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>("GET", fillPath(POOL_PATH, poolParams(scope)), {}, options);
-  }
-
-  /** `PATCH .../pools/{poolName}` */
-  async poolUpdate(scope: PoolScope, body: Pool, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>("PATCH", fillPath(POOL_PATH, poolParams(scope)), { body }, options);
-  }
-
-  /** `PUT .../pools/{poolName}` */
-  async poolCreate(scope: PoolScope, body: Pool, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>("PUT", fillPath(POOL_PATH, poolParams(scope)), { body }, options);
-  }
-
-  /** `POST .../pools/{poolName}/disableAutoScale` */
-  async poolDisableAutoScale(scope: PoolScope, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>("POST", fillPath(`${POOL_PATH}/disableAutoScale`, poolParams(scope)), {}, options);
-  }
-
-  /** `POST .../pools/{poolName}/stopResize` */
-  async poolStopResize(scope: PoolScope, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>("POST", fillPath(`${POOL_PATH}/stopResize`, poolParams(scope)), {}, options);
-  }
-
-  private async request<T>(
+  /** Low-level escape hatch: call any operation by method, path template and parameters. */
+  async call<T>(
     method: string,
     path: string,
-    call: { query?: Record<string, QueryValue>; body?: unknown },
-    options: RequestOptions
+    params: Record<string, string> = {},
+    extra: { body?: unknown; query?: Record<string, QueryValue>; options?: RequestOptions } = {}
   ): Promise<T> {
-    const url = this.buildUrl(path, { ...call.query, "api-version": options.apiVersion ?? this.apiVersion });
-    let lastError: unknown = null;
+    const options = extra.options ?? {};
+    const url = this.buildUrl(fillPath(path, params), {
+      ...extra.query,
+      "api-version": options.apiVersion ?? this.apiVersion,
+    });
+    return this.send<T>(url, method, path, extra.body, options);
+  }
 
+  private async send<T>(url: URL, method: string, path: string, body: unknown, options: RequestOptions): Promise<T> {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (options.ifMatch !== undefined) {
-          headers.set("If-Match", sanitizeHeaderValue(options.ifMatch));
+          headers.set("If-Match", sanitize(options.ifMatch));
         }
         if (options.ifNoneMatch !== undefined) {
-          headers.set("If-None-Match", sanitizeHeaderValue(options.ifNoneMatch));
+          headers.set("If-None-Match", sanitize(options.ifNoneMatch));
         }
         if (this.tokenProvider) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(await this.tokenProvider())}`);
+          headers.set("Authorization", `Bearer ${sanitize(await this.tokenProvider())}`);
         }
         let payload: string | undefined;
-        if (call.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(call.body);
+          payload = JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
@@ -1072,27 +722,26 @@ export class OrchidClient {
   }
 }
 
-const ACCOUNT_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}";
-const APPLICATION_PATH = `${ACCOUNT_PATH}/applications/{applicationName}`;
-const PACKAGE_PATH = `${APPLICATION_PATH}/versions/{versionName}`;
-const CERTIFICATE_PATH = `${ACCOUNT_PATH}/certificates/{certificateName}`;
-const POOL_PATH = `${ACCOUNT_PATH}/pools/{poolName}`;
+/** The generated typed methods are declared by the interface and installed on the prototype. */
+export interface OrchidClient extends BatchApi {}
 
-function applicationParams(scope: ApplicationScope): Record<string, string> {
-  return { ...scopeParams(scope), applicationName: scope.applicationName };
+function operation(method: string, path: string, payload?: "b" | "q") {
+  return function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+    const params = path.includes("{") ? (args.shift() as Record<string, string>) : {};
+    let body: unknown;
+    let query: Record<string, QueryValue> | undefined;
+    if (payload === "b") {
+      body = args.shift();
+    } else if (payload === "q") {
+      const list = (args.shift() ?? {}) as ListQuery;
+      query = { maxresults: list.maxresults, $select: list.select, $filter: list.filter };
+    }
+    return this.call(method, path, params, { body, query, options: (args.shift() ?? {}) as RequestOptions });
+  };
 }
 
-function packageParams(scope: PackageScope): Record<string, string> {
-  return { ...applicationParams(scope), versionName: scope.versionName };
-}
-
-function certificateParams(scope: CertificateScope): Record<string, string> {
-  return { ...scopeParams(scope), certificateName: scope.certificateName };
-}
-
-function poolParams(scope: PoolScope): Record<string, string> {
-  return { ...scopeParams(scope), poolName: scope.poolName };
+for (const [method, path, id, payload] of ROUTES) {
+  (OrchidClient.prototype as unknown as Record<string, unknown>)[camel(id)] = operation(method, path, payload);
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */

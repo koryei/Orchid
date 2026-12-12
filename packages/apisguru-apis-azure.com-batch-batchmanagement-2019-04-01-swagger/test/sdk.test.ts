@@ -32,6 +32,25 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 const scope = { subscriptionId: "subid", resourceGroupName: "rg", accountName: "sampleacct" };
 
+const sample: Record<string, string> = {
+  subscriptionId: "subid",
+  resourceGroupName: "rg",
+  accountName: "sampleacct",
+  applicationName: "app",
+  versionName: "1.0",
+  certificateName: "SHA1-a3d1c5",
+  poolName: "pool1",
+  locationName: "japaneast",
+};
+
+function methodName(operationId: string): string {
+  return operationId.replace(/_(\w)/g, (_m, c: string) => c.toUpperCase()).replace(/^\w/, (c) => c.toLowerCase());
+}
+
+function expectedPath(template: string): string {
+  return template.replace(/\{([^}]+)\}/g, (_m, name: string) => encodeURIComponent(sample[name] ?? ""));
+}
+
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation with a unique operationId", () => {
     expect(SDK_ENDPOINTS).toHaveLength(35);
@@ -42,6 +61,15 @@ describe("SDK endpoint manifest", () => {
       "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/stopResize"
     );
     expect(SDK_ENDPOINTS.every((entry) => entry.operationId.length > 0)).toBe(true);
+  });
+
+  test("the generated method names are unique and callable", () => {
+    const client = new OrchidClient({ fetch: async () => json({}) });
+    const names = SDK_ENDPOINTS.map((entry) => methodName(entry.operationId));
+    expect(new Set(names).size).toBe(35);
+    for (const name of names) {
+      expect(typeof (client as unknown as Record<string, unknown>)[name]).toBe("function");
+    }
   });
 });
 
@@ -119,6 +147,14 @@ describe("OrchidClient", () => {
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual(pool);
   });
 
+  test("If-None-Match and api-version overrides are forwarded", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await client.batchAccountGet(scope, { ifNoneMatch: "etag-1", apiVersion: "2020-01-01" });
+    expect(calls[0]?.headers.get("If-None-Match")).toBe("etag-1");
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("api-version")).toBe("2020-01-01");
+  });
+
   test("204 responses decode to undefined", async () => {
     const { fetch } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch });
@@ -136,6 +172,17 @@ describe("OrchidClient", () => {
       client.locationGetQuotas({ subscriptionId: "subid", locationName: "japaneast" })
     ).resolves.toEqual({ accountQuota: 1 });
     expect(calls).toHaveLength(2);
+  });
+
+  test("retries network failures and then surfaces the error", async () => {
+    let call = 0;
+    const fetchImpl: FetchLike = async () => {
+      call += 1;
+      throw new Error("socket hang up");
+    };
+    const client = new OrchidClient({ fetch: fetchImpl, baseDelayMs: 1, maxRetries: 2 });
+    await expect(client.operationsList()).rejects.toThrow("socket hang up");
+    expect(call).toBe(3);
   });
 
   test("retries 503 and then surfaces ApiError when exhausted", async () => {
@@ -163,6 +210,16 @@ describe("OrchidClient", () => {
     await expect(client.operationsList()).rejects.toThrow("Malformed JSON response");
   });
 
+  test("keeps a non-JSON error body as text", async () => {
+    const { fetch } = mockFetch(() => new Response("gateway timeout", { status: 400 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const error = await client.operationsList().catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.body).toBe("gateway timeout");
+    }
+  });
+
   test("aborts via caller signal", async () => {
     const controller = new AbortController();
     const fetchImpl: FetchLike = (_input, init) =>
@@ -178,6 +235,12 @@ describe("OrchidClient", () => {
     const client = new OrchidClient({ baseUrl: "ftp://example.test" });
     expect(() => client.buildUrl("/providers/Microsoft.Batch/operations")).toThrow("Unsupported protocol");
   });
+
+  test("rejects CRLF in header values", async () => {
+    const { fetch } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await expect(client.operationsList({ ifMatch: "a\r\nX-Injected: 1" })).rejects.toThrow("Invalid CRLF");
+  });
 });
 
 describe("MCP server", () => {
@@ -190,6 +253,17 @@ describe("MCP server", () => {
       expect(typeof tool.inputSchema.safeParse).toBe("function");
       expect(typeof tool.handler).toBe("function");
       expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
+    }
+  });
+
+  test("every path parameter of the document becomes a required schema field", () => {
+    for (const tool of MCP_TOOLS) {
+      const names = [...tool.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+      const shape = (tool.inputSchema as unknown as { shape: Record<string, unknown> }).shape;
+      for (const name of names) {
+        expect(Object.keys(shape)).toContain(name);
+      }
+      expect(tool.inputSchema.safeParse({}).success).toBe(names.length === 0);
     }
   });
 
@@ -218,6 +292,16 @@ describe("MCP server", () => {
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ properties: { vmSize: "STANDARD_D4" } });
   });
 
+  test("application_list forwards the list query", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const server = createMcpServer(new OrchidClient({ fetch }));
+    const result = await server.callTool("application_list", { ...scope, maxresults: 5, filter: "a eq 'b'" });
+    expect(result.isError).toBeUndefined();
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.searchParams.get("maxresults")).toBe("5");
+    expect(url.searchParams.get("$filter")).toBe("a eq 'b'");
+  });
+
   test("handlers report invalid input and HTTP failures as tool errors", async () => {
     const { fetch } = mockFetch(() => json({ error: { code: "Unauthorized" } }, 401));
     const server = createMcpServer(new OrchidClient({ fetch }));
@@ -233,5 +317,86 @@ describe("MCP server", () => {
     const result = await server.callTool("does_not_exist", {});
     expect(result.isError).toBe(true);
     expect(server.listTools()).toHaveLength(35);
+  });
+});
+
+describe("Full operation coverage", () => {
+  test("every MCP handler issues its method and path", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const tools = createMcpTools(new OrchidClient({ fetch }));
+    expect(tools).toHaveLength(35);
+    for (const tool of tools) {
+      const input: Record<string, unknown> = {};
+      for (const match of tool.path.matchAll(/\{([^}]+)\}/g)) {
+        input[match[1] ?? ""] = sample[match[1] ?? ""];
+      }
+      if ((tool.inputSchema as unknown as { shape: Record<string, unknown> }).shape.body) {
+        input.body = { any: "payload" };
+      }
+      const before = calls.length;
+      const result = await tool.handler(input);
+      expect(result.isError).toBeUndefined();
+      expect(calls.length).toBe(before + 1);
+      const call = calls[calls.length - 1];
+      expect(call?.method).toBe(tool.method);
+      expect(new URL(call?.url ?? "").pathname).toBe(expectedPath(tool.path));
+    }
+  });
+
+  test("every SDK method resolves to the same path as its manifest row", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    const methods = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    for (const entry of SDK_ENDPOINTS) {
+      const name = methodName(entry.operationId);
+      const method = methods[name];
+      if (!method) {
+        throw new Error(`missing SDK method ${name}`);
+      }
+      const params: Record<string, string> = {};
+      for (const match of entry.path.matchAll(/\{([^}]+)\}/g)) {
+        params[match[1] ?? ""] = sample[match[1] ?? ""] ?? "";
+      }
+      const args: unknown[] = entry.path.includes("{") ? [params] : [];
+      const tool = MCP_TOOLS.find((candidate) => candidate.operationId === entry.operationId);
+      const shape = (tool?.inputSchema as unknown as { shape: Record<string, unknown> } | undefined)?.shape ?? {};
+      if (shape.maxresults) {
+        args.push({});
+      }
+      if (shape.body) {
+        args.push({});
+      }
+      await method.apply(client, args);
+      const call = calls[calls.length - 1];
+      expect(call?.method).toBe(entry.method);
+      expect(new URL(call?.url ?? "").pathname).toBe(expectedPath(entry.path));
+    }
+    expect(calls).toHaveLength(35);
+  });
+
+  test("large list payloads are passed through untouched", async () => {
+    const big = { value: Array.from({ length: 500 }, (_v, i) => ({ id: `pool-${i}` })) };
+    const { fetch } = mockFetch(() => json(big));
+    const client = new OrchidClient({ fetch });
+    const result = await client.poolListByBatchAccount(scope);
+    expect(result.value).toHaveLength(500);
+  });
+
+  test("every operation surfaces a server error as ApiError", async () => {
+    const { fetch } = mockFetch(() => json({ error: { code: "BadRequest" } }, 400));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const tools = createMcpTools(client);
+    for (const tool of tools) {
+      const input: Record<string, unknown> = {};
+      for (const match of tool.path.matchAll(/\{([^}]+)\}/g)) {
+        input[match[1] ?? ""] = sample[match[1] ?? ""];
+      }
+      if ((tool.inputSchema as unknown as { shape: Record<string, unknown> }).shape.body) {
+        input.body = {};
+      }
+      const result = await tool.handler(input);
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text.startsWith("400:")).toBe(true);
+    }
   });
 });

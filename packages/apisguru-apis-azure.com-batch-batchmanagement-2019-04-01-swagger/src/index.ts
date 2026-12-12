@@ -14,6 +14,7 @@ export {
   type BatchAccountProperties,
   type BatchAccountRegenerateKeyParameters,
   type BatchAccountUpdateParameters,
+  type BatchApi,
   type BatchLocationQuota,
   type Certificate,
   type CertificateCreateOrUpdateParameters,
