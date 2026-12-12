@@ -1,3 +1,4 @@
 dist/
 *.tsbuildinfo
 .scratch
+.tmp-fix.txt
