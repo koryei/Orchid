@@ -20,6 +20,7 @@ import {
   type PublicKeyList,
   type RunParameters,
 } from "./client";
+import { hasForbiddenKey, redactSecrets, safeErrorText } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -65,6 +66,65 @@ const JD = `${DS}/jobDefinitions/{jobDefinitionName}`;
 const JOB = `${JD}/jobs/{jobId}`;
 const STORE = `${DM}/dataStores/{dataStoreName}`;
 
+/** Bounds that keep every schema linear-time and memory-safe on hostile input. */
+const MAX_TEXT = 1024;
+const MAX_FILTER = 2048;
+const MAX_ARRAY = 32;
+const MAX_KEYS = 64;
+const MAX_DEPTH = 6;
+const MAX_NODES = 500;
+const MAX_ERROR_TEXT = 500;
+
+function hasControlCharacters(value: string): boolean {
+  return /[\r\n\0]/.test(value);
+}
+
+/** True when a value stays inside the node/depth/size budget (defeats deep-nesting DoS). */
+function withinLimits(value: unknown): boolean {
+  let nodes = 0;
+  const stack: { readonly v: unknown; readonly d: number }[] = [{ v: value, d: 0 }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      return false;
+    }
+    const { v, d } = item;
+    if (v !== null && typeof v === "object") {
+      if (d >= MAX_DEPTH) {
+        return false;
+      }
+      for (const entry of Object.values(v)) {
+        stack.push({ v: entry, d: d + 1 });
+      }
+    } else if (typeof v === "string" && v.length > MAX_TEXT) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** An arbitrary JSON value with a hard size, depth and key budget. */
+const boundedUnknown = z
+  .unknown()
+  .refine(
+    (value) => withinLimits(value) && !hasForbiddenKey(value),
+    "payload rejected: unsafe keys or oversized nesting"
+  );
+
+/** A bounded free-text identifier: no CRLF, no NUL, no unbounded length. */
+function identifier(description: string, max = MAX_TEXT): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !hasControlCharacters(value), "control characters are not allowed")
+    .describe(description);
+}
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -86,43 +146,61 @@ const dataManagerNameSchema = z
   .regex(/^[-\w.]+$/)
   .describe("The name of the DataManager Resource within the specified resource group");
 
-const dataServiceNameSchema = z.string().min(1).describe("The name of the data service");
+const dataServiceNameSchema = identifier("The name of the data service");
 
-const jobDefinitionNameSchema = z.string().min(1).describe("The name of the job definition");
+const jobDefinitionNameSchema = identifier("The name of the job definition");
 
-const jobIdSchema = z.string().min(1).describe("The job id of the job");
+const jobIdSchema = identifier("The job id of the job");
 
-const dataStoreNameSchema = z.string().min(1).describe("The name of the data store/repository");
+const dataStoreNameSchema = identifier("The name of the data store/repository");
 
-const dataStoreTypeNameSchema = z.string().min(1).describe("The data store/repository type name");
+const dataStoreTypeNameSchema = identifier("The data store/repository type name");
 
-const publicKeyNameSchema = z.string().min(1).describe("Name of the public key");
+const publicKeyNameSchema = identifier("Name of the public key");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2016-06-01)");
 
-const filterSchema = z.string().min(1).optional().describe("OData Filter options");
+const filterSchema = z
+  .string()
+  .min(1)
+  .max(MAX_FILTER)
+  .refine((value) => !hasControlCharacters(value), "control characters are not allowed")
+  .optional()
+  .describe("OData Filter options");
 
-const expandSchema = z.string().min(1).optional().describe("$expand is supported on the details parameter for job");
+const expandSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !hasControlCharacters(value), "control characters are not allowed")
+  .optional()
+  .describe("$expand is supported on the details parameter for job");
 
 const skuSchema = z
   .object({
-    name: z.string().min(1).optional().describe("The sku name"),
-    tier: z.string().min(1).optional().describe("The sku tier"),
+    name: z.string().min(1).max(256).optional().describe("The sku name"),
+    tier: z.string().min(1).max(256).optional().describe("The sku tier"),
   })
   .strict();
 
-const tagsSchema = z.record(z.string()).optional().describe("The list of key value pairs that describe the resource");
+const tagsSchema = z
+  .record(z.string().max(MAX_TEXT))
+  .refine((value) => Object.keys(value).length <= MAX_KEYS && !hasForbiddenKey(value), "tags rejected")
+  .optional()
+  .describe("The list of key value pairs that describe the resource");
 
 const dataManagerSchema = z
   .object({
-    location: z.string().min(1).describe("The location of the resource"),
+    location: z.string().min(1).max(256).describe("The location of the resource"),
     sku: skuSchema.optional(),
     tags: tagsSchema,
-    etag: z.string().optional().describe("Etag of the resource"),
+    etag: z.string().max(MAX_TEXT).optional().describe("Etag of the resource"),
   })
   .strict();
 
@@ -136,15 +214,19 @@ const dataManagerUpdateSchema = z
 const customerSecretSchema = z
   .object({
     algorithm: z.enum(["None", "RSA1_5", "RSA_OAEP", "PlainText"]).describe("The encryption algorithm used"),
-    keyIdentifier: z.string().min(1).describe("The identifier to the data service input object"),
-    keyValue: z.string().min(1).describe("The encrypted customer secret"),
+    keyIdentifier: z.string().min(1).max(MAX_TEXT).describe("The identifier to the data service input object"),
+    keyValue: z.string().min(1).max(MAX_TEXT).describe("The encrypted customer secret"),
   })
   .strict();
 
 const scheduleSchema = z
   .object({
-    name: z.string().optional().describe("Name of the schedule"),
-    policyList: z.array(z.string()).optional().describe("Repetition intervals in ISO 8601 format"),
+    name: z.string().max(256).optional().describe("Name of the schedule"),
+    policyList: z
+      .array(z.string().max(256))
+      .max(MAX_ARRAY)
+      .optional()
+      .describe("Repetition intervals in ISO 8601 format"),
   })
   .strict();
 
@@ -152,12 +234,12 @@ const jobDefinitionSchema = z
   .object({
     properties: z
       .object({
-        customerSecrets: z.array(customerSecretSchema).optional(),
-        dataServiceInput: z.record(z.unknown()).optional(),
-        dataSinkId: z.string().min(1).describe("Data Sink Id associated to the job definition"),
-        dataSourceId: z.string().min(1).describe("Data Source Id associated to the job definition"),
-        runLocation: z.string().min(1).optional(),
-        schedules: z.array(scheduleSchema).optional(),
+        customerSecrets: z.array(customerSecretSchema).max(MAX_ARRAY).optional(),
+        dataServiceInput: z.record(boundedUnknown).optional(),
+        dataSinkId: z.string().min(1).max(MAX_TEXT).describe("Data Sink Id associated to the job definition"),
+        dataSourceId: z.string().min(1).max(MAX_TEXT).describe("Data Source Id associated to the job definition"),
+        runLocation: z.string().min(1).max(256).optional(),
+        schedules: z.array(scheduleSchema).max(MAX_ARRAY).optional(),
         state: z.enum(["Disabled", "Enabled", "Supported"]).optional(),
         userConfirmation: z.enum(["NotRequired", "Required"]).optional(),
       })
@@ -170,10 +252,10 @@ const dataStoreSchema = z
   .object({
     properties: z
       .object({
-        customerSecrets: z.array(customerSecretSchema).optional(),
-        dataStoreTypeId: z.string().min(1).describe("The arm id of the data store type"),
-        extendedProperties: z.record(z.unknown()).optional(),
-        repositoryId: z.string().min(1).optional(),
+        customerSecrets: z.array(customerSecretSchema).max(MAX_ARRAY).optional(),
+        dataStoreTypeId: z.string().min(1).max(MAX_TEXT).describe("The arm id of the data store type"),
+        extendedProperties: z.record(boundedUnknown).optional(),
+        repositoryId: z.string().min(1).max(MAX_TEXT).optional(),
         state: z.enum(["Disabled", "Enabled", "Supported"]).describe("State of the data source"),
       })
       .strict()
@@ -183,8 +265,8 @@ const dataStoreSchema = z
 
 const runParametersSchema = z
   .object({
-    customerSecrets: z.array(customerSecretSchema).optional(),
-    dataServiceInput: z.record(z.unknown()).optional(),
+    customerSecrets: z.array(customerSecretSchema).max(MAX_ARRAY).optional(),
+    dataServiceInput: z.record(boundedUnknown).optional(),
     userConfirmation: z.enum(["NotRequired", "Required"]).optional(),
   })
   .strict();
@@ -239,7 +321,7 @@ const managerUpdateSchema = z
     resourceGroupName: resourceGroupNameSchema,
     dataManagerName: dataManagerNameSchema,
     parameters: dataManagerUpdateSchema,
-    ifMatch: z.string().min(1).optional().describe("Defines the If-Match condition for the patch"),
+    ifMatch: z.string().min(1).max(MAX_TEXT).optional().describe("Defines the If-Match condition for the patch"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -394,8 +476,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Build an error result that never echoes a credential and is bounded in size. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(safeErrorText(error)).slice(0, MAX_ERROR_TEXT);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -408,6 +491,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (hasForbiddenKey(input) || !withinLimits(input)) {
+    return errorResult(new Error("Invalid input: unsafe keys or oversized payload"));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -578,7 +664,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       handler: (input) =>
         run(jobDefinitionSchemaInput, input, async (parsed): Promise<null> => {
           await client.deleteJobDefinition(
-            { ...managerOf(parsed), dataServiceName: parsed.dataServiceName, jobDefinitionName: parsed.jobDefinitionName },
+            {
+              ...managerOf(parsed),
+              dataServiceName: parsed.dataServiceName,
+              jobDefinitionName: parsed.jobDefinitionName,
+            },
             { apiVersion: parsed.apiVersion }
           );
           return null;
@@ -594,7 +684,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       handler: (input) =>
         run(jobDefinitionSchemaInput, input, async (parsed): Promise<JobDefinition> =>
           client.getJobDefinition(
-            { ...managerOf(parsed), dataServiceName: parsed.dataServiceName, jobDefinitionName: parsed.jobDefinitionName },
+            {
+              ...managerOf(parsed),
+              dataServiceName: parsed.dataServiceName,
+              jobDefinitionName: parsed.jobDefinitionName,
+            },
             { apiVersion: parsed.apiVersion }
           )
         ),
@@ -610,7 +704,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         run(jobDefinitionCreateSchema, input, async (parsed): Promise<JobDefinition> => {
           const body = { ...parsed.jobDefinition } as JobDefinition;
           return client.createOrUpdateJobDefinition(
-            { ...managerOf(parsed), dataServiceName: parsed.dataServiceName, jobDefinitionName: parsed.jobDefinitionName },
+            {
+              ...managerOf(parsed),
+              dataServiceName: parsed.dataServiceName,
+              jobDefinitionName: parsed.jobDefinitionName,
+            },
             body,
             { apiVersion: parsed.apiVersion }
           );
@@ -626,7 +724,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       handler: (input) =>
         run(jobDefinitionListSchema, input, async (parsed): Promise<JobList> =>
           client.listJobsByJobDefinition(
-            { ...managerOf(parsed), dataServiceName: parsed.dataServiceName, jobDefinitionName: parsed.jobDefinitionName },
+            {
+              ...managerOf(parsed),
+              dataServiceName: parsed.dataServiceName,
+              jobDefinitionName: parsed.jobDefinitionName,
+            },
             parsed.filter,
             { apiVersion: parsed.apiVersion }
           )
@@ -706,7 +808,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         run(jobDefinitionRunSchema, input, async (parsed): Promise<null> => {
           const parameters: RunParameters = parsed.runParameters;
           await client.runJobDefinition(
-            { ...managerOf(parsed), dataServiceName: parsed.dataServiceName, jobDefinitionName: parsed.jobDefinitionName },
+            {
+              ...managerOf(parsed),
+              dataServiceName: parsed.dataServiceName,
+              jobDefinitionName: parsed.jobDefinitionName,
+            },
             parameters,
             { apiVersion: parsed.apiVersion }
           );
@@ -825,7 +931,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: managerListSchema,
       handler: (input) =>
         run(managerListSchema, input, async (parsed): Promise<JobDefinitionList> =>
-          client.listJobDefinitionsByDataManager(managerOf(parsed), parsed.filter, { apiVersion: parsed.apiVersion })
+          client.listJobDefinitionsByDataManager(managerOf(parsed), parsed.filter, {
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -882,7 +990,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
