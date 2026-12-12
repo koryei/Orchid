@@ -1,5 +1,6 @@
 export {
   ApiError,
+  ENDPOINT_COUNT,
   ResourceManagementClient,
   SDK_ENDPOINTS,
   createClient,
