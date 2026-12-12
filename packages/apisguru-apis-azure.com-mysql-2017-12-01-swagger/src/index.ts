@@ -22,6 +22,7 @@ export {
   type Operation,
   type OperationDisplay,
   type OperationListResult,
+  type Operations,
   type PathParams,
   type PerformanceTierListResult,
   type PerformanceTierProperties,
