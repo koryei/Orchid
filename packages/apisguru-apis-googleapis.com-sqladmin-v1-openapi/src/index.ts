@@ -3,27 +3,22 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  encodePathParam,
   inspectJsonPayload,
   pathParamProblem,
   redactSecrets,
   sanitizeHeaderName,
   sanitizeHeaderValue,
-  type BackupRunRef,
   type ClientOptions,
-  type CommonQuery,
-  type DatabaseRef,
   type EndpointSpec,
   type FetchLike,
-  type InstanceRef,
+  type GeneratedMethods,
   type JsonObject,
-  type JsonPrimitive,
   type JsonValue,
-  type OperationRef,
-  type ProjectRef,
+  type MethodParams,
   type QueryValue,
   type RequestOptions,
-  type SslCertRef,
-  type UserRef,
+  type SdkMethod,
 } from "./client";
 
 export {
@@ -33,8 +28,24 @@ export {
   createMcpServer,
   createMcpTools,
   pathParamsOf,
+  toolNames,
+  type Handler,
   type McpServer,
   type McpTextContent,
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PATH_PARAM_LENGTH,
+} from "@factory/core/kits/apisguru-apis-googleapis.com-sqladmin-v1-openapi/guards";
+
+export { templateParams } from "@factory/core/kits/apisguru-apis-googleapis.com-sqladmin-v1-openapi/engine";
+
+export {
+  SQLADMIN_OPS,
+  SQLADMIN_ROWS,
+  type SqlAdminRow,
+} from "@factory/core/kits/apisguru-apis-googleapis.com-sqladmin-v1-openapi/endpoints";
