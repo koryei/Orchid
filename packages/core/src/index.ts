@@ -364,3 +364,6 @@ export * from "./rp-kit-routes";
 export * from "./rp-kit-request";
 export * from "./rp-kit-schema";
 export * from "./rp-kit-version";
+
+export * from "./trusthub-security";
+export * from "./oauth-provider";

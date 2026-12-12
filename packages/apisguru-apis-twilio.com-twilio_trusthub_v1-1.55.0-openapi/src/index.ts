@@ -72,14 +72,9 @@ export type {
   UpdateTrustProductParams,
 } from "./client.js";
 
-export {
-  MCP_TOOLS,
-  callTool,
-  createToolContext,
-  listTools,
-} from "./mcp.js";
+export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
 
-export type { McpTool, McpToolContext } from "./mcp.js";
+export type { McpClient, McpTool, McpToolContext } from "./mcp.js";
 
 export {
   FORBIDDEN_KEYS,
@@ -99,9 +94,4 @@ export {
 
 export { OAuthError, SingleFlightTokenProvider, createOAuthFetch } from "./oauth.js";
 
-export type {
-  OAuthTokenConfig,
-  TokenFetch,
-  TokenProvider,
-  TokenResponse,
-} from "./oauth.js";
+export type { OAuthTokenConfig, TokenFetch, TokenProvider, TokenResponse } from "./oauth.js";

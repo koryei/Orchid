@@ -13,6 +13,10 @@
     "./table-transport": "./src/table-transport.ts",
     "./aws-json-hardening": "./src/aws-json-hardening.ts",
     "./aws-json-signed": "./src/aws-json-signed.ts",
-    "./aws-sigv4": "./src/aws-sigv4.ts"
+    "./aws-sigv4": "./src/aws-sigv4.ts",
+    "./trusthub-sdk": "./src/trusthub-sdk.ts",
+    "./trusthub-security": "./src/trusthub-security.ts",
+    "./trusthub-mcp": "./src/trusthub-mcp.ts",
+    "./oauth-provider": "./src/oauth-provider.ts"
   }
 }
