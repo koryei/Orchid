@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  ApiError,
   OrchidClient,
   type CheckNameAvailabilityResult,
   type CloudEndpoint,
@@ -19,38 +18,11 @@ import {
   type Workflow,
   type WorkflowArray,
 } from "./client";
+import { MAX_LIST } from "./limits";
+import type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp-types";
+import { makeTool } from "./tool-factory";
 
-/** Text content block returned by an MCP tool handler. */
-export interface McpTextContent {
-  readonly type: "text";
-  readonly text: string;
-}
-
-/** Result envelope returned by an MCP tool handler. */
-export interface McpToolResult {
-  readonly content: readonly McpTextContent[];
-  readonly isError?: boolean;
-}
-
-/** A semantic MCP tool bound to one OpenAPI operation. */
-export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly handler: (input: unknown) => Promise<McpToolResult>;
-}
-
-/** Semantic MCP server exposing every operation of the Storage Sync service. */
-export interface McpServer {
-  readonly name: string;
-  readonly version: string;
-  readonly tools: readonly McpTool[];
-  listTools(): readonly { name: string; description: string; inputSchema: z.ZodTypeAny }[];
-  callTool(name: string, input: unknown): Promise<McpToolResult>;
-}
+export type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp-types";
 
 const SERVER_NAME = "apisguru-apis-azure.com-storagesync-2019-03-01-swagger";
 const SERVER_VERSION = "0.0.1";
@@ -69,6 +41,7 @@ const OPS_STATUS = `${ROOT}/resourceGroups/{resourceGroupName}${RP}/locations/{l
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
   .optional()
   .describe(`Client API version query parameter, defaults to ${DEFAULT_API_VERSION}`);
 
@@ -86,6 +59,9 @@ const serverIdSchema = z.string().min(1).describe("GUID identifying the on-premi
 const workflowIdSchema = z.string().min(1).describe("Workflow Id.");
 const locationNameSchema = z.string().min(1).describe("The desired region to obtain information from.");
 const operationIdSchema = z.string().min(1).describe("Operation Id.");
+
+/** A free-text field; its length is bounded by the post-parse hostile scan. */
+const textSchema = z.string();
 
 const subscriptionParams = {
   subscriptionId: subscriptionIdSchema,
@@ -192,15 +168,15 @@ const sssUpdateSchema = z
 
 const registeredServerPropertiesSchema = z
   .object({
-    agentVersion: z.string().optional(),
-    clusterId: z.string().optional(),
-    clusterName: z.string().optional(),
-    friendlyName: z.string().optional(),
-    lastHeartBeat: z.string().optional(),
-    serverCertificate: z.string().optional(),
-    serverId: z.string().optional(),
-    serverOSVersion: z.string().optional(),
-    serverRole: z.string().optional(),
+    agentVersion: textSchema.optional(),
+    clusterId: textSchema.optional(),
+    clusterName: textSchema.optional(),
+    friendlyName: textSchema.optional(),
+    lastHeartBeat: textSchema.optional(),
+    serverCertificate: textSchema.optional(),
+    serverId: textSchema.optional(),
+    serverOSVersion: textSchema.optional(),
+    serverRole: textSchema.optional(),
   })
   .strict();
 
@@ -214,7 +190,7 @@ const rsCreateSchema = z
 const rsRolloverSchema = z
   .object({
     ...rsParams,
-    body: z.object({ serverCertificate: z.string().optional() }).strict(),
+    body: z.object({ serverCertificate: textSchema.optional() }).strict(),
   })
   .strict();
 
@@ -232,10 +208,10 @@ const ceCreateSchema = z
       .object({
         properties: z
           .object({
-            azureFileShareName: z.string().optional(),
-            friendlyName: z.string().optional(),
-            storageAccountResourceId: z.string().optional(),
-            storageAccountTenantId: z.string().optional(),
+            azureFileShareName: textSchema.optional(),
+            friendlyName: textSchema.optional(),
+            storageAccountResourceId: textSchema.optional(),
+            storageAccountTenantId: textSchema.optional(),
           })
           .strict()
           .optional(),
@@ -245,7 +221,7 @@ const ceCreateSchema = z
   .strict();
 
 const backupRequestSchema = z
-  .object({ azureFileShare: z.string().optional().describe("Azure File Share.") })
+  .object({ azureFileShare: textSchema.optional().describe("Azure File Share.") })
   .strict();
 
 const ceBackupSchema = z.object({ ...ceParams, body: backupRequestSchema }).strict();
@@ -254,7 +230,7 @@ const ceNoBodySchema = ceSchema;
 
 const restoreFileSpecSchema = z
   .object({
-    path: z.string().optional().describe("Restore file spec path."),
+    path: textSchema.optional().describe("Restore file spec path."),
   })
   .strict();
 
@@ -263,15 +239,15 @@ const preRestoreSchema = z
     ...ceParams,
     body: z
       .object({
-        azureFileShareUri: z.string().optional(),
-        backupMetadataPropertyBag: z.string().optional(),
-        partition: z.string().optional(),
-        pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().optional(),
-        replicaGroup: z.string().optional(),
-        requestId: z.string().optional(),
-        restoreFileSpec: z.array(restoreFileSpecSchema).optional(),
-        sourceAzureFileShareUri: z.string().optional(),
-        status: z.string().optional(),
+        azureFileShareUri: textSchema.optional(),
+        backupMetadataPropertyBag: textSchema.optional(),
+        partition: textSchema.optional(),
+        pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().min(0).max(86_400).optional(),
+        replicaGroup: textSchema.optional(),
+        requestId: textSchema.optional(),
+        restoreFileSpec: z.array(restoreFileSpecSchema).max(MAX_LIST).optional(),
+        sourceAzureFileShareUri: textSchema.optional(),
+        status: textSchema.optional(),
       })
       .strict(),
   })
@@ -282,14 +258,14 @@ const postRestoreSchema = z
     ...ceParams,
     body: z
       .object({
-        azureFileShareUri: z.string().optional(),
-        failedFileList: z.string().optional(),
-        partition: z.string().optional(),
-        replicaGroup: z.string().optional(),
-        requestId: z.string().optional(),
-        restoreFileSpec: z.array(restoreFileSpecSchema).optional(),
-        sourceAzureFileShareUri: z.string().optional(),
-        status: z.string().optional(),
+        azureFileShareUri: textSchema.optional(),
+        failedFileList: textSchema.optional(),
+        partition: textSchema.optional(),
+        replicaGroup: textSchema.optional(),
+        requestId: textSchema.optional(),
+        restoreFileSpec: z.array(restoreFileSpecSchema).max(MAX_LIST).optional(),
+        sourceAzureFileShareUri: textSchema.optional(),
+        status: textSchema.optional(),
       })
       .strict(),
   })
@@ -301,8 +277,8 @@ const changeDetectionSchema = z
     body: z
       .object({
         changeDetectionMode: z.enum(["Default", "Recursive"]).optional(),
-        directoryPath: z.string().optional(),
-        paths: z.array(z.string()).optional(),
+        directoryPath: textSchema.optional(),
+        paths: z.array(textSchema).max(MAX_LIST).optional(),
       })
       .strict(),
   })
@@ -311,11 +287,11 @@ const changeDetectionSchema = z
 const serverEndpointPropertiesSchema = z
   .object({
     cloudTiering: z.enum(["on", "off"]).optional(),
-    friendlyName: z.string().optional(),
+    friendlyName: textSchema.optional(),
     offlineDataTransfer: z.enum(["on", "off"]).optional(),
-    offlineDataTransferShareName: z.string().optional(),
-    serverLocalPath: z.string().optional(),
-    serverResourceId: z.string().optional(),
+    offlineDataTransferShareName: textSchema.optional(),
+    serverLocalPath: textSchema.optional(),
+    serverResourceId: textSchema.optional(),
     tierFilesOlderThanDays: z.number().int().min(0).max(2147483647).optional(),
     volumeFreeSpacePercent: z.number().int().min(0).max(100).optional(),
   })
@@ -340,79 +316,12 @@ const recallActionSchema = z
     ...seParams,
     body: z
       .object({
-        pattern: z.string().optional().describe("Pattern of the files."),
-        recallPath: z.string().optional().describe("Recall path."),
+        pattern: textSchema.optional().describe("Pattern of the files."),
+        recallPath: textSchema.optional().describe("Recall path."),
       })
       .strict(),
   })
   .strict();
-
-function textResult(data: unknown): McpToolResult {
-  let text: string;
-  if (data === undefined) {
-    text = "null";
-  } else if (typeof data === "string") {
-    text = data;
-  } else {
-    text = JSON.stringify(data);
-  }
-  return { content: [{ type: "text", text }] };
-}
-
-function errorResult(error: unknown): McpToolResult {
-  if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
-  }
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
-}
-
-async function runTool<S extends z.ZodTypeAny, Out>(
-  schema: S,
-  input: unknown,
-  execute: (parsed: z.output<S>) => Promise<Out>
-): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(parsed.error);
-  }
-  try {
-    return textResult(await execute(parsed.data));
-  } catch (error) {
-    return errorResult(error);
-  }
-}
-
-interface ToolOptions<S extends z.ZodTypeAny, Out> {
-  name: string;
-  description: string;
-  method: string;
-  path: string;
-  operationId: string;
-  schema: S;
-  call: (client: OrchidClient, input: z.output<S>) => Promise<Out>;
-}
-
-function makeTool<S extends z.ZodTypeAny, Out>(
-  client: OrchidClient,
-  opts: ToolOptions<S, Out>
-): McpTool {
-  return {
-    name: opts.name,
-    description: opts.description,
-    method: opts.method,
-    path: opts.path,
-    operationId: opts.operationId,
-    inputSchema: opts.schema,
-    handler: (input: unknown) =>
-      runTool(opts.schema, input, (parsed) => opts.call(client, parsed)),
-  };
-}
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
