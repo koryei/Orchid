@@ -15,49 +15,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const GATEWAYS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/gateways";
+const MSM = "Microsoft.ServerManagement";
+const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
+const RESOURCE_GROUP = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}`;
+const PROVIDER = `${RESOURCE_GROUP}/providers/${MSM}`;
+const GATEWAYS = `${PROVIDER}/gateways`;
 const GATEWAY = `${GATEWAYS}/{gatewayName}`;
-const NODES = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/nodes";
+const NODES = `${PROVIDER}/nodes`;
 const NODE = `${NODES}/{nodeName}`;
-const SESSIONS = `${NODE}/sessions/{session}`;
-const PSSESSIONS = `${SESSIONS}/features/powerShellConsole/pssessions`;
+const SESSION = `${NODE}/sessions/{session}`;
+const PSSESSIONS = `${SESSION}/features/powerShellConsole/pssessions`;
 const PSSESSION = `${PSSESSIONS}/{pssession}`;
+const SUBSCRIPTION_GATEWAYS = `${SUBSCRIPTION}/providers/${MSM}/gateways`;
+const SUBSCRIPTION_NODES = `${SUBSCRIPTION}/providers/${MSM}/nodes`;
+
+function endpoint(method: string, path: string, operationId: string): EndpointSpec {
+  return { method, path, operationId };
+}
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/gateways",
-    operationId: "Gateway_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/nodes",
-    operationId: "Node_List",
-  },
-  { method: "GET", path: GATEWAYS, operationId: "Gateway_ListForResourceGroup" },
-  { method: "DELETE", path: GATEWAY, operationId: "Gateway_Delete" },
-  { method: "GET", path: GATEWAY, operationId: "Gateway_Get" },
-  { method: "PATCH", path: GATEWAY, operationId: "Gateway_Update" },
-  { method: "PUT", path: GATEWAY, operationId: "Gateway_Create" },
-  { method: "POST", path: `${GATEWAY}/profile`, operationId: "Gateway_GetProfile" },
-  { method: "POST", path: `${GATEWAY}/regenerateprofile`, operationId: "Gateway_RegenerateProfile" },
-  { method: "POST", path: `${GATEWAY}/upgradetolatest`, operationId: "Gateway_Upgrade" },
-  { method: "GET", path: NODES, operationId: "Node_ListForResourceGroup" },
-  { method: "DELETE", path: NODE, operationId: "Node_Delete" },
-  { method: "GET", path: NODE, operationId: "Node_Get" },
-  { method: "PATCH", path: NODE, operationId: "Node_Update" },
-  { method: "PUT", path: NODE, operationId: "Node_Create" },
-  { method: "DELETE", path: SESSIONS, operationId: "Session_Delete" },
-  { method: "GET", path: SESSIONS, operationId: "Session_Get" },
-  { method: "PUT", path: SESSIONS, operationId: "Session_Create" },
-  { method: "GET", path: PSSESSIONS, operationId: "PowerShell_ListSession" },
-  { method: "GET", path: PSSESSION, operationId: "PowerShell_GetCommandStatus" },
-  { method: "PATCH", path: PSSESSION, operationId: "PowerShell_UpdateCommand" },
-  { method: "PUT", path: PSSESSION, operationId: "PowerShell_CreateSession" },
-  { method: "POST", path: `${PSSESSION}/cancel`, operationId: "PowerShell_CancelCommand" },
-  { method: "POST", path: `${PSSESSION}/invokeCommand`, operationId: "PowerShell_InvokeCommand" },
-  { method: "POST", path: `${PSSESSION}/tab`, operationId: "PowerShell_TabCompletion" },
+  endpoint("GET", SUBSCRIPTION_GATEWAYS, "Gateway_List"),
+  endpoint("GET", SUBSCRIPTION_NODES, "Node_List"),
+  endpoint("GET", GATEWAYS, "Gateway_ListForResourceGroup"),
+  endpoint("DELETE", GATEWAY, "Gateway_Delete"),
+  endpoint("GET", GATEWAY, "Gateway_Get"),
+  endpoint("PATCH", GATEWAY, "Gateway_Update"),
+  endpoint("PUT", GATEWAY, "Gateway_Create"),
+  endpoint("POST", `${GATEWAY}/profile`, "Gateway_GetProfile"),
+  endpoint("POST", `${GATEWAY}/regenerateprofile`, "Gateway_RegenerateProfile"),
+  endpoint("POST", `${GATEWAY}/upgradetolatest`, "Gateway_Upgrade"),
+  endpoint("GET", NODES, "Node_ListForResourceGroup"),
+  endpoint("DELETE", NODE, "Node_Delete"),
+  endpoint("GET", NODE, "Node_Get"),
+  endpoint("PATCH", NODE, "Node_Update"),
+  endpoint("PUT", NODE, "Node_Create"),
+  endpoint("DELETE", SESSION, "Session_Delete"),
+  endpoint("GET", SESSION, "Session_Get"),
+  endpoint("PUT", SESSION, "Session_Create"),
+  endpoint("GET", PSSESSIONS, "PowerShell_ListSession"),
+  endpoint("GET", PSSESSION, "PowerShell_GetCommandStatus"),
+  endpoint("PATCH", PSSESSION, "PowerShell_UpdateCommand"),
+  endpoint("PUT", PSSESSION, "PowerShell_CreateSession"),
+  endpoint("POST", `${PSSESSION}/cancel`, "PowerShell_CancelCommand"),
+  endpoint("POST", `${PSSESSION}/invokeCommand`, "PowerShell_InvokeCommand"),
+  endpoint("POST", `${PSSESSION}/tab`, "PowerShell_TabCompletion"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -370,16 +372,17 @@ export const MAX_JSON_LENGTH = 1_000_000;
 /** Maximum accepted length of a single header value. */
 export const MAX_HEADER_LENGTH = 8_192;
 
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const UNSAFE = /[\r\n\0]/;
 const FORBIDDEN_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding"]);
 
-function isBlockedKey(key: string): boolean {
+function blockedKey(key: string): boolean {
   const lowered = key.toLowerCase();
   return lowered === "__proto__" || lowered === "constructor" || lowered === "prototype";
 }
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n\0]/.test(value)) {
+  if (UNSAFE.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   if (value.length > MAX_HEADER_LENGTH) {
@@ -389,7 +392,7 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 function assertHeaderName(name: string): string {
-  if (!HEADER_NAME.test(name)) {
+  if (!TOKEN.test(name)) {
     throw new Error("Invalid header name");
   }
   if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
@@ -412,10 +415,18 @@ function encodeSegment(value: string, label: string): string {
   if (decoded === "." || decoded === ".." || decoded.includes("..") || /[\\/]/.test(decoded)) {
     throw new Error(`Invalid path parameter ${label}: path traversal rejected`);
   }
-  if (/[\r\n\0]/.test(value)) {
+  if (UNSAFE.test(value)) {
     throw new Error(`Invalid path parameter ${label}: CRLF rejected`);
   }
   return encodeURIComponent(value);
+}
+
+/** Fill `{name}` placeholders of a spec path with encoded, validated values. */
+function fillPath(template: string, params: object): string {
+  const values = params as Record<string, unknown>;
+  return template.replace(/\{(\w+)\}/g, (_match, name: string) =>
+    encodeSegment(typeof values[name] === "string" ? (values[name] as string) : "", name)
+  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -424,48 +435,30 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function checkDepth(value: unknown, depth: number, seen: Set<object>): void {
+/** Copy JSON data while dropping prototype-pollution keys and enforcing depth. */
+function cloneSafe(value: unknown, depth: number, seen: Set<object>): unknown {
   if (depth > MAX_JSON_DEPTH) {
     throw new Error("JSON payload nesting too deep");
   }
   if (value === null || typeof value !== "object") {
-    return;
+    return value;
   }
-  const asObject = value as object;
-  if (seen.has(asObject)) {
+  if (seen.has(value)) {
     throw new Error("JSON payload contains a cycle");
   }
-  seen.add(asObject);
-  const children: readonly unknown[] = Array.isArray(value)
-    ? (value as readonly unknown[])
-    : Object.values(value as Record<string, unknown>);
-  for (const child of children) {
-    checkDepth(child, depth + 1, seen);
-  }
-  seen.delete(asObject);
-}
-
-/** Copy JSON data while dropping prototype-pollution keys and enforcing depth. */
-function cloneSafe(value: unknown, depth: number): unknown {
-  if (depth > MAX_JSON_DEPTH) {
-    throw new Error("JSON payload nesting too deep");
-  }
+  seen.add(value);
   if (Array.isArray(value)) {
     const items: readonly unknown[] = value;
-    return items.map((entry) => cloneSafe(entry, depth + 1));
+    return items.map((entry) => cloneSafe(entry, depth + 1, seen));
   }
-  if (value !== null && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const target: Record<string, unknown> = {};
-    for (const key of Object.keys(source)) {
-      if (isBlockedKey(key)) {
-        continue;
-      }
-      target[key] = cloneSafe(source[key], depth + 1);
+  const source = value as Record<string, unknown>;
+  const target: Record<string, unknown> = {};
+  for (const key of Object.keys(source)) {
+    if (!blockedKey(key)) {
+      target[key] = cloneSafe(source[key], depth + 1, seen);
     }
-    return target;
   }
-  return value;
+  return target;
 }
 
 /** Result of defensively parsing an untrusted JSON payload. */
@@ -486,8 +479,7 @@ export function parseJsonSafely(text: string): SafeJsonResult {
     return { ok: false, reason: "Malformed JSON" };
   }
   try {
-    checkDepth(parsed, 0, new Set<object>());
-    return { ok: true, value: cloneSafe(parsed, 0) };
+    return { ok: true, value: cloneSafe(parsed, 0, new Set<object>()) };
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : "Unsafe JSON payload" };
   }
@@ -509,17 +501,17 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function assertQueryKey(key: string): string {
-  if (isBlockedKey(key)) {
+  if (blockedKey(key)) {
     throw new Error(`Invalid query parameter name: ${key}`);
   }
-  if (!HEADER_NAME.test(key)) {
+  if (!TOKEN.test(key)) {
     throw new Error("Invalid query parameter name");
   }
   return key;
 }
 
 function assertQueryValue(value: string): string {
-  if (/[\r\n\0]/.test(value)) {
+  if (UNSAFE.test(value)) {
     throw new Error("Invalid CRLF sequence in query value");
   }
   return value;
@@ -577,7 +569,7 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    if (/[\r\n\0]/.test(path)) {
+    if (UNSAFE.test(path)) {
       throw new Error("Invalid CRLF sequence in request path");
     }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
@@ -600,326 +592,6 @@ export class OrchidClient {
     return url;
   }
 
-  private version(apiVersion: string | undefined): Record<string, QueryValue> {
-    return { "api-version": apiVersion ?? this.apiVersion };
-  }
-
-  private gatewaysPath(scope: ResourceGroupScope): string {
-    return (
-      `/subscriptions/${encodeSegment(scope.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(scope.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ServerManagement/gateways"
-    );
-  }
-
-  private gatewayPath(scope: GatewayScope): string {
-    return `${this.gatewaysPath(scope)}/${encodeSegment(scope.gatewayName, "gatewayName")}`;
-  }
-
-  private nodesPath(scope: ResourceGroupScope): string {
-    return (
-      `/subscriptions/${encodeSegment(scope.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(scope.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ServerManagement/nodes"
-    );
-  }
-
-  private nodePath(scope: NodeScope): string {
-    return `${this.nodesPath(scope)}/${encodeSegment(scope.nodeName, "nodeName")}`;
-  }
-
-  private sessionPath(scope: SessionScope): string {
-    return `${this.nodePath(scope)}/sessions/${encodeSegment(scope.session, "session")}`;
-  }
-
-  private pssessionPath(scope: PowerShellScope): string {
-    return `${this.sessionPath(scope)}/features/powerShellConsole/pssessions/${encodeSegment(
-      scope.pssession,
-      "pssession"
-    )}`;
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/gateways` — list gateways in a subscription. */
-  async gatewayList(params: SubscriptionScope, options: RequestOptions = {}): Promise<GatewayResources> {
-    return this.request<GatewayResources>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ServerManagement/gateways`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/nodes` — list nodes in a subscription. */
-  async nodeList(params: SubscriptionScope, options: RequestOptions = {}): Promise<NodeResources> {
-    return this.request<NodeResources>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ServerManagement/nodes`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/gateways` — gateways in a resource group. */
-  async gatewayListForResourceGroup(
-    params: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<GatewayResources> {
-    return this.request<GatewayResources>("GET", this.gatewaysPath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `DELETE .../gateways/{gatewayName}` — delete a gateway. */
-  async gatewayDelete(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", this.gatewayPath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `GET .../gateways/{gatewayName}` — get a gateway, optionally expanded with status. */
-  async gatewayGet(params: GatewayGetParams, options: RequestOptions = {}): Promise<GatewayResource> {
-    return this.request<GatewayResource>(
-      "GET",
-      this.gatewayPath(params),
-      { ...this.version(params.apiVersion), $expand: params.expand },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../gateways/{gatewayName}` — update a gateway. */
-  async gatewayUpdate(
-    params: GatewayScope & { body: GatewayParameters },
-    options: RequestOptions = {}
-  ): Promise<GatewayResource> {
-    return this.request<GatewayResource>(
-      "PATCH",
-      this.gatewayPath(params),
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../gateways/{gatewayName}` — create or update a gateway. */
-  async gatewayCreate(
-    params: GatewayScope & { body: GatewayParameters },
-    options: RequestOptions = {}
-  ): Promise<GatewayResource> {
-    return this.request<GatewayResource>(
-      "PUT",
-      this.gatewayPath(params),
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../gateways/{gatewayName}/profile` — get a gateway profile. */
-  async gatewayGetProfile(params: GatewayScope, options: RequestOptions = {}): Promise<GatewayProfile> {
-    return this.request<GatewayProfile>(
-      "POST",
-      `${this.gatewayPath(params)}/profile`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../gateways/{gatewayName}/regenerateprofile` — regenerate a gateway profile. */
-  async gatewayRegenerateProfile(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.gatewayPath(params)}/regenerateprofile`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../gateways/{gatewayName}/upgradetolatest` — upgrade a gateway. */
-  async gatewayUpgrade(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.gatewayPath(params)}/upgradetolatest`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/nodes` — nodes in a resource group. */
-  async nodeListForResourceGroup(
-    params: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<NodeResources> {
-    return this.request<NodeResources>("GET", this.nodesPath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `DELETE .../nodes/{nodeName}` — delete a node. */
-  async nodeDelete(params: NodeScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", this.nodePath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `GET .../nodes/{nodeName}` — get a node. */
-  async nodeGet(params: NodeScope, options: RequestOptions = {}): Promise<NodeResource> {
-    return this.request<NodeResource>("GET", this.nodePath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `PATCH .../nodes/{nodeName}` — update a node. */
-  async nodeUpdate(
-    params: NodeScope & { body: NodeParameters },
-    options: RequestOptions = {}
-  ): Promise<NodeResource> {
-    return this.request<NodeResource>(
-      "PATCH",
-      this.nodePath(params),
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../nodes/{nodeName}` — create or update a node. */
-  async nodeCreate(
-    params: NodeScope & { body: NodeParameters },
-    options: RequestOptions = {}
-  ): Promise<NodeResource> {
-    return this.request<NodeResource>(
-      "PUT",
-      this.nodePath(params),
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `DELETE .../nodes/{nodeName}/sessions/{session}` — delete a session. */
-  async sessionDelete(params: SessionScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", this.sessionPath(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `GET .../nodes/{nodeName}/sessions/{session}` — get a session. */
-  async sessionGet(params: SessionScope, options: RequestOptions = {}): Promise<SessionResource> {
-    return this.request<SessionResource>(
-      "GET",
-      this.sessionPath(params),
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../nodes/{nodeName}/sessions/{session}` — create a session. */
-  async sessionCreate(
-    params: SessionScope & { body: SessionParameters },
-    options: RequestOptions = {}
-  ): Promise<SessionResource> {
-    return this.request<SessionResource>(
-      "PUT",
-      this.sessionPath(params),
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../pssessions` — list active PowerShell sessions. */
-  async powerShellListSession(
-    params: SessionScope,
-    options: RequestOptions = {}
-  ): Promise<PowerShellSessionResources> {
-    return this.request<PowerShellSessionResources>(
-      "GET",
-      `${this.sessionPath(params)}/features/powerShellConsole/pssessions`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../pssessions/{pssession}` — get the status of a command, optionally with output. */
-  async powerShellGetCommandStatus(
-    params: PowerShellGetCommandStatusParams,
-    options: RequestOptions = {}
-  ): Promise<PowerShellCommandStatus> {
-    return this.request<PowerShellCommandStatus>(
-      "GET",
-      this.pssessionPath(params),
-      { ...this.version(params.apiVersion), $expand: params.expand },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../pssessions/{pssession}` — update a running command with more data. */
-  async powerShellUpdateCommand(
-    params: PowerShellScope,
-    options: RequestOptions = {}
-  ): Promise<PowerShellCommandResults> {
-    return this.request<PowerShellCommandResults>(
-      "PATCH",
-      this.pssessionPath(params),
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../pssessions/{pssession}` — create a PowerShell session. */
-  async powerShellCreateSession(
-    params: PowerShellScope,
-    options: RequestOptions = {}
-  ): Promise<PowerShellSessionResource> {
-    return this.request<PowerShellSessionResource>(
-      "PUT",
-      this.pssessionPath(params),
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../pssessions/{pssession}/cancel` — cancel a PowerShell command. */
-  async powerShellCancelCommand(
-    params: PowerShellScope,
-    options: RequestOptions = {}
-  ): Promise<PowerShellCommandResults> {
-    return this.request<PowerShellCommandResults>(
-      "POST",
-      `${this.pssessionPath(params)}/cancel`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../pssessions/{pssession}/invokeCommand` — create and invoke a PowerShell script. */
-  async powerShellInvokeCommand(
-    params: PowerShellScope & { body: PowerShellCommandParameters },
-    options: RequestOptions = {}
-  ): Promise<PowerShellCommandResults> {
-    return this.request<PowerShellCommandResults>(
-      "POST",
-      `${this.pssessionPath(params)}/invokeCommand`,
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../pssessions/{pssession}/tab` — get tab completion values for a command. */
-  async powerShellTabCompletion(
-    params: PowerShellScope & { body: PowerShellTabCompletionParameters },
-    options: RequestOptions = {}
-  ): Promise<PowerShellTabCompletionResults> {
-    return this.request<PowerShellTabCompletionResults>(
-      "POST",
-      `${this.pssessionPath(params)}/tab`,
-      this.version(params.apiVersion),
-      params.body,
-      options
-    );
-  }
-
   private async request<T>(
     method: string,
     path: string,
@@ -928,7 +600,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(cloneSafe(body, 0));
+    const payload = body === undefined ? undefined : JSON.stringify(cloneSafe(body, 0, new Set<object>()));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -952,7 +624,8 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -978,13 +651,228 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const raw = response.headers.get("Retry-After") ?? "0";
-    const retryAfter = Number(raw);
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+  private send<T>(
+    method: string,
+    template: string,
+    params: object,
+    query: Record<string, QueryValue>,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.request<T>(method, fillPath(template, params), query, body, options);
+  }
+
+  private ver(apiVersion: string | undefined): Record<string, QueryValue> {
+    return { "api-version": apiVersion ?? this.apiVersion };
+  }
+
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/gateways` — list gateways in a subscription. */
+  gatewayList(params: SubscriptionScope, options: RequestOptions = {}): Promise<GatewayResources> {
+    return this.send("GET", SUBSCRIPTION_GATEWAYS, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServerManagement/nodes` — list nodes in a subscription. */
+  nodeList(params: SubscriptionScope, options: RequestOptions = {}): Promise<NodeResources> {
+    return this.send("GET", SUBSCRIPTION_NODES, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/gateways` — gateways in a resource group. */
+  gatewayListForResourceGroup(
+    params: ResourceGroupScope,
+    options: RequestOptions = {}
+  ): Promise<GatewayResources> {
+    return this.send("GET", GATEWAYS, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `DELETE .../gateways/{gatewayName}` — delete a gateway. */
+  gatewayDelete(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
+    return this.send("DELETE", GATEWAY, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET .../gateways/{gatewayName}` — get a gateway, optionally expanded with status. */
+  gatewayGet(params: GatewayGetParams, options: RequestOptions = {}): Promise<GatewayResource> {
+    return this.send(
+      "GET",
+      GATEWAY,
+      params,
+      { ...this.ver(params.apiVersion), $expand: params.expand },
+      undefined,
+      options
+    );
+  }
+
+  /** `PATCH .../gateways/{gatewayName}` — update a gateway. */
+  gatewayUpdate(
+    params: GatewayScope & { body: GatewayParameters },
+    options: RequestOptions = {}
+  ): Promise<GatewayResource> {
+    return this.send("PATCH", GATEWAY, params, this.ver(params.apiVersion), params.body, options);
+  }
+
+  /** `PUT .../gateways/{gatewayName}` — create or update a gateway. */
+  gatewayCreate(
+    params: GatewayScope & { body: GatewayParameters },
+    options: RequestOptions = {}
+  ): Promise<GatewayResource> {
+    return this.send("PUT", GATEWAY, params, this.ver(params.apiVersion), params.body, options);
+  }
+
+  /** `POST .../gateways/{gatewayName}/profile` — get a gateway profile. */
+  gatewayGetProfile(params: GatewayScope, options: RequestOptions = {}): Promise<GatewayProfile> {
+    return this.send("POST", `${GATEWAY}/profile`, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `POST .../gateways/{gatewayName}/regenerateprofile` — regenerate a gateway profile. */
+  gatewayRegenerateProfile(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
+    return this.send(
+      "POST",
+      `${GATEWAY}/regenerateprofile`,
+      params,
+      this.ver(params.apiVersion),
+      undefined,
+      options
+    );
+  }
+
+  /** `POST .../gateways/{gatewayName}/upgradetolatest` — upgrade a gateway. */
+  gatewayUpgrade(params: GatewayScope, options: RequestOptions = {}): Promise<void> {
+    return this.send(
+      "POST",
+      `${GATEWAY}/upgradetolatest`,
+      params,
+      this.ver(params.apiVersion),
+      undefined,
+      options
+    );
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServerManagement/nodes` — nodes in a resource group. */
+  nodeListForResourceGroup(
+    params: ResourceGroupScope,
+    options: RequestOptions = {}
+  ): Promise<NodeResources> {
+    return this.send("GET", NODES, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `DELETE .../nodes/{nodeName}` — delete a node. */
+  nodeDelete(params: NodeScope, options: RequestOptions = {}): Promise<void> {
+    return this.send("DELETE", NODE, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET .../nodes/{nodeName}` — get a node. */
+  nodeGet(params: NodeScope, options: RequestOptions = {}): Promise<NodeResource> {
+    return this.send("GET", NODE, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `PATCH .../nodes/{nodeName}` — update a node. */
+  nodeUpdate(
+    params: NodeScope & { body: NodeParameters },
+    options: RequestOptions = {}
+  ): Promise<NodeResource> {
+    return this.send("PATCH", NODE, params, this.ver(params.apiVersion), params.body, options);
+  }
+
+  /** `PUT .../nodes/{nodeName}` — create or update a node. */
+  nodeCreate(
+    params: NodeScope & { body: NodeParameters },
+    options: RequestOptions = {}
+  ): Promise<NodeResource> {
+    return this.send("PUT", NODE, params, this.ver(params.apiVersion), params.body, options);
+  }
+
+  /** `DELETE .../nodes/{nodeName}/sessions/{session}` — delete a session. */
+  sessionDelete(params: SessionScope, options: RequestOptions = {}): Promise<void> {
+    return this.send("DELETE", SESSION, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET .../nodes/{nodeName}/sessions/{session}` — get a session. */
+  sessionGet(params: SessionScope, options: RequestOptions = {}): Promise<SessionResource> {
+    return this.send("GET", SESSION, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `PUT .../nodes/{nodeName}/sessions/{session}` — create a session. */
+  sessionCreate(
+    params: SessionScope & { body: SessionParameters },
+    options: RequestOptions = {}
+  ): Promise<SessionResource> {
+    return this.send("PUT", SESSION, params, this.ver(params.apiVersion), params.body, options);
+  }
+
+  /** `GET .../pssessions` — list active PowerShell sessions. */
+  powerShellListSession(
+    params: SessionScope,
+    options: RequestOptions = {}
+  ): Promise<PowerShellSessionResources> {
+    return this.send("GET", PSSESSIONS, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `GET .../pssessions/{pssession}` — get the status of a command, optionally with output. */
+  powerShellGetCommandStatus(
+    params: PowerShellGetCommandStatusParams,
+    options: RequestOptions = {}
+  ): Promise<PowerShellCommandStatus> {
+    return this.send(
+      "GET",
+      PSSESSION,
+      params,
+      { ...this.ver(params.apiVersion), $expand: params.expand },
+      undefined,
+      options
+    );
+  }
+
+  /** `PATCH .../pssessions/{pssession}` — update a running command with more data. */
+  powerShellUpdateCommand(
+    params: PowerShellScope,
+    options: RequestOptions = {}
+  ): Promise<PowerShellCommandResults> {
+    return this.send("PATCH", PSSESSION, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `PUT .../pssessions/{pssession}` — create a PowerShell session. */
+  powerShellCreateSession(
+    params: PowerShellScope,
+    options: RequestOptions = {}
+  ): Promise<PowerShellSessionResource> {
+    return this.send("PUT", PSSESSION, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `POST .../pssessions/{pssession}/cancel` — cancel a PowerShell command. */
+  powerShellCancelCommand(
+    params: PowerShellScope,
+    options: RequestOptions = {}
+  ): Promise<PowerShellCommandResults> {
+    return this.send("POST", `${PSSESSION}/cancel`, params, this.ver(params.apiVersion), undefined, options);
+  }
+
+  /** `POST .../pssessions/{pssession}/invokeCommand` — create and invoke a PowerShell script. */
+  powerShellInvokeCommand(
+    params: PowerShellScope & { body: PowerShellCommandParameters },
+    options: RequestOptions = {}
+  ): Promise<PowerShellCommandResults> {
+    return this.send(
+      "POST",
+      `${PSSESSION}/invokeCommand`,
+      params,
+      this.ver(params.apiVersion),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../pssessions/{pssession}/tab` — get tab completion values for a command. */
+  powerShellTabCompletion(
+    params: PowerShellScope & { body: PowerShellTabCompletionParameters },
+    options: RequestOptions = {}
+  ): Promise<PowerShellTabCompletionResults> {
+    return this.send(
+      "POST",
+      `${PSSESSION}/tab`,
+      params,
+      this.ver(params.apiVersion),
+      params.body,
+      options
+    );
   }
 }
 
