@@ -310,6 +310,7 @@ const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 500, 502, 503, 504])
 const TOKEN_PARAM = /(?:^|[^a-z0-9])(?:sig|se|sp|sv|sr|ss|srt|st|skoid|sktid|skt|ske|sk|token|secret|password|pwd|code|access_token|refresh_token|authorization|api[-_]?key|client[-_]?secret)(?:[^a-z0-9]|$)/gi;
 const TOKEN_SHAPE = /\b(?:bearer\s+)?[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|\bBearer\s+\S+/gi;
 const SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Replace anything that looks like a credential with a fixed marker. */
 export function redact(value: string): string {
@@ -339,6 +340,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** A DOMException-shaped AbortError without depending on the DOMException global. */
+function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+/** True for the abort error produced by an AbortController. */
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -751,12 +764,16 @@ export class KeyVaultClient {
   private async send(method: string, path: string, options: RequestOptions): Promise<unknown> {
     const url = this.buildUrl(path, options.query ?? {});
     const bodyText = options.body === undefined ? undefined : serializeJsonBody(options.body);
+    const caller = options.signal;
     let attempt = 0;
     for (;;) {
+      if (caller?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      caller?.addEventListener("abort", forwardAbort, { once: true });
       let response: Response | undefined;
       try {
         const headers = new Headers();
@@ -791,6 +808,9 @@ export class KeyVaultClient {
           signal: controller.signal,
         });
         const text = await response.text();
+        if (caller?.aborted) {
+          throw abortError();
+        }
         const data = parseBody(text, response.ok);
         if (response.ok) {
           return data;
@@ -807,6 +827,9 @@ export class KeyVaultClient {
           errorCode(data)
         );
       } catch (error) {
+        if (caller?.aborted) {
+          throw isAbortError(error) ? error : abortError();
+        }
         if (error instanceof ApiError || error instanceof ValidationError) {
           throw error;
         }
@@ -818,7 +841,7 @@ export class KeyVaultClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
       }
     }
   }
@@ -828,6 +851,3 @@ export class KeyVaultClient {
 export function createClient(options: ClientOptions = {}): KeyVaultClient {
   return new KeyVaultClient(options);
 }
-
-/** RFC 7230 token characters permitted in a header name. */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;

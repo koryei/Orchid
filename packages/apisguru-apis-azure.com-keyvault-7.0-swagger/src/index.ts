@@ -33,6 +33,9 @@ export type {
   Tags,
 } from "./client";
 
+export { OAuthTokenProvider, authorizedFetch } from "./auth";
+export type { OAuthTokenProviderOptions, TokenCredential, TokenRequestOptions } from "./auth";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
