@@ -1,96 +1,10 @@
-export {
-  ApiError,
-  OrchidClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type Address,
-  type Alert,
-  type ArmResource,
-  type AsymmetricEncryptedSecret,
-  type BandwidthSchedule,
-  type BandwidthScheduleProperties,
-  type ClientOptions,
-  type Container,
-  type ContainerParams,
-  type ContactDetails,
-  type DataBoxEdgeDevice,
-  type DataBoxEdgeDeviceExtendedInfo,
-  type DataBoxEdgeDevicePatch,
-  type DeviceParams,
-  type DeviceProperties,
-  type EndpointSpec,
-  type ExpandListOptions,
-  type FetchLike,
-  type FilterListOptions,
-  type Job,
-  type ListResult,
-  type NamedDeviceParams,
-  type NetworkSettings,
-  type Node,
-  type Operation,
-  type Order,
-  type OrderStatus,
-  type PathParams,
-  type QueryValue,
-  type RawCertificateData,
-  type RefreshDetails,
-  type RequestOptions,
-  type ResourceGroupParams,
-  type Role,
-  type SecuritySettings,
-  type Share,
-  type Sku,
-  type SkuInformation,
-  type StorageAccount,
-  type StorageAccountCredential,
-  type StorageAccountParams,
-  type SubscriptionParams,
-  type Trigger,
-  type UpdateSummary,
-  type UploadCertificateRequest,
-  type UploadCertificateResponse,
-  type User,
-} from "./client";
-
-export { HardenedClient, createHardenedClient } from "./hardened";
-
-export {
-  MAX_DEPTH,
-  MAX_NODES,
-  MAX_STRING_LENGTH,
-  REDACTED,
-  assertSafeStructure,
-  encodePathSegment,
-  ownParam,
-  redactSecrets,
-  sanitizeHeaderName,
-  sanitizeHeaderValue,
-} from "./security";
-
-export {
-  boundedName,
-  boundedString,
-  hardenSchema,
-  safeObject,
-  safeRecord,
-  safeRecordArray,
-} from "./schemas";
-
-export {
-  HARDENED_MCP_SERVER,
-  HARDENED_MCP_TOOLS,
-  createHardenedMcpServer,
-  createHardenedMcpTools,
-  hardenTool,
-} from "./mcp-guard";
-
-export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
+/**
+ * Public entry point of the package: the SDK client, the hardened client, the
+ * MCP server, their hardening primitives and the domain types.
+ */
+export * from "./client";
+export * from "./hardened";
+export * from "./mcp";
+export * from "./mcp-guard";
+export * from "./schemas";
+export * from "./security";
