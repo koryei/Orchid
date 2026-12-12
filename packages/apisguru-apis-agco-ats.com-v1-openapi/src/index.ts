@@ -1,7 +1,9 @@
 export {
   ApiError,
   OrchidClient,
+  ROUTES,
   SDK_ENDPOINTS,
+  TokenStore,
   createClient,
   type CallOptions,
   type ClientOptions,
@@ -10,7 +12,11 @@ export {
   type PathValue,
   type QueryValue,
   type RequestOptions,
+  type Route,
   type RouteParams,
+  type RouteRow,
+  type RouteTable,
+  type TokenRefresher,
 } from "./client";
 
 export {

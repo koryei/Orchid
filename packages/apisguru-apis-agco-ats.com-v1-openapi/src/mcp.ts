@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
+import {
+  MAX_PATH_VALUE_LENGTH,
+  MAX_QUERY_PARAMS,
+  assertNoPrototypePollution,
+  isDangerousKey,
+  sanitizeMessage,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,23 +43,57 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-agco-ats.com-v1-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const MAX_QUERY_VALUE_LENGTH = 4_096;
+const MAX_QUERY_KEY_LENGTH = 128;
+
+const queryValueSchema = z.union([
+  z.string().max(MAX_QUERY_VALUE_LENGTH),
+  z.number().finite(),
+  z.boolean(),
+]);
+
+const querySchema = z
+  .record(z.string().min(1).max(MAX_QUERY_KEY_LENGTH), queryValueSchema)
+  .refine((query) => Object.keys(query).length <= MAX_QUERY_PARAMS, {
+    message: `At most ${MAX_QUERY_PARAMS} query parameters are allowed`,
+  })
+  .refine((query) => Object.keys(query).every((key) => !isDangerousKey(key)), {
+    message: "Unsafe query parameter name",
+  });
+
+const pathValueSchema = z.union([
+  z.string().min(1).max(MAX_PATH_VALUE_LENGTH),
+  z.number().finite(),
+  z.boolean(),
+]);
 
 /** Input schema shared by every tool: path params, query params and JSON body. */
 function buildInputSchema(paramNames: readonly string[]): z.ZodTypeAny {
   const pathShape: Record<string, z.ZodTypeAny> = {};
   for (const name of paramNames) {
-    pathShape[name] = z
-      .union([z.string().min(1), z.number(), z.boolean()])
-      .describe(`Path parameter {${name}}`);
+    pathShape[name] = pathValueSchema.describe(`Path parameter {${name}}`);
   }
   return z
     .object({
       pathParams: z.object(pathShape).strict().describe("Values for the path template placeholders"),
-      query: z.record(z.string(), queryValueSchema).optional().describe("Query-string parameters"),
+      query: querySchema.optional().describe("Query-string parameters"),
       body: z.unknown().optional().describe("JSON request body, when the operation accepts one"),
     })
-    .strict();
+    .strict()
+    .superRefine((value, context) => {
+      if (value.body === undefined) {
+        return;
+      }
+      try {
+        assertNoPrototypePollution(value.body);
+      } catch (error) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["body"],
+          message: error instanceof Error ? error.message : "Unsafe body",
+        });
+      }
+    });
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -60,8 +101,16 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secret?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  let message = sanitizeMessage(raw);
+  if (secret && secret.length >= 4) {
+    message = message.split(secret).join("[REDACTED]");
+  }
+  if (error instanceof z.ZodError) {
+    const first = error.issues[0];
+    message = first ? `${first.path.join(".")}: ${first.message}` : "Invalid input";
+  }
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -134,7 +183,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = byName.get(name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${sanitizeMessage(name, 80)}` }], isError: true };
       }
       return tool.handler(input);
     },
