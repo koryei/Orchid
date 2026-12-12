@@ -12,7 +12,6 @@ import {
   LakeFormationClient,
   OPERATION_IDS,
   type JsonObject,
-  type LakeFormationOperation,
   type QueryParams,
   type RequestOptions,
 } from "./client";
@@ -34,11 +33,8 @@ export interface McpTool {
 }
 
 /**
- * Copies defined entries of a validated tool input into the request body.
- *
- * Entries are written as own data properties and prototype-mutating keys are
- * refused, so a hostile `__proto__` payload can never reach the transport as an
- * inherited property.
+ * Copies defined entries of a validated tool input into the request body as
+ * own data properties, refusing prototype-mutating keys.
  */
 export function toRequestBody(input: JsonObject): JsonObject {
   const body: JsonObject = {};
@@ -75,14 +71,10 @@ export function getSharedClient(): LakeFormationClient {
   return sharedClient;
 }
 
-/**
- * Dispatches one operation to the matching generated SDK client method. The
- * operation id and the method name differ only in the case of the first
- * character, which is what the OpenAPI document defines.
- */
+/** Dispatches one operation to its generated SDK client method. */
 function invokeOperation(
   client: LakeFormationClient,
-  operationId: LakeFormationOperation,
+  operationId: string,
   body: JsonObject,
   options: RequestOptions
 ): Promise<unknown> {
@@ -95,7 +87,7 @@ function invokeOperation(
   return method.call(client, body, options);
 }
 
-function buildTool(operationId: LakeFormationOperation, row: ToolRow): McpTool {
+function buildTool(operationId: string, row: ToolRow): McpTool {
   const schema = z.object(row.shape).strict();
   return {
     name: operationId,
@@ -115,7 +107,7 @@ function buildTool(operationId: LakeFormationOperation, row: ToolRow): McpTool {
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: ReadonlyArray<McpTool> = OPERATION_IDS.map((operationId) =>
-  buildTool(operationId, TOOL_TABLE[operationId])
+  buildTool(operationId, TOOL_TABLE[operationId] as ToolRow)
 );
 
 /** Returns the tool registered under `name`, if any. */

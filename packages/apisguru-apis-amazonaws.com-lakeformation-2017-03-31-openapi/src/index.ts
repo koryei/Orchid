@@ -13,6 +13,11 @@ export {
   targetPath,
 } from "./client";
 
+export type {
+  AuthToken,
+  TokenProvider,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-lakeformation-2017-03-31-openapi/token";
+
 export {
   appendQuery,
   assertSafeKey,
@@ -50,18 +55,15 @@ export {
 export type { RetryPolicy } from "./transport";
 
 export type {
-  AuthToken,
   EndpointSpec,
   JsonObject,
   LakeFormationApi,
   LakeFormationClientConfig,
-  LakeFormationOperation,
   OperationResponse,
   QueryParams,
   RequestOptions,
   SdkCall,
   SdkEndpoint,
-  TokenProvider,
 } from "./client";
 
 export {

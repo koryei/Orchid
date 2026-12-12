@@ -1,25 +1,22 @@
 /**
  * Zero-dependency TypeScript SDK for AWS Lake Formation (2017-03-31).
  *
- * Uses only Web Standards: fetch, URL, Headers and AbortController. Lake
- * Formation speaks the AWS JSON protocol: every operation is an HTTP POST
- * whose action is named by the `X-Amz-Target` header. Each operation maps 1:1
- * to an entry of the OpenAPI document at
- * `specs/valid/apisguru-apis-amazonaws.com-lakeformation-2017-03-31-openapi.json`.
- *
- * The operation surface is table driven: `OPERATION_IDS` is the single source
- * of truth for the endpoint manifest, the client methods (installed lazily in
- * the constructor) and the MCP tool table. That keeps the minified bundle small
- * while preserving 100% endpoint parity.
+ * Lake Formation speaks the AWS JSON protocol: every operation is an HTTP POST
+ * named by the `X-Amz-Target` header. The operation surface is table driven so
+ * the endpoint manifest, the client methods and the MCP tool table can never
+ * drift apart. Transport, guards and the credential cache live in
+ * `@factory/core`.
  */
 import { redactSecrets, safeBody } from "./guard";
-import {
-  DEFAULT_MAX_RETRIES,
-  DEFAULT_TIMEOUT_MS,
-  requestJson,
-  type RetryPolicy,
-} from "./transport";
+import { DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT_MS, requestJson, type RetryPolicy } from "./transport";
 import { appendQuery, resolveSameOrigin, setSafeHeader } from "./url";
+import {
+  TokenCache,
+  type AuthToken,
+  type TokenProvider,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-lakeformation-2017-03-31-openapi/token";
+
+export type { AuthToken, TokenProvider };
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -41,21 +38,6 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   query?: QueryParams;
   signal?: AbortSignal;
-}
-
-/** A short lived bearer credential plus the instant it stops being valid. */
-export interface AuthToken {
-  token: string;
-  expiresAt: number;
-}
-
-/**
- * Supplies credentials for each request. Implementations are expected to
- * refresh lazily; {@link LakeFormationClient} guarantees that concurrent calls
- * share a single in-flight refresh.
- */
-export interface TokenProvider {
-  getToken(): Promise<AuthToken>;
 }
 
 /** Configuration for {@link LakeFormationClient}. */
@@ -99,53 +81,16 @@ export const DEFAULT_BASE_URL = regionEndpoint();
 
 /** Operation ids in OpenAPI document order. */
 export const OPERATION_IDS = [
-  "AddLFTagsToResource",
-  "AssumeDecoratedRoleWithSAML",
-  "BatchGrantPermissions",
-  "BatchRevokePermissions",
-  "CancelTransaction",
-  "CommitTransaction",
-  "CreateDataCellsFilter",
-  "CreateLFTag",
-  "DeleteDataCellsFilter",
-  "DeleteLFTag",
-  "DeleteObjectsOnCancel",
-  "DeregisterResource",
-  "DescribeResource",
-  "DescribeTransaction",
-  "ExtendTransaction",
-  "GetDataCellsFilter",
-  "GetDataLakeSettings",
-  "GetEffectivePermissionsForPath",
-  "GetLFTag",
-  "GetQueryState",
-  "GetQueryStatistics",
-  "GetResourceLFTags",
-  "GetTableObjects",
-  "GetTemporaryGluePartitionCredentials",
-  "GetTemporaryGlueTableCredentials",
-  "GetWorkUnitResults",
-  "GetWorkUnits",
-  "GrantPermissions",
-  "ListDataCellsFilter",
-  "ListLFTags",
-  "ListPermissions",
-  "ListResources",
-  "ListTableStorageOptimizers",
-  "ListTransactions",
-  "PutDataLakeSettings",
-  "RegisterResource",
-  "RemoveLFTagsFromResource",
-  "RevokePermissions",
-  "SearchDatabasesByLFTags",
-  "SearchTablesByLFTags",
-  "StartQueryPlanning",
-  "StartTransaction",
-  "UpdateDataCellsFilter",
-  "UpdateLFTag",
-  "UpdateResource",
-  "UpdateTableObjects",
-  "UpdateTableStorageOptimizer",
+  "AddLFTagsToResource", "AssumeDecoratedRoleWithSAML", "BatchGrantPermissions", "BatchRevokePermissions",
+  "CancelTransaction", "CommitTransaction", "CreateDataCellsFilter", "CreateLFTag", "DeleteDataCellsFilter",
+  "DeleteLFTag", "DeleteObjectsOnCancel", "DeregisterResource", "DescribeResource", "DescribeTransaction",
+  "ExtendTransaction", "GetDataCellsFilter", "GetDataLakeSettings", "GetEffectivePermissionsForPath", "GetLFTag",
+  "GetQueryState", "GetQueryStatistics", "GetResourceLFTags", "GetTableObjects", "GetTemporaryGluePartitionCredentials",
+  "GetTemporaryGlueTableCredentials", "GetWorkUnitResults", "GetWorkUnits", "GrantPermissions", "ListDataCellsFilter",
+  "ListLFTags", "ListPermissions", "ListResources", "ListTableStorageOptimizers", "ListTransactions",
+  "PutDataLakeSettings", "RegisterResource", "RemoveLFTagsFromResource", "RevokePermissions", "SearchDatabasesByLFTags",
+  "SearchTablesByLFTags", "StartQueryPlanning", "StartTransaction", "UpdateDataCellsFilter", "UpdateLFTag",
+  "UpdateResource", "UpdateTableObjects", "UpdateTableStorageOptimizer",
 ] as const;
 
 /** An operation id supported by this SDK. */
@@ -202,12 +147,11 @@ type SdkMethod = (input?: JsonObject, options?: RequestOptions) => Promise<JsonO
 /**
  * Client for the AWS Lake Formation API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in
- * {@link requestJson}; every endpoint method is installed from
- * {@link OPERATION_IDS}; credential refresh is single-flight. Request bodies go
- * through {@link safeBody} and headers through {@link setSafeHeader}, so
- * prototype pollution, oversized payloads and CRLF injection are refused
- * before anything reaches the network.
+ * Timeouts, abort signals and retry with backoff live in `requestJson`; every
+ * endpoint method is installed from {@link OPERATION_IDS}; credential refresh
+ * is single-flight. Bodies go through `safeBody` and headers through
+ * `setSafeHeader`, so prototype pollution, oversized payloads and CRLF
+ * injection are refused before anything reaches the network.
  */
 export class LakeFormationClient {
   private readonly baseUrl: string;
@@ -217,14 +161,10 @@ export class LakeFormationClient {
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
   private readonly tokenProvider: TokenProvider | undefined;
-  private pendingToken: Promise<AuthToken> | null = null;
-  private cachedToken: AuthToken | null = null;
+  private readonly tokens = new TokenCache();
 
   constructor(config: LakeFormationClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? regionEndpoint(config.region ?? DEFAULT_REGION)).replace(
-      /\/+$/,
-      ""
-    );
+    this.baseUrl = (config.baseUrl ?? regionEndpoint(config.region ?? DEFAULT_REGION)).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -245,35 +185,9 @@ export class LakeFormationClient {
     return resolveSameOrigin(this.baseUrl, withQuery);
   }
 
-  /**
-   * Returns a valid credential, refreshing at most once for any number of
-   * concurrent callers and never caching a rejected refresh.
-   */
+  /** Returns a valid credential, sharing one in-flight refresh between callers. */
   getToken(): Promise<AuthToken> {
-    const cached = this.cachedToken;
-    if (cached !== null && cached.expiresAt > Date.now()) {
-      return Promise.resolve(cached);
-    }
-    if (this.pendingToken !== null) {
-      return this.pendingToken;
-    }
-    const provider = this.tokenProvider;
-    if (provider === undefined) {
-      return Promise.reject(new Error("No token provider configured"));
-    }
-    const pending = provider.getToken().then(
-      (token) => {
-        this.pendingToken = null;
-        this.cachedToken = token;
-        return token;
-      },
-      (error: unknown) => {
-        this.pendingToken = null;
-        throw error;
-      }
-    );
-    this.pendingToken = pending;
-    return pending;
+    return this.tokens.get(this.tokenProvider);
   }
 
   private async invoke(
@@ -282,8 +196,7 @@ export class LakeFormationClient {
     options?: RequestOptions
   ): Promise<JsonObject> {
     const url = this.buildUrl(`/${operationId}`, options?.query);
-    const sanitized = safeBody(body);
-    const payload = JSON.stringify(sanitized);
+    const payload = JSON.stringify(safeBody(body));
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.defaultHeaders)) {
       setSafeHeader(headers, key, value);
