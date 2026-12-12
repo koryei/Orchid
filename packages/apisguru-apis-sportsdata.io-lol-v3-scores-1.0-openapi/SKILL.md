@@ -1,0 +1,42 @@
+---
+name: apisguru-apis-sportsdata-io-lol-v3-scores-1-0-openapi
+description: Call the LoL v3 Scores API (version 1.0, 16 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-sportsdata.io-lol-v3-scores-1.0-openapi. Use when a task mentions LoL v3 Scores or operations such as MembershipsActive, AreasCountries, CompetitionFixturesLeagueDetails.
+---
+
+# LoL v3 Scores
+
+<!-- orchid-docs: baseline -->
+
+## When to use this
+
+Use it when you need to talk to the LoL v3 Scores API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## How to use it
+
+1. SDK: the client lives in `packages/apisguru-apis-sportsdata.io-lol-v3-scores-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-sportsdata.io-lol-v3-scores-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+3. Base URL: `http://azure-api.sportsdata.io/v3/lol/scores`.
+4. Authentication: API key (`apiKeyHeader`), API key (`apiKeyQuery`).
+
+## Operations (16)
+
+- `MembershipsActive` — `GET /{format}/ActiveMemberships`: Memberships (Active)
+- `AreasCountries` — `GET /{format}/Areas`: Areas (Countries)
+- `CompetitionFixturesLeagueDetails` — `GET /{format}/CompetitionDetails/{competitionid}`: Competition Fixtures (League Details)
+- `CompetitionsLeagues` — `GET /{format}/Competitions`: Competitions (Leagues)
+- `GamesByDate` — `GET /{format}/GamesByDate/{date}`: Games by Date
+- `MembershipsHistorical` — `GET /{format}/HistoricalMemberships`: Memberships (Historical)
+- `MembershipsByTeamHistorical` — `GET /{format}/HistoricalMembershipsByTeam/{teamid}`: Memberships by Team (Historical)
+- `MembershipsByTeamActive` — `GET /{format}/MembershipsByTeam/{teamid}`: Memberships by Team (Active)
+- `Player` — `GET /{format}/Player/{playerid}`: Player
+- `Players` — `GET /{format}/Players`: Players
+- `PlayersByTeam` — `GET /{format}/PlayersByTeam/{teamid}`: Players by Team
+- `Schedule` — `GET /{format}/Schedule/{roundid}`: Schedule
+- `SeasonTeams` — `GET /{format}/SeasonTeams/{seasonid}`: Season Teams
+- `Standings` — `GET /{format}/Standings/{roundid}`: Standings
+- `Teams` — `GET /{format}/Teams`: Teams
+- `Venues` — `GET /{format}/Venues`: Venues
+
+## Verify
+
+Run `bun test` inside `packages/apisguru-apis-sportsdata.io-lol-v3-scores-1.0-openapi/`.
