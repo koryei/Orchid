@@ -1,11 +1,10 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure API Management product API
- * (`azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2023-03-45`).
+ * Zero-dependency TypeScript SDK for the Azure API Management product API.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All caller-controlled values pass through the hardened guards in this file:
- * path segments, query keys, header names/values and JSON bodies are validated
- * before they can influence a request.
+ * Caller-controlled values pass through the hardened guards below before they
+ * can influence a request: path segments, query keys, header names/values and
+ * JSON bodies are all validated.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -15,150 +14,66 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SERVICE_PREFIX =
+const P =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}";
+const PP = `${P}/products/{productId}`;
+
+/** Route tuple: `METHOD pathBelowScope operationId`. */
+type Route = readonly [string, string, string];
+
+/** Operations rooted at the service: `P/<path>`. */
+const SERVICE_ROUTES: readonly Route[] = [["GET", "products", "Product_ListByService"]];
+
+/** Operations rooted at a product: `PP[/<path>]`. */
+const PRODUCT_ROUTES: readonly Route[] = [
+  ["HEAD", "", "Product_GetEntityTag"],
+  ["GET", "", "Product_Get"],
+  ["PUT", "", "Product_CreateOrUpdate"],
+  ["PATCH", "", "Product_Update"],
+  ["DELETE", "", "Product_Delete"],
+  ["GET", "apis", "ProductApi_ListByProduct"],
+  ["HEAD", "apis/{apiId}", "ProductApi_CheckEntityExists"],
+  ["PUT", "apis/{apiId}", "ProductApi_CreateOrUpdate"],
+  ["DELETE", "apis/{apiId}", "ProductApi_Delete"],
+  ["GET", "groups", "ProductGroup_ListByProduct"],
+  ["HEAD", "groups/{groupId}", "ProductGroup_CheckEntityExists"],
+  ["PUT", "groups/{groupId}", "ProductGroup_CreateOrUpdate"],
+  ["DELETE", "groups/{groupId}", "ProductGroup_Delete"],
+  ["GET", "subscriptions", "ProductSubscriptions_List"],
+  ["GET", "policies", "ProductPolicy_ListByProduct"],
+  ["HEAD", "policies/{policyId}", "ProductPolicy_GetEntityTag"],
+  ["GET", "policies/{policyId}", "ProductPolicy_Get"],
+  ["PUT", "policies/{policyId}", "ProductPolicy_CreateOrUpdate"],
+  ["DELETE", "policies/{policyId}", "ProductPolicy_Delete"],
+  ["GET", "tags", "Tag_ListByProduct"],
+  ["HEAD", "tags/{tagId}", "Tag_GetEntityStateByProduct"],
+  ["GET", "tags/{tagId}", "Tag_GetByProduct"],
+  ["PUT", "tags/{tagId}", "Tag_AssignToProduct"],
+  ["DELETE", "tags/{tagId}", "Tag_DetachFromProduct"],
+  ["HEAD", "wikis/default", "ProductWiki_GetEntityTag"],
+  ["GET", "wikis/default", "ProductWiki_Get"],
+  ["PUT", "wikis/default", "ProductWiki_CreateOrUpdate"],
+  ["PATCH", "wikis/default", "ProductWiki_Update"],
+  ["DELETE", "wikis/default", "ProductWiki_Delete"],
+  ["GET", "wikis", "ProductWikis_list"],
+  ["GET", "apiLinks", "ProductApiLink_ListByProduct"],
+  ["GET", "apiLinks/{apiLinkId}", "ProductApiLink_Get"],
+  ["PUT", "apiLinks/{apiLinkId}", "ProductApiLink_CreateOrUpdate"],
+  ["DELETE", "apiLinks/{apiLinkId}", "ProductApiLink_Delete"],
+  ["GET", "groupLinks", "ProductGroupLink_ListByProduct"],
+  ["GET", "groupLinks/{groupLinkId}", "ProductGroupLink_Get"],
+  ["PUT", "groupLinks/{groupLinkId}", "ProductGroupLink_CreateOrUpdate"],
+  ["DELETE", "groupLinks/{groupLinkId}", "ProductGroupLink_Delete"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: `${SERVICE_PREFIX}/products`, operationId: "Product_ListByService" },
-  { method: "HEAD", path: `${SERVICE_PREFIX}/products/{productId}`, operationId: "Product_GetEntityTag" },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}`, operationId: "Product_Get" },
-  { method: "PUT", path: `${SERVICE_PREFIX}/products/{productId}`, operationId: "Product_CreateOrUpdate" },
-  { method: "PATCH", path: `${SERVICE_PREFIX}/products/{productId}`, operationId: "Product_Update" },
-  { method: "DELETE", path: `${SERVICE_PREFIX}/products/{productId}`, operationId: "Product_Delete" },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/apis`, operationId: "ProductApi_ListByProduct" },
-  {
-    method: "HEAD",
-    path: `${SERVICE_PREFIX}/products/{productId}/apis/{apiId}`,
-    operationId: "ProductApi_CheckEntityExists",
-  },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/apis/{apiId}`,
-    operationId: "ProductApi_CreateOrUpdate",
-  },
-  { method: "DELETE", path: `${SERVICE_PREFIX}/products/{productId}/apis/{apiId}`, operationId: "ProductApi_Delete" },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/groups`, operationId: "ProductGroup_ListByProduct" },
-  {
-    method: "HEAD",
-    path: `${SERVICE_PREFIX}/products/{productId}/groups/{groupId}`,
-    operationId: "ProductGroup_CheckEntityExists",
-  },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/groups/{groupId}`,
-    operationId: "ProductGroup_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/groups/{groupId}`,
-    operationId: "ProductGroup_Delete",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/subscriptions`,
-    operationId: "ProductSubscriptions_List",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/policies`,
-    operationId: "ProductPolicy_ListByProduct",
-  },
-  {
-    method: "HEAD",
-    path: `${SERVICE_PREFIX}/products/{productId}/policies/{policyId}`,
-    operationId: "ProductPolicy_GetEntityTag",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/policies/{policyId}`,
-    operationId: "ProductPolicy_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/policies/{policyId}`,
-    operationId: "ProductPolicy_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/policies/{policyId}`,
-    operationId: "ProductPolicy_Delete",
-  },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/tags`, operationId: "Tag_ListByProduct" },
-  {
-    method: "HEAD",
-    path: `${SERVICE_PREFIX}/products/{productId}/tags/{tagId}`,
-    operationId: "Tag_GetEntityStateByProduct",
-  },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/tags/{tagId}`, operationId: "Tag_GetByProduct" },
-  { method: "PUT", path: `${SERVICE_PREFIX}/products/{productId}/tags/{tagId}`, operationId: "Tag_AssignToProduct" },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/tags/{tagId}`,
-    operationId: "Tag_DetachFromProduct",
-  },
-  {
-    method: "HEAD",
-    path: `${SERVICE_PREFIX}/products/{productId}/wikis/default`,
-    operationId: "ProductWiki_GetEntityTag",
-  },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/wikis/default`, operationId: "ProductWiki_Get" },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/wikis/default`,
-    operationId: "ProductWiki_CreateOrUpdate",
-  },
-  {
-    method: "PATCH",
-    path: `${SERVICE_PREFIX}/products/{productId}/wikis/default`,
-    operationId: "ProductWiki_Update",
-  },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/wikis/default`,
-    operationId: "ProductWiki_Delete",
-  },
-  { method: "GET", path: `${SERVICE_PREFIX}/products/{productId}/wikis`, operationId: "ProductWikis_list" },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/apiLinks`,
-    operationId: "ProductApiLink_ListByProduct",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/apiLinks/{apiLinkId}`,
-    operationId: "ProductApiLink_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/apiLinks/{apiLinkId}`,
-    operationId: "ProductApiLink_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/apiLinks/{apiLinkId}`,
-    operationId: "ProductApiLink_Delete",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/groupLinks`,
-    operationId: "ProductGroupLink_ListByProduct",
-  },
-  {
-    method: "GET",
-    path: `${SERVICE_PREFIX}/products/{productId}/groupLinks/{groupLinkId}`,
-    operationId: "ProductGroupLink_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVICE_PREFIX}/products/{productId}/groupLinks/{groupLinkId}`,
-    operationId: "ProductGroupLink_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: `${SERVICE_PREFIX}/products/{productId}/groupLinks/{groupLinkId}`,
-    operationId: "ProductGroupLink_Delete",
-  },
+  ...SERVICE_ROUTES.map(([method, path, operationId]) => ({ method, path: `${P}/${path}`, operationId })),
+  ...PRODUCT_ROUTES.map(([method, path, operationId]) => ({
+    method,
+    path: path ? `${PP}/${path}` : PP,
+    operationId,
+  })),
 ];
 
 /** Path parameters shared by every operation. */
@@ -212,26 +127,14 @@ export interface EntityTagResult {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Management API version sent as the `api-version` query parameter. */
   apiVersion?: string;
-  /** Bearer token sent as the `Authorization` header. */
   accessToken?: string;
-  /**
-   * Async bearer-token source. Concurrent requests share a single in-flight
-   * refresh (single-flight mutex) so an OAuth refresh race can never fan out.
-   */
   accessTokenProvider?: () => Promise<string>;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -239,6 +142,14 @@ export interface ClientOptions {
 export interface RequestOptions {
   signal?: AbortSignal;
 }
+
+/** Extra header map; `undefined` values are skipped. */
+type HeaderMap = Record<string, string | undefined>;
+type O = RequestOptions;
+type J = JsonObject;
+type PG = PagedCollection;
+type ET = EntityTagResult;
+type Q = Record<string, QueryValue>;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -255,12 +166,8 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2023-03-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_PAYLOAD_DEPTH = 32;
-const MAX_PAYLOAD_NODES = 50_000;
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
-const MAX_PATH_PARAM_LENGTH = 256;
-const FORBIDDEN_HEADER_NAMES = new Set([
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const FORBIDDEN_HEADERS = new Set([
   "host",
   "content-length",
   "transfer-encoding",
@@ -271,40 +178,37 @@ const FORBIDDEN_HEADER_NAMES = new Set([
   "proxy-authorization",
   "proxy-connection",
 ]);
-const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** Reject CR/LF and other control characters in anything sent as a header value. */
-function sanitizeHeaderValue(value: string): string {
+/** Reject CR/LF and control characters in anything sent as a header value. */
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error("Invalid control character in header value");
+  if (CONTROL.test(value)) {
+    throw new Error("Control character in header value");
   }
   return value;
 }
 
 /** Validate a header name so it cannot smuggle a second header. */
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
+function headerName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
     throw new Error("Invalid header name");
   }
-  if (FORBIDDEN_HEADER_NAMES.has(name.toLowerCase())) {
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
     throw new Error(`Forbidden header name: ${name.toLowerCase()}`);
   }
   return name;
 }
 
-/**
- * Validate one path parameter: no traversal, no encoded traversal, no encoded
- * slash, no separator characters and a bounded length.
- */
-function assertSafePathParam(value: string): void {
-  if (value.length === 0) {
+/** Validate one path parameter, then percent-encode it. */
+function segment(value: string): string {
+  if (!value) {
     throw new Error("Path parameter must not be empty");
   }
-  if (value.length > MAX_PATH_PARAM_LENGTH) {
+  if (value.length > 256) {
     throw new Error("Path parameter exceeds the maximum length");
   }
   let decoded = value;
@@ -314,108 +218,61 @@ function assertSafePathParam(value: string): void {
     throw new Error("Path parameter contains malformed percent-encoding");
   }
   for (const candidate of [value, decoded]) {
-    if (/[\u0000-\u001f\u007f]/.test(candidate)) {
+    if (CONTROL.test(candidate)) {
       throw new Error("Path parameter contains control characters");
     }
-    if (/[/\\]/.test(candidate)) {
-      throw new Error("Path parameter must not contain path separators");
-    }
-    if (/(^|[/\\.])\.\.($|[/\\.])/.test(candidate)) {
-      throw new Error("Path parameter must not contain path traversal");
+    if (/[/\\]/.test(candidate) || /(^|[/\\.])\.\.($|[/\\.])/.test(candidate)) {
+      throw new Error("Path parameter must not contain separators or traversal");
     }
   }
-}
-
-/** Encode a validated path parameter. */
-function encodeSegment(value: string): string {
-  assertSafePathParam(value);
   return encodeURIComponent(value);
 }
 
-/** Reject dangerous query-parameter names. */
-function assertSafeQueryKey(key: string): void {
-  if (DANGEROUS_KEYS.has(key)) {
-    throw new Error(`Unsafe query parameter name: ${key}`);
-  }
-  if (!/^[A-Za-z0-9_$.-]+$/.test(key)) {
-    throw new Error("Invalid query parameter name");
-  }
-}
-
-/** Reject prototype-pollution keys inside a JSON payload (iteratively). */
-function assertNoPrototypePollution(value: unknown): void {
-  if (value === null || typeof value !== "object") {
-    return;
-  }
-  const stack: unknown[] = [value];
+/** Iterative payload guard: prototype pollution, node count and nesting depth. */
+function assertPayload(value: unknown): void {
+  const stack: [unknown, number][] = [[value, 0]];
   let nodes = 0;
-  while (stack.length > 0) {
-    const current = stack.pop();
-    nodes += 1;
-    if (nodes > MAX_PAYLOAD_NODES) {
-      throw new Error("Payload exceeds the maximum node count");
-    }
-    if (current === null || typeof current !== "object") {
-      continue;
-    }
-    for (const key of Object.keys(current)) {
-      if (DANGEROUS_KEYS.has(key)) {
-        throw new Error(`Prototype pollution attempt detected: ${key}`);
-      }
-      stack.push((current as Record<string, unknown>)[key]);
-    }
-  }
-}
-
-/** Bounded-depth, bounded-size validation of a JSON payload before serialisation. */
-function assertPayloadWithinLimits(value: unknown): void {
-  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
   while (stack.length > 0) {
     const entry = stack.pop();
     if (!entry) {
       break;
     }
-    if (entry.depth > MAX_PAYLOAD_DEPTH) {
+    const [current, depth] = entry;
+    if (depth > 32) {
       throw new Error("Payload exceeds the maximum nesting depth");
     }
-    const current = entry.value;
+    nodes += 1;
+    if (nodes > 50_000) {
+      throw new Error("Payload has too many nodes");
+    }
     if (current === null || typeof current !== "object") {
       continue;
     }
-    if (Array.isArray(current)) {
-      for (const item of current) {
-        stack.push({ value: item, depth: entry.depth + 1 });
+    for (const key of Object.keys(current)) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt detected: ${key}`);
       }
-    } else {
-      for (const key of Object.keys(current)) {
-        stack.push({ value: (current as Record<string, unknown>)[key], depth: entry.depth + 1 });
-      }
+      stack.push([(current as Record<string, unknown>)[key], depth + 1]);
     }
   }
 }
 
-/** Serialise a payload after the pollution/limit guards pass. */
-function serializePayload(body: JsonObject): string {
-  assertNoPrototypePollution(body);
-  assertPayloadWithinLimits(body);
+/** Serialise a payload after the guards pass. */
+function serialize(body: J): string {
+  assertPayload(body);
   const text = JSON.stringify(body);
   if (text === undefined) {
-    throw new Error("Payload is not serialisable");
+    throw new Error("Payload not serialisable");
   }
-  if (text.length > MAX_BODY_BYTES) {
+  if (text.length > 4_194_304) {
     throw new Error("Payload exceeds the maximum size");
   }
   return text;
 }
 
 /** Redact bearer material from anything that can reach an error message. */
-function redactSecrets(message: string, secrets: readonly string[]): string {
-  let out = message;
-  for (const secret of secrets) {
-    if (secret.length > 0) {
-      out = out.split(secret).join("[redacted]");
-    }
-  }
+function redact(message: string, token?: string): string {
+  const out = token ? message.split(token).join("[redacted]") : message;
   return out.replace(/Bearer\s+[^\s,;"']+/gi, "Bearer [redacted]");
 }
 
@@ -426,7 +283,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -449,9 +306,9 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private cachedToken: string | undefined;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private refreshPromise: Promise<string> | undefined;
+  private token: string | undefined;
+  private readonly provider: (() => Promise<string>) | undefined;
+  private pending: Promise<string> | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -461,8 +318,8 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.cachedToken = options.accessToken;
-    this.tokenProvider = options.accessTokenProvider;
+    this.token = options.accessToken;
+    this.provider = options.accessTokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -472,76 +329,74 @@ export class OrchidClient {
 
   /** Drop the cached bearer token so the next request refreshes it. */
   invalidateToken(): void {
-    this.cachedToken = undefined;
+    this.token = undefined;
   }
 
-  /**
-   * Resolve the bearer token. Concurrent callers share one in-flight refresh
-   * so a token refresh race cannot issue duplicate refreshes.
-   */
+  /** Resolve the bearer token, sharing one in-flight refresh between callers. */
   async resolveToken(): Promise<string | undefined> {
-    if (this.tokenProvider === undefined) {
-      return this.cachedToken === undefined ? undefined : sanitizeHeaderValue(this.cachedToken);
+    if (this.provider === undefined) {
+      return this.token === undefined ? undefined : headerValue(this.token);
     }
-    if (this.cachedToken !== undefined) {
-      return sanitizeHeaderValue(this.cachedToken);
+    if (this.token !== undefined) {
+      return headerValue(this.token);
     }
-    if (this.refreshPromise === undefined) {
-      const pending: Promise<string> = this.tokenProvider().then((token) => {
-        this.cachedToken = token;
-        return token;
-      });
-      this.refreshPromise = pending.finally(() => {
-        this.refreshPromise = undefined;
-      });
+    if (this.pending === undefined) {
+      this.pending = this.provider()
+        .then((value) => {
+          this.token = value;
+          return value;
+        })
+        .finally(() => {
+          this.pending = undefined;
+        });
     }
-    const token = await this.refreshPromise;
-    return sanitizeHeaderValue(token);
+    return headerValue(await this.pending);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    if (path.length === 0) {
+  buildUrl(path: string, query?: Q): URL {
+    if (!path) {
       throw new Error("Path must not be empty");
     }
-    if (/[\u0000-\u001f\u007f]/.test(path)) {
+    if (CONTROL.test(path)) {
       throw new Error("Path contains control characters");
     }
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const baseParsed = new URL(base);
-    if (baseParsed.protocol !== "https:" && baseParsed.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${baseParsed.protocol}`);
+    const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    if (baseParsed.username !== "" || baseParsed.password !== "") {
+    if (base.username || base.password) {
       throw new Error("Base URL must not embed credentials");
     }
-    if (baseParsed.search !== "" || baseParsed.hash !== "") {
+    if (base.search || base.hash) {
       throw new Error("Base URL must not contain a query or fragment");
     }
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    if (relative.startsWith("//")) {
+    const rel = path.startsWith("/") ? path : `/${path}`;
+    if (rel.startsWith("//")) {
       throw new Error("Path must not be protocol-relative");
     }
-    for (const segment of relative.split("/")) {
-      const lower = segment.toLowerCase();
-      if (segment === "." || segment === ".." || lower === "%2e" || lower === "%2e%2e" || lower === ".%2e") {
+    for (const part of rel.split("/")) {
+      const l = part.toLowerCase();
+      if (part === "." || part === ".." || l === "%2e" || l === "%2e%2e" || l === ".%2e") {
         throw new Error("Path must not contain traversal segments");
       }
     }
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== baseParsed.origin) {
+    const url = new URL(`${this.baseUrl.replace(/\/$/, "")}${rel}`);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const basePath = baseParsed.pathname.replace(/\/$/, "");
-    if (basePath !== "" && !url.pathname.startsWith(basePath)) {
+    const basePath = base.pathname.replace(/\/$/, "");
+    if (basePath && !url.pathname.startsWith(basePath)) {
       throw new Error("URL path escaped the configured base path (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query ?? {})) {
-      assertSafeQueryKey(key);
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
+      if (!/^[A-Za-z0-9_$.-]+$/.test(key)) {
+        throw new Error("Invalid query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -549,402 +404,242 @@ export class OrchidClient {
     return url;
   }
 
-  private servicePath(scope: ServiceScope): string {
-    const subscription = encodeSegment(scope.subscriptionId);
-    const group = encodeSegment(scope.resourceGroupName);
-    const service = encodeSegment(scope.serviceName);
-    return `/subscriptions/${subscription}/resourceGroups/${group}/providers/Microsoft.ApiManagement/service/${service}`;
+  /** Service-scope path prefix with every parameter encoded. */
+  private sp(s: ServiceScope): string {
+    return `/subscriptions/${segment(s.subscriptionId)}/resourceGroups/${segment(s.resourceGroupName)}/providers/Microsoft.ApiManagement/service/${segment(s.serviceName)}`;
   }
 
-  private productPath(scope: ProductScope): string {
-    return `${this.servicePath(scope)}/products/${encodeSegment(scope.productId)}`;
+  private pp(s: ProductScope): string {
+    return `${this.sp(s)}/products/${segment(s.productId)}`;
   }
 
-  private childPath(scope: ChildScope, collection: string): string {
-    return `${this.productPath(scope)}/${collection}/${encodeSegment(scope.childId)}`;
+  private cp(s: ChildScope, c: string): string {
+    return `${this.pp(s)}/${c}/${segment(s.childId)}`;
   }
 
-  private listQuery(params: ListParams): Record<string, QueryValue> {
-    return {
-      $filter: params.filter,
-      $top: params.top,
-      $skip: params.skip,
-      tags: params.tags,
-      expandGroups: params.expandGroups,
-    };
+  private lq(p: ListParams): Q {
+    return { $filter: p.filter, $top: p.top, $skip: p.skip, tags: p.tags, expandGroups: p.expandGroups };
   }
 
-  /** `GET /products` — lists products of the service instance. */
-  async listProducts(
-    scope: ServiceScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.servicePath(scope)}/products`, this.listQuery(params), options);
+  private async g<T>(path: string, query: Q, o: O): Promise<T> {
+    return this.rq<T>("GET", path, query, o);
   }
 
-  /** `HEAD /products/{productId}` — entity tag of a product. */
-  async getProductEntityTag(scope: ProductScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(this.productPath(scope), options);
+  private async u<T>(path: string, o: O, body?: J, ifMatch?: string): Promise<T> {
+    return this.rq<T>("PUT", path, {}, o, body, { "If-Match": ifMatch });
   }
 
-  /** `GET /products/{productId}` — details of a product. */
-  async getProduct(scope: ProductScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", this.productPath(scope), {}, options);
+  private async pt<T>(path: string, o: O, body: J, ifMatch: string): Promise<T> {
+    return this.rq<T>("PATCH", path, {}, o, body, { "If-Match": ifMatch });
   }
 
-  /** `PUT /products/{productId}` — creates or updates a product. */
-  async createOrUpdateProduct(
-    scope: ProductScope,
-    body: JsonObject,
-    params: { ifMatch?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.productPath(scope), {}, options, body, {
-      "If-Match": params.ifMatch,
-    });
+  private async d(path: string, o: O, ifMatch: string, query: Q = {}): Promise<void> {
+    return this.rq<void>("DELETE", path, query, o, undefined, { "If-Match": ifMatch });
   }
 
-  /** `PATCH /products/{productId}` — updates an existing product. */
-  async updateProduct(
-    scope: ProductScope,
-    body: JsonObject,
-    params: { ifMatch: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", this.productPath(scope), {}, options, body, {
-      "If-Match": params.ifMatch,
-    });
+  private async h(path: string, o: O): Promise<ET> {
+    const r = await this.sd("HEAD", path, {}, o, undefined, {});
+    return { exists: r.status === 200 || r.status === 204, etag: r.headers.get("ETag"), status: r.status };
   }
 
-  /** `DELETE /products/{productId}` — deletes a product. */
+  /** `GET /products` */
+  async listProducts(s: ServiceScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.sp(s)}/products`, this.lq(p), o);
+  }
+  /** `HEAD /products/{productId}` */
+  async getProductEntityTag(s: ProductScope, o: O = {}): Promise<ET> {
+    return this.h(this.pp(s), o);
+  }
+  /** `GET /products/{productId}` */
+  async getProduct(s: ProductScope, o: O = {}): Promise<J> {
+    return this.g(this.pp(s), {}, o);
+  }
+  /** `PUT /products/{productId}` */
+  async createOrUpdateProduct(s: ProductScope, body: J, p: { ifMatch?: string } = {}, o: O = {}): Promise<J> {
+    return this.u(this.pp(s), o, body, p.ifMatch);
+  }
+  /** `PATCH /products/{productId}` */
+  async updateProduct(s: ProductScope, body: J, p: { ifMatch: string }, o: O = {}): Promise<J> {
+    return this.pt(this.pp(s), o, body, p.ifMatch);
+  }
+  /** `DELETE /products/{productId}` */
   async deleteProduct(
-    scope: ProductScope,
-    params: { ifMatch: string; deleteSubscriptions?: boolean },
-    options: RequestOptions = {}
+    s: ProductScope,
+    p: { ifMatch: string; deleteSubscriptions?: boolean },
+    o: O = {}
   ): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.productPath(scope),
-      { deleteSubscriptions: params.deleteSubscriptions },
-      options,
-      undefined,
-      { "If-Match": params.ifMatch }
-    );
+    await this.d(this.pp(s), o, p.ifMatch, { deleteSubscriptions: p.deleteSubscriptions });
+  }
+  /** `GET /products/{productId}/apis` */
+  async listProductApis(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/apis`, this.lq(p), o);
+  }
+  /** `HEAD /products/{productId}/apis/{apiId}` */
+  async checkProductApiExists(s: ChildScope, o: O = {}): Promise<ET> {
+    return this.h(this.cp(s, "apis"), o);
+  }
+  /** `PUT /products/{productId}/apis/{apiId}` */
+  async addApiToProduct(s: ChildScope, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "apis"), o);
+  }
+  /** `DELETE /products/{productId}/apis/{apiId}` */
+  async removeApiFromProduct(s: ChildScope, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "apis"), o, "");
+  }
+  /** `GET /products/{productId}/groups` */
+  async listProductGroups(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/groups`, this.lq(p), o);
+  }
+  /** `HEAD /products/{productId}/groups/{groupId}` */
+  async checkProductGroupExists(s: ChildScope, o: O = {}): Promise<ET> {
+    return this.h(this.cp(s, "groups"), o);
+  }
+  /** `PUT /products/{productId}/groups/{groupId}` */
+  async addGroupToProduct(s: ChildScope, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "groups"), o);
+  }
+  /** `DELETE /products/{productId}/groups/{groupId}` */
+  async removeGroupFromProduct(s: ChildScope, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "groups"), o, "");
+  }
+  /** `GET /products/{productId}/subscriptions` */
+  async listProductSubscriptions(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/subscriptions`, this.lq(p), o);
+  }
+  /** `GET /products/{productId}/policies` */
+  async listProductPolicies(s: ProductScope, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/policies`, {}, o);
+  }
+  /** `HEAD /products/{productId}/policies/{policyId}` */
+  async getProductPolicyEntityTag(s: ChildScope, o: O = {}): Promise<ET> {
+    return this.h(this.cp(s, "policies"), o);
+  }
+  /** `GET /products/{productId}/policies/{policyId}` */
+  async getProductPolicy(s: ChildScope, p: { format?: string } = {}, o: O = {}): Promise<J> {
+    return this.g(this.cp(s, "policies"), { format: p.format }, o);
+  }
+  /** `PUT /products/{productId}/policies/{policyId}` */
+  async createOrUpdateProductPolicy(s: ChildScope, body: J, p: { ifMatch?: string } = {}, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "policies"), o, body, p.ifMatch);
+  }
+  /** `DELETE /products/{productId}/policies/{policyId}` */
+  async deleteProductPolicy(s: ChildScope, p: { ifMatch: string }, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "policies"), o, p.ifMatch);
+  }
+  /** `GET /products/{productId}/tags` */
+  async listProductTags(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/tags`, this.lq(p), o);
+  }
+  /** `HEAD /products/{productId}/tags/{tagId}` */
+  async getProductTagEntityState(s: ChildScope, o: O = {}): Promise<ET> {
+    return this.h(this.cp(s, "tags"), o);
+  }
+  /** `GET /products/{productId}/tags/{tagId}` */
+  async getProductTag(s: ChildScope, o: O = {}): Promise<J> {
+    return this.g(this.cp(s, "tags"), {}, o);
+  }
+  /** `PUT /products/{productId}/tags/{tagId}` */
+  async assignTagToProduct(s: ChildScope, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "tags"), o);
+  }
+  /** `DELETE /products/{productId}/tags/{tagId}` */
+  async detachTagFromProduct(s: ChildScope, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "tags"), o, "");
+  }
+  /** `HEAD /products/{productId}/wikis/default` */
+  async getProductWikiEntityTag(s: ProductScope, o: O = {}): Promise<ET> {
+    return this.h(`${this.pp(s)}/wikis/default`, o);
+  }
+  /** `GET /products/{productId}/wikis/default` */
+  async getProductWiki(s: ProductScope, o: O = {}): Promise<J> {
+    return this.g(`${this.pp(s)}/wikis/default`, {}, o);
+  }
+  /** `PUT /products/{productId}/wikis/default` */
+  async createOrUpdateProductWiki(s: ProductScope, body: J, p: { ifMatch?: string } = {}, o: O = {}): Promise<J> {
+    return this.u(`${this.pp(s)}/wikis/default`, o, body, p.ifMatch);
+  }
+  /** `PATCH /products/{productId}/wikis/default` */
+  async updateProductWiki(s: ProductScope, body: J, p: { ifMatch: string }, o: O = {}): Promise<J> {
+    return this.pt(`${this.pp(s)}/wikis/default`, o, body, p.ifMatch);
+  }
+  /** `DELETE /products/{productId}/wikis/default` */
+  async deleteProductWiki(s: ProductScope, p: { ifMatch: string }, o: O = {}): Promise<void> {
+    await this.d(`${this.pp(s)}/wikis/default`, o, p.ifMatch);
+  }
+  /** `GET /products/{productId}/wikis` */
+  async listProductWikis(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/wikis`, this.lq(p), o);
+  }
+  /** `GET /products/{productId}/apiLinks` */
+  async listProductApiLinks(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/apiLinks`, this.lq(p), o);
+  }
+  /** `GET /products/{productId}/apiLinks/{apiLinkId}` */
+  async getProductApiLink(s: ChildScope, o: O = {}): Promise<J> {
+    return this.g(this.cp(s, "apiLinks"), {}, o);
+  }
+  /** `PUT /products/{productId}/apiLinks/{apiLinkId}` */
+  async createOrUpdateProductApiLink(s: ChildScope, body: J, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "apiLinks"), o, body);
+  }
+  /** `DELETE /products/{productId}/apiLinks/{apiLinkId}` */
+  async deleteProductApiLink(s: ChildScope, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "apiLinks"), o, "");
+  }
+  /** `GET /products/{productId}/groupLinks` */
+  async listProductGroupLinks(s: ProductScope, p: ListParams = {}, o: O = {}): Promise<PG> {
+    return this.g(`${this.pp(s)}/groupLinks`, this.lq(p), o);
+  }
+  /** `GET /products/{productId}/groupLinks/{groupLinkId}` */
+  async getProductGroupLink(s: ChildScope, o: O = {}): Promise<J> {
+    return this.g(this.cp(s, "groupLinks"), {}, o);
+  }
+  /** `PUT /products/{productId}/groupLinks/{groupLinkId}` */
+  async createOrUpdateProductGroupLink(s: ChildScope, body: J, o: O = {}): Promise<J> {
+    return this.u(this.cp(s, "groupLinks"), o, body);
+  }
+  /** `DELETE /products/{productId}/groupLinks/{groupLinkId}` */
+  async deleteProductGroupLink(s: ChildScope, o: O = {}): Promise<void> {
+    await this.d(this.cp(s, "groupLinks"), o, "");
   }
 
-  /** `GET /products/{productId}/apis` — APIs associated with a product. */
-  async listProductApis(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.productPath(scope)}/apis`, this.listQuery(params), options);
+  private async rq<T>(method: string, path: string, query: Q, o: O, body?: J, extra: HeaderMap = {}): Promise<T> {
+    const response = await this.sd(method, path, query, o, body, extra);
+    return parseBody(await response.text(), response.ok) as T;
   }
 
-  /** `HEAD /products/{productId}/apis/{apiId}` — checks the API association. */
-  async checkProductApiExists(scope: ChildScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(this.childPath(scope, "apis"), options);
-  }
-
-  /** `PUT /products/{productId}/apis/{apiId}` — adds an API to the product. */
-  async addApiToProduct(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "apis"), {}, options);
-  }
-
-  /** `DELETE /products/{productId}/apis/{apiId}` — removes an API from the product. */
-  async removeApiFromProduct(scope: ChildScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "apis"), {}, options);
-  }
-
-  /** `GET /products/{productId}/groups` — groups associated with a product. */
-  async listProductGroups(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.productPath(scope)}/groups`, this.listQuery(params), options);
-  }
-
-  /** `HEAD /products/{productId}/groups/{groupId}` — checks the group association. */
-  async checkProductGroupExists(scope: ChildScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(this.childPath(scope, "groups"), options);
-  }
-
-  /** `PUT /products/{productId}/groups/{groupId}` — associates a group with the product. */
-  async addGroupToProduct(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "groups"), {}, options);
-  }
-
-  /** `DELETE /products/{productId}/groups/{groupId}` — disassociates a group from the product. */
-  async removeGroupFromProduct(scope: ChildScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "groups"), {}, options);
-  }
-
-  /** `GET /products/{productId}/subscriptions` — subscriptions to a product. */
-  async listProductSubscriptions(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>(
-      "GET",
-      `${this.productPath(scope)}/subscriptions`,
-      this.listQuery(params),
-      options
-    );
-  }
-
-  /** `GET /products/{productId}/policies` — policy configurations at the product level. */
-  async listProductPolicies(scope: ProductScope, options: RequestOptions = {}): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.productPath(scope)}/policies`, {}, options);
-  }
-
-  /** `HEAD /products/{productId}/policies/{policyId}` — entity tag of a product policy. */
-  async getProductPolicyEntityTag(scope: ChildScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(this.childPath(scope, "policies"), options);
-  }
-
-  /** `GET /products/{productId}/policies/{policyId}` — a product policy. */
-  async getProductPolicy(
-    scope: ChildScope,
-    params: { format?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", this.childPath(scope, "policies"), { format: params.format }, options);
-  }
-
-  /** `PUT /products/{productId}/policies/{policyId}` — creates or updates a product policy. */
-  async createOrUpdateProductPolicy(
-    scope: ChildScope,
-    body: JsonObject,
-    params: { ifMatch?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "policies"), {}, options, body, {
-      "If-Match": params.ifMatch,
-    });
-  }
-
-  /** `DELETE /products/{productId}/policies/{policyId}` — deletes a product policy. */
-  async deleteProductPolicy(
-    scope: ChildScope,
-    params: { ifMatch: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "policies"), {}, options, undefined, {
-      "If-Match": params.ifMatch,
-    });
-  }
-
-  /** `GET /products/{productId}/tags` — tags associated with a product. */
-  async listProductTags(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.productPath(scope)}/tags`, this.listQuery(params), options);
-  }
-
-  /** `HEAD /products/{productId}/tags/{tagId}` — entity state of a product tag. */
-  async getProductTagEntityState(scope: ChildScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(this.childPath(scope, "tags"), options);
-  }
-
-  /** `GET /products/{productId}/tags/{tagId}` — a tag associated with a product. */
-  async getProductTag(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", this.childPath(scope, "tags"), {}, options);
-  }
-
-  /** `PUT /products/{productId}/tags/{tagId}` — assigns a tag to a product. */
-  async assignTagToProduct(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "tags"), {}, options);
-  }
-
-  /** `DELETE /products/{productId}/tags/{tagId}` — detaches a tag from a product. */
-  async detachTagFromProduct(scope: ChildScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "tags"), {}, options);
-  }
-
-  /** `HEAD /products/{productId}/wikis/default` — entity tag of the product wiki. */
-  async getProductWikiEntityTag(scope: ProductScope, options: RequestOptions = {}): Promise<EntityTagResult> {
-    return this.head(`${this.productPath(scope)}/wikis/default`, options);
-  }
-
-  /** `GET /products/{productId}/wikis/default` — the product wiki. */
-  async getProductWiki(scope: ProductScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `${this.productPath(scope)}/wikis/default`, {}, options);
-  }
-
-  /** `PUT /products/{productId}/wikis/default` — creates or updates the product wiki. */
-  async createOrUpdateProductWiki(
-    scope: ProductScope,
-    body: JsonObject,
-    params: { ifMatch?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", `${this.productPath(scope)}/wikis/default`, {}, options, body, {
-      "If-Match": params.ifMatch,
-    });
-  }
-
-  /** `PATCH /products/{productId}/wikis/default` — updates the product wiki. */
-  async updateProductWiki(
-    scope: ProductScope,
-    body: JsonObject,
-    params: { ifMatch: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", `${this.productPath(scope)}/wikis/default`, {}, options, body, {
-      "If-Match": params.ifMatch,
-    });
-  }
-
-  /** `DELETE /products/{productId}/wikis/default` — deletes the product wiki. */
-  async deleteProductWiki(
-    scope: ProductScope,
-    params: { ifMatch: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>("DELETE", `${this.productPath(scope)}/wikis/default`, {}, options, undefined, {
-      "If-Match": params.ifMatch,
-    });
-  }
-
-  /** `GET /products/{productId}/wikis` — collection of wikis of a product. */
-  async listProductWikis(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>("GET", `${this.productPath(scope)}/wikis`, this.listQuery(params), options);
-  }
-
-  /** `GET /products/{productId}/apiLinks` — API links associated with a product. */
-  async listProductApiLinks(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>(
-      "GET",
-      `${this.productPath(scope)}/apiLinks`,
-      this.listQuery(params),
-      options
-    );
-  }
-
-  /** `GET /products/{productId}/apiLinks/{apiLinkId}` — a single product API link. */
-  async getProductApiLink(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", this.childPath(scope, "apiLinks"), {}, options);
-  }
-
-  /** `PUT /products/{productId}/apiLinks/{apiLinkId}` — creates or updates a product API link. */
-  async createOrUpdateProductApiLink(
-    scope: ChildScope,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "apiLinks"), {}, options, body);
-  }
-
-  /** `DELETE /products/{productId}/apiLinks/{apiLinkId}` — deletes a product API link. */
-  async deleteProductApiLink(scope: ChildScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "apiLinks"), {}, options);
-  }
-
-  /** `GET /products/{productId}/groupLinks` — group links associated with a product. */
-  async listProductGroupLinks(
-    scope: ProductScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<PagedCollection> {
-    return this.request<PagedCollection>(
-      "GET",
-      `${this.productPath(scope)}/groupLinks`,
-      this.listQuery(params),
-      options
-    );
-  }
-
-  /** `GET /products/{productId}/groupLinks/{groupLinkId}` — a single product group link. */
-  async getProductGroupLink(scope: ChildScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", this.childPath(scope, "groupLinks"), {}, options);
-  }
-
-  /** `PUT /products/{productId}/groupLinks/{groupLinkId}` — creates or updates a product group link. */
-  async createOrUpdateProductGroupLink(
-    scope: ChildScope,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", this.childPath(scope, "groupLinks"), {}, options, body);
-  }
-
-  /** `DELETE /products/{productId}/groupLinks/{groupLinkId}` — deletes a product group link. */
-  async deleteProductGroupLink(scope: ChildScope, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", this.childPath(scope, "groupLinks"), {}, options);
-  }
-
-  private async head(path: string, options: RequestOptions): Promise<EntityTagResult> {
-    const response = await this.send("HEAD", path, {}, options, undefined, {});
-    return {
-      exists: response.status === 200 || response.status === 204,
-      etag: response.headers.get("ETag"),
-      status: response.status,
-    };
-  }
-
-  private async request<T>(
+  private async sd(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions,
-    body?: JsonObject,
-    extraHeaders: Record<string, string | undefined> = {}
-  ): Promise<T> {
-    const response = await this.send(method, path, query, options, body, extraHeaders);
-    const text = await response.text();
-    return parseBody(text, response.ok) as T;
-  }
-
-  private async send(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions,
-    body: JsonObject | undefined,
-    extraHeaders: Record<string, string | undefined>
+    query: Q,
+    o: O,
+    body: J | undefined,
+    extra: HeaderMap
   ): Promise<Response> {
     const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : serializePayload(body);
-    let lastError: unknown = null;
+    const payload = body === undefined ? undefined : serialize(body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       let token: string | undefined;
       try {
         token = await this.resolveToken();
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
+        for (const [key, value] of Object.entries({ ...this.headers, ...extra })) {
           if (value !== undefined) {
-            headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+            headers.set(headerName(key), headerValue(value));
           }
         }
         headers.set("Accept", "application/json");
-        if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        if (token) {
+          headers.set("Authorization", `Bearer ${headerValue(token)}`);
         }
-        if (payload !== undefined) {
+        if (payload) {
           headers.set("Content-Type", "application/json");
         }
-
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal, body: payload });
         if (response.ok) {
           return response;
@@ -952,56 +647,31 @@ export class OrchidClient {
         if (response.status === 401) {
           this.invalidateToken();
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Math.min(Number(response.headers.get("Retry-After") ?? "0") * 1000, 2_000);
+          await sleep(retryAfter > 0 ? retryAfter : this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const text = await response.text();
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, token === undefined ? [] : [token]),
+          redact(`HTTP ${response.status} for ${method} ${path}`, token),
           response.status,
-          parseBody(text, false)
+          parseBody(await response.text(), false)
         );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw this.redactError(error, token);
+        const message = error instanceof Error ? redact(error.message, token) : "";
+        throw error instanceof Error && message === error.message ? error : new Error(message || "Request failed");
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw this.redactError(lastError, undefined);
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  /** Re-throw an error with any bearer material scrubbed from its message. */
-  private redactError(error: unknown, token: string | undefined): Error {
-    const secrets = token === undefined ? [] : [token];
-    if (error instanceof Error) {
-      const message = redactSecrets(error.message, secrets);
-      if (message === error.message) {
-        return error;
-      }
-      const copy = new Error(message);
-      copy.name = error.name;
-      return copy;
-    }
-    return new Error("Request failed");
   }
 }
 
