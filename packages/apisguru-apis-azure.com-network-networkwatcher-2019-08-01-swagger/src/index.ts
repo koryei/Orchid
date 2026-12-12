@@ -1,8 +1,9 @@
-export { isAborted } from "./abort";
+export { isAborted } from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/abort";
 
-export { ApiError, OrchidClient, SDK_ENDPOINTS, createClient } from "./client";
+export { ApiError, OrchidClient, SDK_ENDPOINTS, createClient } from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/client";
 
-export * from "./types";
+export * from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/types";
+export * from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/models";
 
 export {
   MCP_SERVER,
@@ -16,7 +17,7 @@ export {
   type McpTextContent,
   type McpTool,
   type McpToolResult,
-} from "./mcp";
+} from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/mcp";
 
 export {
   MAX_HEADER_VALUE_LENGTH,
@@ -33,4 +34,4 @@ export {
   redactValue,
   sanitizeHeaderValue,
   validateBaseUrl,
-} from "./security";
+} from "@factory/core/kits/apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger/security";
