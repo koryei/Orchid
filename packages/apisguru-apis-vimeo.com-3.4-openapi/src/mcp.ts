@@ -3,10 +3,12 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link VimeoClient}.
+ * All untrusted tool arguments are bounded and sanitised before use.
  */
 import { z } from "zod";
 import { SDK_ENDPOINTS, VimeoClient } from "./client";
-import type { PathParams, Query, QueryValue } from "./types";
+import { assertSafeJson, assertSafeKey, assertSafePathSegment, isSafeKey, sanitizeQuery } from "./security";
+import type { PathParams, Query } from "./types";
 
 /** A single MCP tool exposing one Vimeo API operation. */
 export interface McpTool {
@@ -22,7 +24,7 @@ const TEMPLATE_VAR = /\{([^}]+)\}/g;
 
 const pathParamValue = z.union([z.string().min(1).max(256), z.number(), z.boolean()]);
 
-const queryValue = z.union([z.string(), z.number(), z.boolean()]);
+const queryValue = z.union([z.string().max(2048), z.number(), z.boolean()]);
 
 const querySchema = z.record(z.string().min(1).max(128), queryValue).optional();
 
@@ -40,6 +42,23 @@ export function pathTemplateParams(pathTemplate: string): string[] {
   return names;
 }
 
+/**
+ * Rejects prototype-polluting keys in raw tool arguments before Zod copies
+ * them, because copying `__proto__` through object assignment would mutate the
+ * parsed object's prototype instead of creating an own property.
+ */
+function assertSafeInput(args: unknown): void {
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return;
+  for (const [key, value] of Object.entries(args as Record<string, unknown>)) {
+    assertSafeKey(key);
+    if (key === "query" && value !== null && typeof value === "object" && !Array.isArray(value)) {
+      for (const queryKey of Object.keys(value as Record<string, unknown>)) {
+        assertSafeKey(queryKey);
+      }
+    }
+  }
+}
+
 function toPrimitive(value: unknown): string | number | boolean | undefined {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
@@ -52,6 +71,7 @@ function collectPathParams(names: readonly string[], parsed: Record<string, unkn
   for (const name of names) {
     const value = toPrimitive(parsed[name]);
     if (value !== undefined) {
+      assertSafePathSegment(String(value));
       params[name] = value;
     }
   }
@@ -59,19 +79,7 @@ function collectPathParams(names: readonly string[], parsed: Record<string, unkn
 }
 
 function collectQuery(raw: unknown): Query | undefined {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    return undefined;
-  }
-  const query: Query = {};
-  let seen = false;
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    const primitive = toPrimitive(value);
-    if (primitive !== undefined) {
-      query[key] = primitive as QueryValue;
-      seen = true;
-    }
-  }
-  return seen ? query : undefined;
+  return sanitizeQuery(raw);
 }
 
 /**
@@ -93,7 +101,9 @@ function defineTool(operation: { method: string; path: string; operationId: stri
     path: operation.path,
     inputSchema,
     handler: async (args: unknown, client: VimeoClient): Promise<unknown> => {
+      assertSafeInput(args);
       const parsed = inputSchema.parse(args) as Record<string, unknown>;
+      if (parsed.body !== undefined) assertSafeJson(parsed.body);
       return client.request<unknown>(operation.method, operation.path, {
         pathParams: collectPathParams(paramNames, parsed),
         query: collectQuery(parsed.query),
@@ -127,9 +137,10 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
  * Throws when the tool is unknown or the arguments fail schema validation.
  */
 export async function callMcpTool(name: string, args: unknown, client: VimeoClient): Promise<unknown> {
+  if (!isSafeKey(name)) throw new Error("Unknown MCP tool name rejected");
   const tool = MCP_TOOLS_BY_NAME.get(name);
   if (!tool) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${name.slice(0, 64)}`);
   }
   return tool.handler(args, client);
 }
