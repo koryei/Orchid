@@ -1,6 +1,8 @@
-import { PART_1, type EndpointRow } from "./part-1";
+import { expandRows } from "@factory/core/kits/apisguru-apis-azure.com-compute-2015-06-15-swagger/arm-client";
+import type { OperationRow } from "@factory/core/kits/apisguru-apis-azure.com-compute-2015-06-15-swagger/types";
+import { PART_1 } from "./part-1";
 
-export type { EndpointRow };
+export type { OperationRow };
 
 const ARM = "/subscriptions/{subscriptionId}";
 const COMPUTE = `${ARM}/providers/Microsoft.Compute`;
@@ -17,6 +19,4 @@ export const BASES: Record<string, string> = {
 };
 
 /** Every operation of the Compute API, in OpenAPI document order. */
-export const ROWS: readonly EndpointRow[] = PART_1.map(
-  ([method, path, operationId, name]) => [method, BASES[path[0] ?? ""] + path.slice(1), operationId, name] as const
-);
+export const ROWS: readonly OperationRow[] = expandRows([PART_1], BASES);

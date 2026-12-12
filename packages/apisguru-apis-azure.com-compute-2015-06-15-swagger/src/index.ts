@@ -31,7 +31,7 @@ export {
   type OperationStatusResponse,
   type QueryValue,
   type RequestOptions,
-  type Resource,
+  type ResourceEnvelope,
   type Usage,
   type VirtualMachine,
   type VirtualMachineExtension,

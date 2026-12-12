@@ -1,13 +1,13 @@
+import type { OperationRow } from "@factory/core/kits/apisguru-apis-azure.com-compute-2015-06-15-swagger/types";
+
 /**
  * One operation row: `[method, path, operationId, sdk method name]`.
  *
- * The path starts with a single-letter base code (see `BASES` in
- * `./index.ts`); everything after it is appended to that shared prefix, which
- * keeps the table short and the bundle small.
+ * The path starts with a single-letter base code (see `BASES`); everything
+ * after it is appended to that shared prefix, which keeps the table short and
+ * the bundle small.
  */
-export type EndpointRow = readonly [string, string, string, string];
-
-export const PART_1: readonly EndpointRow[] = [
+export const PART_1: readonly OperationRow[] = [
   ["GET", "L/publishers", "VirtualMachineImages_ListPublishers", "listPublishers"],
   ["GET", "I/vmextension/types", "VirtualMachineExtensionImages_ListTypes", "listExtensionTypes"],
   ["GET", "I/vmextension/types/{type}/versions", "VirtualMachineExtensionImages_ListVersions", "listExtensionVersions"],
