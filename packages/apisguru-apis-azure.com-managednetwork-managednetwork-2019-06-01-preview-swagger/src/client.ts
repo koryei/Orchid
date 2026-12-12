@@ -242,62 +242,57 @@ export interface ScopeAssignmentListParams extends ListParams {
   readonly scope: string;
 }
 
+const A = "/providers/Microsoft.ManagedNetwork";
+const S = "/subscriptions/{subscriptionId}";
+const R = `${S}/resourceGroups/{resourceGroupName}`;
+const N = `${R}${A}/managedNetworks`;
+const M = `${N}/{managedNetworkName}`;
+const G = `${M}/managedNetworkGroups`;
+const GG = `${G}/{managedNetworkGroupName}`;
+const P = `${M}/managedNetworkPeeringPolicies`;
+const PP = `${P}/{managedNetworkPeeringPolicyName}`;
+const C = `/{scope}${A}/scopeAssignments`;
+const CC = `${C}/{scopeAssignmentName}`;
+const OPS = `${A}/operations`;
+const NS = `${S}${A}/managedNetworks`;
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-06-01";
 const MAX_PAGE_SIZE = 20;
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN = new Set<string>(["__proto__", "constructor", "prototype"]);
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const MAX_BODY_DEPTH = 64;
 const TOKEN_PLACEHOLDER = "[redacted]";
 
-const OPERATIONS_PATH = "/providers/Microsoft.ManagedNetwork/operations";
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}";
-const RESOURCE_GROUP_PATH = `${SUBSCRIPTION_PATH}/resourceGroups/{resourceGroupName}`;
-const NETWORKS_SUBSCRIPTION_PATH = `${SUBSCRIPTION_PATH}/providers/Microsoft.ManagedNetwork/managedNetworks`;
-const NETWORKS_RESOURCE_GROUP_PATH = `${RESOURCE_GROUP_PATH}/providers/Microsoft.ManagedNetwork/managedNetworks`;
-const NETWORK_PATH = `${NETWORKS_RESOURCE_GROUP_PATH}/{managedNetworkName}`;
-const GROUPS_PATH = `${NETWORK_PATH}/managedNetworkGroups`;
-const GROUP_PATH = `${GROUPS_PATH}/{managedNetworkGroupName}`;
-const PEERINGS_PATH = `${NETWORK_PATH}/managedNetworkPeeringPolicies`;
-const PEERING_PATH = `${PEERINGS_PATH}/{managedNetworkPeeringPolicyName}`;
-const SCOPES_PATH = "/{scope}/providers/Microsoft.ManagedNetwork/scopeAssignments";
-const SCOPE_PATH = `${SCOPES_PATH}/{scopeAssignmentName}`;
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", OPS, "Operations_List"],
+  ["GET", NS, "ManagedNetworks_ListBySubscription"],
+  ["GET", N, "ManagedNetworks_ListByResourceGroup"],
+  ["DELETE", M, "ManagedNetworks_Delete"],
+  ["GET", M, "ManagedNetworks_Get"],
+  ["PATCH", M, "ManagedNetworks_Update"],
+  ["PUT", M, "ManagedNetworks_CreateOrUpdate"],
+  ["GET", G, "ManagedNetworkGroups_ListByManagedNetwork"],
+  ["DELETE", GG, "ManagedNetworkGroups_Delete"],
+  ["GET", GG, "ManagedNetworkGroups_Get"],
+  ["PUT", GG, "ManagedNetworkGroups_CreateOrUpdate"],
+  ["GET", P, "ManagedNetworkPeeringPolicies_ListByManagedNetwork"],
+  ["DELETE", PP, "ManagedNetworkPeeringPolicies_Delete"],
+  ["GET", PP, "ManagedNetworkPeeringPolicies_Get"],
+  ["PUT", PP, "ManagedNetworkPeeringPolicies_CreateOrUpdate"],
+  ["GET", C, "ScopeAssignments_List"],
+  ["DELETE", CC, "ScopeAssignments_Delete"],
+  ["GET", CC, "ScopeAssignments_Get"],
+  ["PUT", CC, "ScopeAssignments_CreateOrUpdate"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: OPERATIONS_PATH, operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: NETWORKS_SUBSCRIPTION_PATH,
-    operationId: "ManagedNetworks_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: NETWORKS_RESOURCE_GROUP_PATH,
-    operationId: "ManagedNetworks_ListByResourceGroup",
-  },
-  { method: "DELETE", path: NETWORK_PATH, operationId: "ManagedNetworks_Delete" },
-  { method: "GET", path: NETWORK_PATH, operationId: "ManagedNetworks_Get" },
-  { method: "PATCH", path: NETWORK_PATH, operationId: "ManagedNetworks_Update" },
-  { method: "PUT", path: NETWORK_PATH, operationId: "ManagedNetworks_CreateOrUpdate" },
-  { method: "GET", path: GROUPS_PATH, operationId: "ManagedNetworkGroups_ListByManagedNetwork" },
-  { method: "DELETE", path: GROUP_PATH, operationId: "ManagedNetworkGroups_Delete" },
-  { method: "GET", path: GROUP_PATH, operationId: "ManagedNetworkGroups_Get" },
-  { method: "PUT", path: GROUP_PATH, operationId: "ManagedNetworkGroups_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: PEERINGS_PATH,
-    operationId: "ManagedNetworkPeeringPolicies_ListByManagedNetwork",
-  },
-  { method: "DELETE", path: PEERING_PATH, operationId: "ManagedNetworkPeeringPolicies_Delete" },
-  { method: "GET", path: PEERING_PATH, operationId: "ManagedNetworkPeeringPolicies_Get" },
-  { method: "PUT", path: PEERING_PATH, operationId: "ManagedNetworkPeeringPolicies_CreateOrUpdate" },
-  { method: "GET", path: SCOPES_PATH, operationId: "ScopeAssignments_List" },
-  { method: "DELETE", path: SCOPE_PATH, operationId: "ScopeAssignments_Delete" },
-  { method: "GET", path: SCOPE_PATH, operationId: "ScopeAssignments_Get" },
-  { method: "PUT", path: SCOPE_PATH, operationId: "ScopeAssignments_CreateOrUpdate" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -312,11 +307,8 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Rejects a header value containing CR/LF (or a NUL) so a caller cannot inject
- * extra header lines or split the request.
- */
-function sanitizeHeaderValue(value: string): string {
+/** Rejects CR/LF (and NUL) so a value cannot inject an extra header line. */
+function headerValue(value: string): string {
   if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -324,15 +316,24 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 /** Rejects a header name that is not a plain RFC 7230 token. */
-function sanitizeHeaderName(name: string): string {
+function headerName(name: string): string {
   if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
     throw new Error("Invalid header name");
   }
   return name;
 }
 
-/** Rejects dot segments, encoded dot segments and encoded slashes in a path value. */
-function assertNoTraversal(value: string, label: string): void {
+/**
+ * Rejects control characters, dot segments, encoded dot segments and encoded
+ * slashes so a path parameter cannot escape its ARM tree position.
+ */
+function safeSegment(value: string, label: string): string {
+  if (value.length === 0) {
+    throw new Error(`Missing required path parameter: ${label}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in ${label}`);
+  }
   const lowered = value.toLowerCase();
   if (
     lowered.includes("..") ||
@@ -343,17 +344,7 @@ function assertNoTraversal(value: string, label: string): void {
   ) {
     throw new Error(`Invalid path traversal segment in ${label}`);
   }
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error(`Invalid control character in ${label}`);
-  }
-  assertNoTraversal(value, label);
-  return encodeURIComponent(value);
+  return value;
 }
 
 /**
@@ -372,7 +363,7 @@ function sanitizeScope(value: string): string {
   if (/[\\?#]/.test(trimmed)) {
     throw new Error("Invalid character in scope");
   }
-  assertNoTraversal(trimmed, "scope");
+  safeSegment(trimmed, "scope");
   for (const segment of trimmed.split("/")) {
     if (segment === ".." || segment === ".") {
       throw new Error("Invalid path traversal segment in scope");
@@ -381,13 +372,14 @@ function sanitizeScope(value: string): string {
   return trimmed;
 }
 
-function fillPath(template: string, params: Record<string, string>): string {
+function fillPath(template: string, params: object): string {
+  const source = params as Record<string, unknown>;
   return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match: string, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
+    const value = source[name];
+    if (typeof value !== "string") {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return name === "scope" ? sanitizeScope(value) : encodeSegment(value, name);
+    return name === "scope" ? sanitizeScope(value) : encodeURIComponent(safeSegment(value, name));
   });
 }
 
@@ -395,13 +387,13 @@ function fillPath(template: string, params: Record<string, string>): string {
  * Rejects `__proto__`, `constructor` and `prototype` keys anywhere in a parsed
  * JSON document so a payload can never pollute an object prototype.
  */
-function scanForbiddenKeys(value: unknown, depth = 0): void {
+function scanForbidden(value: unknown, depth = 0): void {
   if (depth > MAX_BODY_DEPTH) {
     throw new ApiError("Response body nesting too deep", 0, undefined);
   }
   if (Array.isArray(value)) {
     for (const item of value) {
-      scanForbiddenKeys(item, depth + 1);
+      scanForbidden(item, depth + 1);
     }
     return;
   }
@@ -409,10 +401,10 @@ function scanForbiddenKeys(value: unknown, depth = 0): void {
     return;
   }
   for (const key of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(key)) {
+    if (FORBIDDEN.has(key)) {
       throw new ApiError("Prototype pollution key rejected", 0, undefined);
     }
-    scanForbiddenKeys((value as Record<string, unknown>)[key], depth + 1);
+    scanForbidden((value as Record<string, unknown>)[key], depth + 1);
   }
 }
 
@@ -438,16 +430,28 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-  scanForbiddenKeys(parsed);
+  scanForbidden(parsed);
   return parsed;
 }
 
-function listQuery(params: ListParams): Record<string, QueryValue> {
+interface CallParams {
+  readonly apiVersion?: string;
+  readonly top?: number;
+  readonly skiptoken?: string;
+}
+
+/** `api-version` plus, for list operations, the validated paging parameters. */
+function opQuery(params: CallParams, version: string, list: boolean): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = { "api-version": params.apiVersion ?? version };
   const top = params.top;
   if (top !== undefined && (!Number.isInteger(top) || top < 1 || top > MAX_PAGE_SIZE)) {
     throw new Error(`$top must be an integer between 1 and ${MAX_PAGE_SIZE}`);
   }
-  return { "$top": top, "$skiptoken": params.skiptoken };
+  if (list) {
+    query["$top"] = top;
+    query["$skiptoken"] = params.skiptoken;
+  }
+  return query;
 }
 
 /**
@@ -459,30 +463,29 @@ function listQuery(params: ListParams): Record<string, QueryValue> {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly version: string;
+  private readonly token: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.version = options.apiVersion ?? API_VERSION;
+    this.token = options.accessToken;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -493,7 +496,7 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN.has(key)) {
         throw new Error(`Invalid query parameter name: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -505,7 +508,7 @@ export class OrchidClient {
 
   /** Redact the configured access token from an arbitrary message. */
   redact(message: string): string {
-    const token = this.accessToken;
+    const token = this.token;
     if (token === undefined || token.length === 0) {
       return message;
     }
@@ -513,281 +516,161 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.ManagedNetwork/operations` — list provider operations. */
-  async operationsList(
+  operationsList(
     params: { apiVersion?: string } = {},
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      OPERATIONS_PATH,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("GET", OPS, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/.../managedNetworks` — list Managed Networks. */
-  async managedNetworksListBySubscription(
+  managedNetworksListBySubscription(
     params: SubscriptionListParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkListResult> {
-    return this.request<ManagedNetworkListResult>(
-      "GET",
-      fillPath(NETWORKS_SUBSCRIPTION_PATH, { subscriptionId: params.subscriptionId }),
-      { "api-version": params.apiVersion ?? this.apiVersion, ...listQuery(params) },
-      undefined,
-      options
-    );
+    return this.op("GET", NS, params, options, undefined, true);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../managedNetworks` — list Managed Networks. */
-  async managedNetworksListByResourceGroup(
+  managedNetworksListByResourceGroup(
     params: ResourceGroupParams & ListParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkListResult> {
-    return this.request<ManagedNetworkListResult>(
-      "GET",
-      fillPath(NETWORKS_RESOURCE_GROUP_PATH, {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-      }),
-      { "api-version": params.apiVersion ?? this.apiVersion, ...listQuery(params) },
-      undefined,
-      options
-    );
+    return this.op("GET", N, params, options, undefined, true);
   }
 
   /** `GET .../managedNetworks/{managedNetworkName}` — get one Managed Network. */
-  async managedNetworksGet(
-    params: ManagedNetworkParams,
-    options: RequestOptions = {}
-  ): Promise<ManagedNetwork> {
-    return this.request<ManagedNetwork>(
-      "GET",
-      this.networkPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  managedNetworksGet(params: ManagedNetworkParams, options: CallOpts = {}): Promise<ManagedNetwork> {
+    return this.op("GET", M, params, options);
   }
 
   /** `PUT .../managedNetworks/{managedNetworkName}` — create or update a Managed Network. */
-  async managedNetworksCreateOrUpdate(
+  managedNetworksCreateOrUpdate(
     params: ManagedNetworkParams,
     body: ManagedNetwork,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetwork> {
-    return this.request<ManagedNetwork>(
-      "PUT",
-      this.networkPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op("PUT", M, params, options, body);
   }
 
   /** `PATCH .../managedNetworks/{managedNetworkName}` — update Managed Network tags. */
-  async managedNetworksUpdate(
+  managedNetworksUpdate(
     params: ManagedNetworkParams,
     body: ManagedNetworkUpdate,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetwork> {
-    return this.request<ManagedNetwork>(
-      "PATCH",
-      this.networkPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op("PATCH", M, params, options, body);
   }
 
   /** `DELETE .../managedNetworks/{managedNetworkName}` — delete a Managed Network. */
-  async managedNetworksDelete(
+  managedNetworksDelete(
     params: ManagedNetworkParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.networkPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("DELETE", M, params, options);
   }
 
   /** `GET .../managedNetworks/{name}/managedNetworkGroups` — list groups of a network. */
-  async managedNetworkGroupsListByManagedNetwork(
+  managedNetworkGroupsListByManagedNetwork(
     params: ManagedNetworkParams & ListParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkGroupListResult> {
-    return this.request<ManagedNetworkGroupListResult>(
-      "GET",
-      fillPath(GROUPS_PATH, this.networkPathParams(params)),
-      { "api-version": params.apiVersion ?? this.apiVersion, ...listQuery(params) },
-      undefined,
-      options
-    );
+    return this.op("GET", G, params, options, undefined, true);
   }
 
   /** `GET .../managedNetworkGroups/{managedNetworkGroupName}` — get one group. */
-  async managedNetworkGroupsGet(
+  managedNetworkGroupsGet(
     params: ManagedNetworkGroupParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkGroup> {
-    return this.request<ManagedNetworkGroup>(
-      "GET",
-      this.groupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("GET", GG, params, options);
   }
 
   /** `PUT .../managedNetworkGroups/{managedNetworkGroupName}` — create or update a group. */
-  async managedNetworkGroupsCreateOrUpdate(
+  managedNetworkGroupsCreateOrUpdate(
     params: ManagedNetworkGroupParams,
     body: ManagedNetworkGroup,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkGroup> {
-    return this.request<ManagedNetworkGroup>(
-      "PUT",
-      this.groupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op("PUT", GG, params, options, body);
   }
 
   /** `DELETE .../managedNetworkGroups/{managedNetworkGroupName}` — delete a group. */
-  async managedNetworkGroupsDelete(
+  managedNetworkGroupsDelete(
     params: ManagedNetworkGroupParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.groupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("DELETE", GG, params, options);
   }
 
   /** `GET .../managedNetworks/{name}/managedNetworkPeeringPolicies` — list peering policies. */
-  async managedNetworkPeeringPoliciesListByManagedNetwork(
+  managedNetworkPeeringPoliciesListByManagedNetwork(
     params: ManagedNetworkParams & ListParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkPeeringPolicyListResult> {
-    return this.request<ManagedNetworkPeeringPolicyListResult>(
-      "GET",
-      fillPath(PEERINGS_PATH, this.networkPathParams(params)),
-      { "api-version": params.apiVersion ?? this.apiVersion, ...listQuery(params) },
-      undefined,
-      options
-    );
+    return this.op("GET", P, params, options, undefined, true);
   }
 
   /** `GET .../managedNetworkPeeringPolicies/{name}` — get one peering policy. */
-  async managedNetworkPeeringPoliciesGet(
+  managedNetworkPeeringPoliciesGet(
     params: ManagedNetworkPeeringPolicyParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkPeeringPolicy> {
-    return this.request<ManagedNetworkPeeringPolicy>(
-      "GET",
-      this.peeringPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("GET", PP, params, options);
   }
 
   /** `PUT .../managedNetworkPeeringPolicies/{name}` — create or update a peering policy. */
-  async managedNetworkPeeringPoliciesCreateOrUpdate(
+  managedNetworkPeeringPoliciesCreateOrUpdate(
     params: ManagedNetworkPeeringPolicyParams,
     body: ManagedNetworkPeeringPolicy,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ManagedNetworkPeeringPolicy> {
-    return this.request<ManagedNetworkPeeringPolicy>(
-      "PUT",
-      this.peeringPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op("PUT", PP, params, options, body);
   }
 
   /** `DELETE .../managedNetworkPeeringPolicies/{name}` — delete a peering policy. */
-  async managedNetworkPeeringPoliciesDelete(
+  managedNetworkPeeringPoliciesDelete(
     params: ManagedNetworkPeeringPolicyParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.peeringPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("DELETE", PP, params, options);
   }
 
   /** `GET /{scope}/providers/Microsoft.ManagedNetwork/scopeAssignments` — list assignments. */
-  async scopeAssignmentsList(
+  scopeAssignmentsList(
     params: ScopeAssignmentListParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ScopeAssignmentListResult> {
-    return this.request<ScopeAssignmentListResult>(
-      "GET",
-      fillPath(SCOPES_PATH, { scope: params.scope }),
-      { "api-version": params.apiVersion ?? this.apiVersion, ...listQuery(params) },
-      undefined,
-      options
-    );
+    return this.op("GET", C, params, options, undefined, true);
   }
 
   /** `GET /{scope}/.../scopeAssignments/{scopeAssignmentName}` — get a scope assignment. */
-  async scopeAssignmentsGet(
+  scopeAssignmentsGet(
     params: ScopeAssignmentParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ScopeAssignment> {
-    return this.request<ScopeAssignment>(
-      "GET",
-      this.scopePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("GET", CC, params, options);
   }
 
   /** `PUT /{scope}/.../scopeAssignments/{scopeAssignmentName}` — create or update. */
-  async scopeAssignmentsCreateOrUpdate(
+  scopeAssignmentsCreateOrUpdate(
     params: ScopeAssignmentParams,
     body: ScopeAssignment,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<ScopeAssignment> {
-    return this.request<ScopeAssignment>(
-      "PUT",
-      this.scopePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op("PUT", CC, params, options, body);
   }
 
   /** `DELETE /{scope}/.../scopeAssignments/{scopeAssignmentName}` — delete. */
-  async scopeAssignmentsDelete(
+  scopeAssignmentsDelete(
     params: ScopeAssignmentParams,
-    options: RequestOptions = {}
+    options: CallOpts = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.scopePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op("DELETE", CC, params, options);
   }
 
   /** Follow an `x-ms-pageable` `nextLink` returned by any list operation. */
-  async followNextLink<T>(nextLink: string, options: RequestOptions = {}): Promise<T> {
+  async followNextLink<T>(nextLink: string, options: CallOpts = {}): Promise<T> {
     const url = new URL(nextLink, this.baseUrl);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -801,48 +684,28 @@ export class OrchidClient {
     return this.request<T>("GET", `${url.pathname}${url.search}`, {}, undefined, options);
   }
 
-  private networkPathParams(params: ManagedNetworkParams): Record<string, string> {
-    return {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      managedNetworkName: params.managedNetworkName,
-    };
-  }
-
-  private networkPath(params: ManagedNetworkParams): string {
-    return fillPath(NETWORK_PATH, this.networkPathParams(params));
-  }
-
-  private groupPath(params: ManagedNetworkGroupParams): string {
-    return fillPath(GROUP_PATH, {
-      ...this.networkPathParams(params),
-      managedNetworkGroupName: params.managedNetworkGroupName,
-    });
-  }
-
-  private peeringPath(params: ManagedNetworkPeeringPolicyParams): string {
-    return fillPath(PEERING_PATH, {
-      ...this.networkPathParams(params),
-      managedNetworkPeeringPolicyName: params.managedNetworkPeeringPolicyName,
-    });
-  }
-
-  private scopePath(params: ScopeAssignmentParams): string {
-    return fillPath(SCOPE_PATH, {
-      scope: params.scope,
-      scopeAssignmentName: params.scopeAssignmentName,
-    });
+  /** Build the path, query and body of one operation and dispatch it. */
+  private async op<T>(
+    method: string,
+    template: string,
+    params: CallParams & object,
+    options: CallOpts,
+    body?: unknown,
+    list = false
+  ): Promise<T> {
+    const query = opQuery(params, this.version, list);
+    return this.request<T>(method, fillPath(template, params), query, body, options);
   }
 
   /** Build the full header set for one attempt, rejecting injection attempts. */
-  private buildHeaders(hasBody: boolean): Headers {
+  private headers(hasBody: boolean): Headers {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    for (const [key, value] of Object.entries(this.extra)) {
+      headers.set(headerName(key), headerValue(value));
     }
     headers.set("Accept", "application/json");
-    if (this.accessToken !== undefined) {
-      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${headerValue(this.token)}`);
     }
     if (hasBody) {
       headers.set("Content-Type", "application/json");
@@ -855,32 +718,37 @@ export class OrchidClient {
     path: string,
     query: Record<string, QueryValue>,
     body: unknown,
-    options: RequestOptions
+    options: CallOpts
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+    const serialized = body === undefined ? undefined : JSON.stringify(body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = this.buildHeaders(serializedBody !== undefined);
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (serializedBody !== undefined) {
-          init.body = serializedBody;
+        const init: RequestInit = {
+          method,
+          headers: this.headers(serialized !== undefined),
+          signal: controller.signal,
+        };
+        if (serialized !== undefined) {
+          init.body = serialized;
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(
+            after > 0 ? Math.min(after * 1000, 2_000) : this.delay * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -888,10 +756,10 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (options.signal?.aborted === true || attempt >= this.maxRetries) {
+        if (options.signal?.aborted === true || attempt >= this.retries) {
           throw new Error(this.redact(error instanceof Error ? error.message : "Request failed"));
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -900,18 +768,12 @@ export class OrchidClient {
 
     throw new Error(`Request failed: ${method} ${path}`);
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After") ?? "0";
-    const retryAfter = Number(header);
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Local alias for the per-call options bag. */
+type CallOpts = RequestOptions;
