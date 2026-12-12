@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, KendraClient, OPERATION_IDS, TARGET_PREFIX, type KendraResult } from "./client";
+import { redactSecrets } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,12 +37,62 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-amazonaws.com-kendra-2019-02-03-openapi";
 const SERVER_VERSION = "2019-02-03";
 
+/** Deepest JSON value the MCP schema accepts (guards against deep-nesting DoS). */
+const MAX_JSON_DEPTH = 32;
+
+/** Largest JSON value the MCP schema accepts (guards against oversized payloads). */
+const MAX_JSON_NODES = 50_000;
+
+/** Keys that would pollute a prototype if a parsed payload were merged blindly. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+function assertJsonShape(value: unknown): void {
+  let nodes = 0;
+  const walk = (current: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) {
+      throw new Error("JSON value is too large");
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      throw new Error("JSON value is nested too deeply");
+    }
+    if (current === null || typeof current !== "object") {
+      return;
+    }
+    if (Array.isArray(current)) {
+      for (const entry of current) {
+        walk(entry, depth + 1);
+      }
+      return;
+    }
+    for (const key of Object.keys(current)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt blocked: ${key}`);
+      }
+      walk((current as Record<string, unknown>)[key], depth + 1);
+    }
+  };
+  walk(value, 0);
+}
+
 /** Arbitrary JSON value used for the loosely typed AWS JSON 1.1 members. */
 const jsonValue: z.ZodType<unknown> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
 );
 
-const jsonObject: z.ZodType<Record<string, unknown>> = z.record(jsonValue);
+/** Bounded JSON value: shape-checked before it is accepted by any tool. */
+const boundedJson: z.ZodType<unknown> = jsonValue.superRefine((value: unknown, ctx: z.RefinementCtx) => {
+  try {
+    assertJsonShape(value);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : "Invalid JSON value",
+    });
+  }
+});
+
+const jsonObject: z.ZodType<Record<string, unknown>> = z.record(boundedJson);
 
 const indexId = z.string().min(1).max(36).describe("The identifier of the index");
 const resourceId = z
@@ -690,7 +741,7 @@ function memberSchema(memberName: string): z.ZodTypeAny {
   if (known) {
     return known;
   }
-  return jsonValue.describe(`The ${memberName} member of the request body`);
+  return boundedJson.describe(`The ${memberName} member of the request body`);
 }
 
 /** Build the strict Zod schema of one operation's request body. */
@@ -710,8 +761,15 @@ function textResult(data: KendraResult): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Turn a thrown value into a tool error.
+ *
+ * The message is redacted so a token embedded in an upstream error can never
+ * be echoed back to the caller of the tool.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],

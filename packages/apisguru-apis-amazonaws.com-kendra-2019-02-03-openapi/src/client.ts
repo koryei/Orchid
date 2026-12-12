@@ -8,6 +8,15 @@
  * core and exposes a typed method per OpenAPI operation.
  */
 
+import {
+  assertHeaderSafe,
+  assertSafeBaseUrl,
+  encodePathParam,
+  isJsonObject,
+  redactSecrets,
+  sanitizeJson,
+} from "./guard";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -161,7 +170,7 @@ export class ApiError extends Error {
   readonly code: string;
 
   constructor(message: string, status: number, body: unknown, code = "") {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -180,30 +189,11 @@ interface RequestInitInput {
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const MAX_RESULTS_LIMIT = 1000;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const ERROR_CODE = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function defaultBaseUrl(region: string): string {
   return `https://kendra.${region}.amazonaws.com`;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodePathParam(value: PathParam): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -230,8 +220,11 @@ function errorCode(body: unknown): string {
   if (body && typeof body === "object") {
     const record = body as Record<string, unknown>;
     for (const key of ["__type", "code", "Code"]) {
+      if (!Object.hasOwn(record, key)) {
+        continue;
+      }
       const value = record[key];
-      if (typeof value === "string" && value.length > 0) {
+      if (typeof value === "string" && ERROR_CODE.test(value)) {
         return value;
       }
     }
@@ -253,6 +246,19 @@ function assertMaxResults(value: unknown): void {
   }
 }
 
+/** Re-throw an error with any credential-shaped text removed. */
+function safeError(error: unknown): Error {
+  if (error instanceof ApiError) {
+    return error;
+  }
+  const message = error instanceof Error ? error.message : "Request failed";
+  const redacted = redactSecrets(message);
+  if (error instanceof Error && redacted === error.message) {
+    return error;
+  }
+  return new Error(redacted);
+}
+
 /**
  * Typed client for Amazon Kendra.
  *
@@ -271,6 +277,7 @@ export class KendraClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private authInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
@@ -283,16 +290,18 @@ export class KendraClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The origin is pinned to the configured base URL, so a path parameter or a
+   * query value can never redirect the request to another host.
+   */
   buildUrl(
     pathTemplate: string,
     pathParams: Readonly<Record<string, PathParam>> = {},
     query: Readonly<Record<string, QueryValue>> = {}
   ): URL {
-    const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
-    }
+    const origin = assertSafeBaseUrl(this.baseUrl);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -323,8 +332,10 @@ export class KendraClient {
   /**
    * Invoke any operation by its OpenAPI `operationId`.
    *
-   * The `input` object is sent as the AWS JSON 1.1 request body; for paginated
-   * operations `MaxResults` and `NextToken` are mirrored into the query string.
+   * The `input` object is copied into a fresh prototype-free structure before
+   * it is sent, so `__proto__` / `constructor.prototype` members are refused
+   * instead of polluting anything. For paginated operations `MaxResults` and
+   * `NextToken` are mirrored into the query string.
    */
   async invoke(
     operationId: string,
@@ -332,13 +343,17 @@ export class KendraClient {
     options: RequestOptions = {}
   ): Promise<KendraResult> {
     if (!OPERATION_IDS.includes(operationId)) {
-      throw new Error(`Unknown operation: ${operationId}`);
+      throw new Error("Unknown operation");
+    }
+    const body = sanitizeJson(input);
+    if (!isJsonObject(body)) {
+      throw new TypeError("Request body must be a JSON object");
     }
     const query: Record<string, QueryValue> = {};
     if (PAGINATED.has(operationId)) {
-      assertMaxResults(input["MaxResults"]);
-      const maxResults = input["MaxResults"];
-      const nextToken = input["NextToken"];
+      assertMaxResults(body["MaxResults"]);
+      const maxResults = body["MaxResults"];
+      const nextToken = body["NextToken"];
       if (typeof maxResults === "number") {
         query["MaxResults"] = maxResults;
       }
@@ -348,7 +363,7 @@ export class KendraClient {
     }
     return this.request({
       operationId,
-      body: input,
+      body,
       query,
       headers: options.headers,
       signal: options.signal,
@@ -685,6 +700,26 @@ export class KendraClient {
     return this.invoke("UpdateThesaurus", input, options);
   }
 
+  /**
+   * Resolve the auth header once per concurrent burst.
+   *
+   * Parallel requests share a single in-flight refresh, so N concurrent calls
+   * cannot race N refreshes against each other.
+   */
+  private async authHeader(): Promise<string | undefined> {
+    if (!this.getAuthHeader) {
+      return undefined;
+    }
+    if (this.authInFlight === null) {
+      this.authInFlight = Promise.resolve()
+        .then(() => this.getAuthHeader?.())
+        .finally(() => {
+          this.authInFlight = null;
+        });
+    }
+    return this.authInFlight;
+  }
+
   private async request(init: RequestInitInput): Promise<KendraResult> {
     const url = this.buildUrl(`/#X-Amz-Target=${TARGET_PREFIX}.${init.operationId}`, {}, init.query);
     const payload = JSON.stringify(init.body);
@@ -698,16 +733,17 @@ export class KendraClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...(init.headers ?? {}) })) {
-          headers.set(key, sanitizeHeaderValue(value));
+          if (!HEADER_NAME.test(key)) {
+            throw new Error("Invalid header name");
+          }
+          headers.set(key, assertHeaderSafe(value, "header value"));
         }
         headers.set("X-Amz-Target", `${TARGET_PREFIX}.${init.operationId}`);
         headers.set("Accept", "application/json");
         headers.set("Content-Type", "application/x-amz-json-1.1");
-        if (this.getAuthHeader) {
-          const auth = await this.getAuthHeader();
-          if (auth) {
-            headers.set("Authorization", sanitizeHeaderValue(auth));
-          }
+        const auth = await this.authHeader();
+        if (auth) {
+          headers.set("Authorization", assertHeaderSafe(auth, "header value"));
         }
 
         const response = await this.fetchFn(url, {
@@ -742,7 +778,7 @@ export class KendraClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw safeError(error);
       } finally {
         clearTimeout(timer);
         init.signal?.removeEventListener("abort", forwardAbort);
@@ -750,7 +786,7 @@ export class KendraClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw safeError(lastError);
     }
     throw new Error(`Request failed: ${init.operationId}`);
   }
