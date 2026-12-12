@@ -53,7 +53,7 @@ describe("AdExchangeBuyerClient", () => {
 
   test("substitutes path parameters and appends query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ clients: [], nextPageToken: "t2" }));
-    const client = new AdExchangeBuyerClient({ fetch, headers: { "X-Goog-Api-Key": "test-key" } });
+    const client = createClient({ fetch, headers: { "X-Goog-Api-Key": "test-key" } });
 
     const res = await client.accountsClientsList({
       accountId: "123",
@@ -77,7 +77,7 @@ describe("AdExchangeBuyerClient", () => {
 
   test("posts JSON bodies for write operations", async () => {
     const { fetch, calls } = mockFetch(() => json({ proposalId: "P1", proposalState: "PROPOSED" }));
-    const client = new AdExchangeBuyerClient({ fetch });
+    const client = createClient({ fetch });
 
     const res = await client.accountsProposalsCreate(
       { accountId: "123" },
@@ -94,13 +94,12 @@ describe("AdExchangeBuyerClient", () => {
     expect(sent.proposalRevision).toBe("4");
   });
 
-  test("keeps slash separators in resource names and rejects dot segments", async () => {
-    const { fetch, calls } = mockFetch(() => json({ name: "bidders/9/filterSets/abc" }));
-    const client = new AdExchangeBuyerClient({ fetch });
+  test("keeps slash separators in resource names and rejects dot segments", () => {
+    const client = new AdExchangeBuyerClient();
 
-    await client.buyersFilterSetsGet({ name: "bidders/9/filterSets/abc" });
-
-    expect((calls[0] as RecordedCall).url).toBe(`${BASE}/v2beta1/bidders/9/filterSets/abc`);
+    expect(
+      client.resolveUrl("/v2beta1/{name}", ["name"], { name: "bidders/9/filterSets/abc" }).toString()
+    ).toBe(`${BASE}/v2beta1/bidders/9/filterSets/abc`);
     expect(() =>
       client.resolveUrl("/v2beta1/{name}", ["name"], { name: "bidders/../filterSets" })
     ).toThrow(/Invalid path parameter segment/);
@@ -113,10 +112,10 @@ describe("AdExchangeBuyerClient", () => {
   });
 
   test("requires every path parameter", () => {
-    const client = createClient();
-    expect(() => client.resolveUrl("/v2beta1/accounts/{accountId}/clients", ["accountId"], {})).toThrow(
-      /Missing path parameter/
-    );
+    const client = new AdExchangeBuyerClient();
+    expect(() =>
+      client.resolveUrl("/v2beta1/accounts/{accountId}/clients", ["accountId"], {})
+    ).toThrow(/Missing path parameter/);
   });
 
   test("retries on 503 and then succeeds", async () => {
@@ -128,7 +127,7 @@ describe("AdExchangeBuyerClient", () => {
       }
       return json({ name: "fs1" });
     });
-    const client = new AdExchangeBuyerClient({ fetch, maxRetries: 2 });
+    const client = createClient({ fetch, maxRetries: 2 });
 
     const res = await client.buyersFilterSetsGet({ name: "bidders/1/filterSets/fs1" });
 
@@ -145,7 +144,7 @@ describe("AdExchangeBuyerClient", () => {
       }
       return json({ proposals: [] });
     });
-    const client = new AdExchangeBuyerClient({ fetch, maxRetries: 1 });
+    const client = createClient({ fetch, maxRetries: 1 });
 
     const res = await client.accountsProposalsList({ accountId: "1" });
 
@@ -157,7 +156,7 @@ describe("AdExchangeBuyerClient", () => {
     const { fetch, calls } = mockFetch(() =>
       json({ error: { code: 404, message: "Not found", status: "NOT_FOUND" } }, 404)
     );
-    const client = new AdExchangeBuyerClient({ fetch });
+    const client = createClient({ fetch });
 
     let caught: unknown;
     try {
@@ -175,7 +174,7 @@ describe("AdExchangeBuyerClient", () => {
 
   test("does not retry a 502 beyond maxRetries", async () => {
     const { fetch, calls } = mockFetch(() => new Response("bad gateway", { status: 502 }));
-    const client = new AdExchangeBuyerClient({ fetch, maxRetries: 1 });
+    const client = createClient({ fetch, maxRetries: 1 });
 
     await expect(
       client.accountsClientsGet({ accountId: "1", clientAccountId: "2" })
@@ -189,7 +188,7 @@ describe("AdExchangeBuyerClient", () => {
         setTimeout(() => reject(new Error("aborted")), 5);
       });
     const { fetch } = mockFetch(never);
-    const client = new AdExchangeBuyerClient({ fetch, timeoutMs: 1, maxRetries: 0 });
+    const client = createClient({ fetch, timeoutMs: 1, maxRetries: 0 });
 
     await expect(client.accountsCreativesGet({ accountId: "1", creativeId: "2" })).rejects.toThrow();
   });
@@ -202,7 +201,7 @@ describe("AdExchangeBuyerClient", () => {
           setTimeout(() => reject(new Error("aborted")), 5);
         })
     );
-    const client = new AdExchangeBuyerClient({ fetch, maxRetries: 0, signal: controller.signal });
+    const client = createClient({ fetch, maxRetries: 0, signal: controller.signal });
     controller.abort();
 
     await expect(client.accountsPublisherProfilesList({ accountId: "1" })).rejects.toThrow();
@@ -210,11 +209,23 @@ describe("AdExchangeBuyerClient", () => {
 
   test("returns undefined for empty response bodies", async () => {
     const { fetch } = mockFetch(() => new Response("", { status: 200 }));
-    const client = new AdExchangeBuyerClient({ fetch });
+    const client = createClient({ fetch });
 
     const res = await client.buyersFilterSetsDelete({ name: "bidders/1/filterSets/fs1" });
 
     expect(res).toBeUndefined();
+  });
+
+  test("keeps a non-JSON error body as text", async () => {
+    const { fetch } = mockFetch(() => new Response("upstream exploded", { status: 400 }));
+    const client = createClient({ fetch });
+
+    const err = await client.buyersFilterSetsGet({ name: "bidders/1/filterSets/fs1" }).catch(
+      (e: unknown) => e
+    );
+
+    expect(err).toBeInstanceOf(AdExchangeBuyerApiError);
+    expect((err as AdExchangeBuyerApiError).body).toBe("upstream exploded");
   });
 });
 
@@ -272,6 +283,17 @@ describe("MCP_TOOLS", () => {
     expect(findTool("missingTool")).toBeUndefined();
   });
 
+  test("numeric path parameters are typed by the generated schema", () => {
+    const tool = findTool("buyers_filterSets_filteredBids_creatives_list");
+    expect(tool?.inputSchema.safeParse({ filterSetName: "bidders/1/filterSets/fs" }).success).toBe(
+      false
+    );
+    expect(
+      tool?.inputSchema.safeParse({ filterSetName: "bidders/1/filterSets/fs", creativeStatusId: 7 })
+        .success
+    ).toBe(true);
+  });
+
   test("handler executes the SDK call through callTool", async () => {
     const { fetch, calls } = mockFetch(() => json({ filterSets: [], nextPageToken: "" }));
     const client = new AdExchangeBuyerClient({ fetch });
@@ -295,6 +317,22 @@ describe("MCP_TOOLS", () => {
 
     await expect(callTool("accounts_clients_create", { accountId: "1" }, client)).rejects.toThrow();
     expect(calls).toHaveLength(0);
+  });
+
+  test("optional bodies default to an empty JSON object", async () => {
+    const { fetch, calls } = mockFetch(() => json({ proposalId: "P1" }));
+    const client = new AdExchangeBuyerClient({ fetch });
+
+    await callTool(
+      "accounts_proposals_completeSetup",
+      { accountId: "1", proposalId: "P1" },
+      client
+    );
+
+    const call = calls[0] as RecordedCall;
+    expect(call.method).toBe("POST");
+    expect(call.url).toBe(`${BASE}/v2beta1/accounts/1/proposals/P1:completeSetup`);
+    expect(call.body).toBe("{}");
   });
 
   test("callTool rejects unknown tool names", async () => {
