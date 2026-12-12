@@ -1,779 +1,179 @@
+/**
+ * Semantic MCP server for the Azure Resource Management API.
+ *
+ * One strict Zod-validated tool per OpenAPI operation, each bound to a real
+ * {@link ResourcesClient} call. Tool envelopes and dispatch come from
+ * `@factory/core/mcp`, so this file is only the operation table.
+ */
 import { z } from "zod";
-import {
-  ApiError,
-  ResourcesClient,
-  type Deployment,
-  type DeploymentExtended,
-  type DeploymentListResult,
-  type DeploymentOperation,
-  type DeploymentOperationsListResult,
-  type DeploymentValidateResult,
-  type GenericResource,
-  type PolicyAssignment,
-  type PolicyAssignmentListResult,
-  type PolicyDefinition,
-  type Provider,
-  type ProviderListResult,
-  type ResourceGroup,
-  type ResourceGroupListResult,
-  type ResourceListResult,
-  type ResourceProviderOperationDetailListResult,
-  type ResourcesMoveInfo,
-  type TagDetails,
-  type TagValue,
-  type TagsListResult,
-  type TemplateHashResult,
-} from "./client";
+import { buildMcpServer, errorResult, textResult, type McpServer, type McpTool, type McpToolResult } from "@factory/core/mcp";
+import type { Deployment, GenericResource, PolicyAssignment, PolicyDefinition, ResourceGroup, ResourcesMoveInfo } from "@factory/core";
+import { ResourcesClient } from "./client";
 
-/** Text content block returned by an MCP tool handler. */
-export interface McpTextContent {
-  readonly type: "text";
-  readonly text: string;
-}
+export type { McpServer, McpTextContent, McpTool, McpToolResult } from "@factory/core/mcp";
 
-/** Result envelope returned by an MCP tool handler. */
-export interface McpToolResult {
-  readonly content: readonly McpTextContent[];
-  readonly isError?: boolean;
-}
+const SERVER_NAME = "apisguru-apis-azure.com-resources-2015-11-01-swagger";
+const SERVER_VERSION = "0.0.1";
 
-/** A semantic MCP tool bound to one OpenAPI operation. */
-export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
+const F = {
+  subscriptionId: z.string().min(1).describe("The ID of the target subscription."),
+  resourceGroupName: z.string().min(1).describe("The name of the resource group (case insensitive)."),
+  sourceResourceGroupName: z.string().min(1).describe("The name of the source resource group."),
+  resourceProviderNamespace: z.string().min(1).describe("Namespace of the resource provider."),
+  parentResourcePath: z.string().min(1).describe("The parent resource identity."),
+  resourceType: z.string().min(1).describe("The resource type of the resource."),
+  resourceName: z.string().min(1).describe("The name of the resource."),
+  deploymentName: z.string().min(1).describe("The name of the deployment."),
+  operationId: z.string().min(1).describe("The ID of the deployment operation."),
+  tagName: z.string().min(1).describe("The name of the tag."),
+  tagValue: z.string().min(1).describe("The value of the tag."),
+  policyDefinitionName: z.string().min(1).describe("The name of the policy definition."),
+  policyAssignmentName: z.string().min(1).describe("The name of the policy assignment."),
+  policyAssignmentId: z.string().min(1).describe("The fully qualified ID of the policy assignment."),
+  scope: z.string().min(1).describe("The scope, such as /subscriptions/{id}."),
+  filter: z.string().optional().describe("OData filter applied to the operation."),
+  top: z.number().int().optional().describe("Maximum number of results to return."),
+  template: z.record(z.unknown()).describe("The template provided to calculate hash."),
+  body: z.record(z.unknown()).describe("The request payload of the operation."),
+};
+
+type Field = keyof typeof F;
+type Shape = Record<string, z.ZodTypeAny>;
+
+const schema = (...names: readonly Field[]): z.ZodObject<Shape> =>
+  z.object(Object.fromEntries(names.map((name) => [name, F[name]])) as Shape).strict();
+
+const str = (input: Record<string, unknown>, key: string): string => String(input[key]);
+const optStr = (input: Record<string, unknown>, key: string): string | undefined => {
+  const value = input[key];
+  return typeof value === "string" ? value : undefined;
+};
+const optNum = (input: Record<string, unknown>, key: string): number | undefined => {
+  const value = input[key];
+  return typeof value === "number" ? value : undefined;
+};
+const payload = (input: Record<string, unknown>, key: string): Record<string, unknown> => {
+  const value = input[key];
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+};
+const done = async (action: Promise<void>): Promise<null> => {
+  await action;
+  return null;
+};
+
+interface Row {
   readonly name: string;
   readonly description: string;
   readonly method: string;
   readonly path: string;
   readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly handler: (input: unknown) => Promise<McpToolResult>;
+  readonly schema: z.ZodObject<Shape>;
+  readonly run: (client: ResourcesClient, input: Record<string, unknown>) => Promise<unknown>;
 }
 
-/** Semantic MCP server exposing every operation of the Resource Management API. */
-export interface McpServer {
-  readonly name: string;
-  readonly version: string;
-  readonly tools: readonly McpTool[];
-  listTools(): readonly { name: string; description: string; inputSchema: z.ZodTypeAny }[];
-  callTool(name: string, input: unknown): Promise<McpToolResult>;
-}
+const row = (
+  name: string,
+  description: string,
+  method: string,
+  path: string,
+  operationId: string,
+  inputSchema: z.ZodObject<Shape>,
+  run: Row["run"]
+): Row => ({ name, description, method, path, operationId, schema: inputSchema, run });
 
-const SERVER_NAME = "apisguru-apis-azure.com-resources-2015-11-01-swagger";
-const SERVER_VERSION = "0.0.1";
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourcegroups/{resourceGroupName}`;
+const RG_CASED = `${SUB}/resourceGroups/{resourceGroupName}`;
+const DEP = `${RG}/providers/Microsoft.Resources/deployments`;
+const RES = `${RG}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`;
+const PA = "/providers/Microsoft.Authorization/policyAssignments";
+const PDEF = `${SUB}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}`;
+const TAG = `${SUB}/tagNames/{tagName}`;
+const TAG_VALUE = `${TAG}/tagValues/{tagValue}`;
+const PA_ID = "/{policyAssignmentId}";
+const SCOPE_PA = "/{scope}/providers/Microsoft.Authorization/policyAssignments";
+const SCOPE_PA_NAME = `${SCOPE_PA}/{policyAssignmentName}`;
+const RES_PA = `${RES}providers/Microsoft.Authorization/policyAssignments`;
 
-const sub = z.string().min(1).describe("The ID of the target subscription.");
-const rg = z.string().min(1).describe("The name of the resource group (case insensitive).");
-const ns = z.string().min(1).describe("Namespace of the resource provider.");
-const filter = z.string().optional().describe("OData filter applied to the operation.");
-const topParam = z.number().int().optional().describe("Maximum number of results to return.");
-const dep = z.string().min(1).describe("The name of the deployment.");
-const opId = z.string().min(1).describe("The ID of the deployment operation.");
-const parentPath = z.string().min(1).describe("The parent resource identity.");
-const resType = z.string().min(1).describe("The resource type of the resource.");
-const resName = z.string().min(1).describe("The name of the resource.");
-const tagName = z.string().min(1).describe("The name of the tag.");
-const tagValue = z.string().min(1).describe("The value of the tag.");
-const scope = z.string().min(1).describe("The scope, such as /subscriptions/{id}.");
-const paName = z.string().min(1).describe("The name of the policy assignment.");
-const pdName = z.string().min(1).describe("The name of the policy definition.");
-const paId = z.string().min(1).describe("The fully qualified ID of the policy assignment.");
-const json = z.record(z.unknown());
+/** Every tool of the catalogue, in SDK endpoint order (100% OpenAPI parity). */
+const ROWS: readonly Row[] = [
+  row("deployments_calculate_template_hash", "Calculate the hash of the given template.", "POST", "/providers/Microsoft.Resources/calculateTemplateHash", "Deployments_CalculateTemplateHash", schema("template"), (c, p) => c.calculateTemplateHash(payload(p, "template"))),
+  row("resource_provider_operation_details_list", "Gets a list of resource provider operations.", "GET", "/providers/{resourceProviderNamespace}/operations", "ResourceProviderOperationDetails_List", schema("resourceProviderNamespace"), (c, p) => c.listResourceProviderOperations(str(p, "resourceProviderNamespace"))),
+  row("providers_list", "Gets a list of resource providers for a subscription.", "GET", `${SUB}/providers`, "Providers_List", schema("subscriptionId", "top"), (c, p) => c.listProviders(str(p, "subscriptionId"), { top: optNum(p, "top") })),
+  row("policy_assignments_list", "Gets policy assignments of the subscription.", "GET", `${SUB}${PA}`, "PolicyAssignments_List", schema("subscriptionId", "filter"), (c, p) => c.listPolicyAssignments(str(p, "subscriptionId"), { filter: optStr(p, "filter") })),
+  row("policy_definitions_delete", "Deletes a policy definition.", "DELETE", PDEF, "PolicyDefinitions_Delete", schema("subscriptionId", "policyDefinitionName"), (c, p) => done(c.deletePolicyDefinition(str(p, "subscriptionId"), str(p, "policyDefinitionName")))),
+  row("policy_definitions_get", "Gets a policy definition.", "GET", PDEF, "PolicyDefinitions_Get", schema("subscriptionId", "policyDefinitionName"), (c, p) => c.getPolicyDefinition(str(p, "subscriptionId"), str(p, "policyDefinitionName"))),
+  row("policy_definitions_create_or_update", "Create or update a policy definition.", "PUT", PDEF, "PolicyDefinitions_CreateOrUpdate", schema("subscriptionId", "policyDefinitionName", "body"), (c, p) => c.createOrUpdatePolicyDefinition(str(p, "subscriptionId"), str(p, "policyDefinitionName"), payload(p, "body") as unknown as PolicyDefinition)),
+  row("providers_get", "Gets a resource provider.", "GET", `${SUB}/providers/{resourceProviderNamespace}`, "Providers_Get", schema("subscriptionId", "resourceProviderNamespace"), (c, p) => c.getProvider(str(p, "subscriptionId"), str(p, "resourceProviderNamespace"))),
+  row("providers_register", "Registers provider to be used with a subscription.", "POST", `${SUB}/providers/{resourceProviderNamespace}/register`, "Providers_Register", schema("subscriptionId", "resourceProviderNamespace"), (c, p) => c.registerProvider(str(p, "subscriptionId"), str(p, "resourceProviderNamespace"))),
+  row("providers_unregister", "Unregisters provider from a subscription.", "POST", `${SUB}/providers/{resourceProviderNamespace}/unregister`, "Providers_Unregister", schema("subscriptionId", "resourceProviderNamespace"), (c, p) => c.unregisterProvider(str(p, "subscriptionId"), str(p, "resourceProviderNamespace"))),
+  row("policy_assignments_list_for_resource_group", "Gets policy assignments of the resource group.", "GET", `${RG_CASED}${PA}`, "PolicyAssignments_ListForResourceGroup", schema("subscriptionId", "resourceGroupName", "filter"), (c, p) => c.listPolicyAssignmentsForResourceGroup(str(p, "subscriptionId"), str(p, "resourceGroupName"), { filter: optStr(p, "filter") })),
+  row("resource_groups_list_resources", "Get all of the resources under a resource group.", "GET", `${RG_CASED}/resources`, "ResourceGroups_ListResources", schema("subscriptionId", "resourceGroupName", "filter", "top"), (c, p) => c.listResourceGroupResources(str(p, "subscriptionId"), str(p, "resourceGroupName"), { filter: optStr(p, "filter"), top: optNum(p, "top") })),
+  row("resources_move_resources", "Begin moving resources to the target resource group.", "POST", `${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources`, "Resources_MoveResources", schema("subscriptionId", "sourceResourceGroupName", "body"), (c, p) => done(c.moveResources(str(p, "subscriptionId"), str(p, "sourceResourceGroupName"), payload(p, "body") as unknown as ResourcesMoveInfo))),
+  row("resource_groups_list", "Gets a collection of resource groups.", "GET", `${SUB}/resourcegroups`, "ResourceGroups_List", schema("subscriptionId", "filter", "top"), (c, p) => c.listResourceGroups(str(p, "subscriptionId"), { filter: optStr(p, "filter"), top: optNum(p, "top") })),
+  row("resource_groups_delete", "Begin deleting a resource group.", "DELETE", RG, "ResourceGroups_Delete", schema("subscriptionId", "resourceGroupName"), (c, p) => done(c.deleteResourceGroup(str(p, "subscriptionId"), str(p, "resourceGroupName")))),
+  row("resource_groups_get", "Get a resource group.", "GET", RG, "ResourceGroups_Get", schema("subscriptionId", "resourceGroupName"), (c, p) => c.getResourceGroup(str(p, "subscriptionId"), str(p, "resourceGroupName"))),
+  row("resource_groups_check_existence", "Checks whether a resource group exists.", "HEAD", RG, "ResourceGroups_CheckExistence", schema("subscriptionId", "resourceGroupName"), async (c, p) => ({ exists: await c.checkResourceGroupExistence(str(p, "subscriptionId"), str(p, "resourceGroupName")) })),
+  row("resource_groups_patch", "Updates a resource group.", "PATCH", RG, "ResourceGroups_Patch", schema("subscriptionId", "resourceGroupName", "body"), (c, p) => c.patchResourceGroup(str(p, "subscriptionId"), str(p, "resourceGroupName"), payload(p, "body") as unknown as ResourceGroup)),
+  row("resource_groups_create_or_update", "Create a resource group.", "PUT", RG, "ResourceGroups_CreateOrUpdate", schema("subscriptionId", "resourceGroupName", "body"), (c, p) => c.createOrUpdateResourceGroup(str(p, "subscriptionId"), str(p, "resourceGroupName"), payload(p, "body") as unknown as ResourceGroup)),
+  row("deployment_operations_list", "Gets a list of deployment operations.", "GET", `${RG}/deployments/{deploymentName}/operations`, "DeploymentOperations_List", schema("subscriptionId", "resourceGroupName", "deploymentName", "top"), (c, p) => c.listDeploymentOperations(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName"), { top: optNum(p, "top") })),
+  row("deployment_operations_get", "Gets a deployment operation.", "GET", `${RG}/deployments/{deploymentName}/operations/{operationId}`, "DeploymentOperations_Get", schema("subscriptionId", "resourceGroupName", "deploymentName", "operationId"), (c, p) => c.getDeploymentOperation(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName"), str(p, "operationId"))),
+  row("deployments_list", "Get a list of deployments in a resource group.", "GET", `${DEP}/`, "Deployments_List", schema("subscriptionId", "resourceGroupName", "filter", "top"), (c, p) => c.listDeployments(str(p, "subscriptionId"), str(p, "resourceGroupName"), { filter: optStr(p, "filter"), top: optNum(p, "top") })),
+  row("deployments_delete", "Begin deleting a deployment.", "DELETE", `${DEP}/{deploymentName}`, "Deployments_Delete", schema("subscriptionId", "resourceGroupName", "deploymentName"), (c, p) => done(c.deleteDeployment(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName")))),
+  row("deployments_get", "Get a deployment.", "GET", `${DEP}/{deploymentName}`, "Deployments_Get", schema("subscriptionId", "resourceGroupName", "deploymentName"), (c, p) => c.getDeployment(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName"))),
+  row("deployments_check_existence", "Checks whether a deployment exists.", "HEAD", `${DEP}/{deploymentName}`, "Deployments_CheckExistence", schema("subscriptionId", "resourceGroupName", "deploymentName"), async (c, p) => ({ exists: await c.checkDeploymentExistence(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName")) })),
+  row("deployments_create_or_update", "Create a named template deployment using a template.", "PUT", `${DEP}/{deploymentName}`, "Deployments_CreateOrUpdate", schema("subscriptionId", "resourceGroupName", "deploymentName", "body"), (c, p) => c.createOrUpdateDeployment(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName"), payload(p, "body") as unknown as Deployment)),
+  row("deployments_cancel", "Cancel a currently running template deployment.", "POST", `${DEP}/{deploymentName}/cancel`, "Deployments_Cancel", schema("subscriptionId", "resourceGroupName", "deploymentName"), (c, p) => done(c.cancelDeployment(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName")))),
+  row("deployments_validate", "Validate a deployment template.", "POST", `${DEP}/{deploymentName}/validate`, "Deployments_Validate", schema("subscriptionId", "resourceGroupName", "deploymentName", "body"), (c, p) => c.validateDeployment(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "deploymentName"), payload(p, "body") as unknown as Deployment)),
+  row("resources_delete", "Delete a resource and all of its resources.", "DELETE", RES, "Resources_Delete", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName"), (c, p) => done(c.deleteResource(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName")))),
+  row("resources_get", "Returns a resource belonging to a resource group.", "GET", RES, "Resources_Get", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName"), (c, p) => c.getResource(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName"))),
+  row("resources_check_existence", "Checks whether a resource exists.", "HEAD", RES, "Resources_CheckExistence", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName"), async (c, p) => ({ exists: await c.checkResourceExistence(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName")) })),
+  row("resources_update", "Updates a resource.", "PATCH", RES, "Resources_Update", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName", "body"), (c, p) => c.updateResource(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName"), payload(p, "body") as unknown as GenericResource)),
+  row("resources_create_or_update", "Create a resource.", "PUT", RES, "Resources_CreateOrUpdate", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName", "body"), (c, p) => c.createOrUpdateResource(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName"), payload(p, "body") as unknown as GenericResource)),
+  row("policy_assignments_list_for_resource", "Gets policy assignments of the resource.", "GET", RES_PA, "PolicyAssignments_ListForResource", schema("subscriptionId", "resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName", "filter"), (c, p) => c.listPolicyAssignmentsForResource(str(p, "subscriptionId"), str(p, "resourceGroupName"), str(p, "resourceProviderNamespace"), str(p, "parentResourcePath"), str(p, "resourceType"), str(p, "resourceName"), { filter: optStr(p, "filter") })),
+  row("resources_list", "Get all of the resources under a subscription.", "GET", `${SUB}/resources`, "Resources_List", schema("subscriptionId", "filter", "top"), (c, p) => c.listResources(str(p, "subscriptionId"), { filter: optStr(p, "filter"), top: optNum(p, "top") })),
+  row("tags_list", "Get a list of subscription resource tags.", "GET", `${SUB}/tagNames`, "Tags_List", schema("subscriptionId"), (c, p) => c.listTags(str(p, "subscriptionId"))),
+  row("tags_delete", "Delete a subscription resource tag.", "DELETE", TAG, "Tags_Delete", schema("subscriptionId", "tagName"), (c, p) => done(c.deleteTag(str(p, "subscriptionId"), str(p, "tagName")))),
+  row("tags_create_or_update", "Create a subscription resource tag.", "PUT", TAG, "Tags_CreateOrUpdate", schema("subscriptionId", "tagName"), (c, p) => c.createOrUpdateTag(str(p, "subscriptionId"), str(p, "tagName"))),
+  row("tags_delete_value", "Delete a subscription resource tag value.", "DELETE", TAG_VALUE, "Tags_DeleteValue", schema("subscriptionId", "tagName", "tagValue"), (c, p) => done(c.deleteTagValue(str(p, "subscriptionId"), str(p, "tagName"), str(p, "tagValue")))),
+  row("tags_create_or_update_value", "Create a subscription resource tag value.", "PUT", TAG_VALUE, "Tags_CreateOrUpdateValue", schema("subscriptionId", "tagName", "tagValue"), (c, p) => c.createOrUpdateTagValue(str(p, "subscriptionId"), str(p, "tagName"), str(p, "tagValue"))),
+  row("policy_assignments_delete_by_id", "Delete a policy assignment by ID.", "DELETE", PA_ID, "PolicyAssignments_DeleteById", schema("policyAssignmentId"), (c, p) => c.deletePolicyAssignmentById(str(p, "policyAssignmentId"))),
+  row("policy_assignments_get_by_id", "Get a single policy assignment by ID.", "GET", PA_ID, "PolicyAssignments_GetById", schema("policyAssignmentId"), (c, p) => c.getPolicyAssignmentById(str(p, "policyAssignmentId"))),
+  row("policy_assignments_create_by_id", "Create a policy assignment by ID.", "PUT", PA_ID, "PolicyAssignments_CreateById", schema("policyAssignmentId", "body"), (c, p) => c.createPolicyAssignmentById(str(p, "policyAssignmentId"), payload(p, "body") as unknown as PolicyAssignment)),
+  row("policy_assignments_list_for_scope", "Gets policy assignments of the scope.", "GET", SCOPE_PA, "PolicyAssignments_ListForScope", schema("scope", "filter"), (c, p) => c.listPolicyAssignmentsForScope(str(p, "scope"), { filter: optStr(p, "filter") })),
+  row("policy_assignments_delete", "Delete a policy assignment.", "DELETE", SCOPE_PA_NAME, "PolicyAssignments_Delete", schema("scope", "policyAssignmentName"), (c, p) => c.deletePolicyAssignment(str(p, "scope"), str(p, "policyAssignmentName"))),
+  row("policy_assignments_get", "Get a single policy assignment.", "GET", SCOPE_PA_NAME, "PolicyAssignments_Get", schema("scope", "policyAssignmentName"), (c, p) => c.getPolicyAssignment(str(p, "scope"), str(p, "policyAssignmentName"))),
+  row("policy_assignments_create", "Create a policy assignment.", "PUT", SCOPE_PA_NAME, "PolicyAssignments_Create", schema("scope", "policyAssignmentName", "body"), (c, p) => c.createPolicyAssignment(str(p, "scope"), str(p, "policyAssignmentName"), payload(p, "body") as unknown as PolicyAssignment)),
+];
 
-const templateHashSchema = z.object({ template: json.describe("The template provided to calculate hash.") }).strict();
-const providerNsSchema = z.object({ resourceProviderNamespace: ns }).strict();
-const listProvidersSchema = z.object({ subscriptionId: sub, top: topParam }).strict();
-const subFilterSchema = z.object({ subscriptionId: sub, filter }).strict();
-const pdKeySchema = z.object({ subscriptionId: sub, policyDefinitionName: pdName }).strict();
-const pdBodySchema = pdKeySchema.extend({ body: json.describe("The policy definition properties.") }).strict();
-const providerKeySchema = z.object({ subscriptionId: sub, resourceProviderNamespace: ns }).strict();
-const rgFilterSchema = z.object({ subscriptionId: sub, resourceGroupName: rg, filter }).strict();
-const rgTopSchema = z.object({ subscriptionId: sub, resourceGroupName: rg, filter, top: topParam }).strict();
-const rgKeySchema = z.object({ subscriptionId: sub, resourceGroupName: rg }).strict();
-const rgBodySchema = rgKeySchema.extend({ body: json.describe("The resource group parameters.") }).strict();
-const moveSchema = z
-  .object({
-    subscriptionId: sub,
-    sourceResourceGroupName: rg,
-    body: json.describe("The parameters of move resources."),
-  })
-  .strict();
-const listRgSchema = z.object({ subscriptionId: sub, filter, top: topParam }).strict();
-const depOpsSchema = z
-  .object({ subscriptionId: sub, resourceGroupName: rg, deploymentName: dep, top: topParam })
-  .strict();
-const depOpSchema = z
-  .object({ subscriptionId: sub, resourceGroupName: rg, deploymentName: dep, operationId: opId })
-  .strict();
-const depsListSchema = z
-  .object({ subscriptionId: sub, resourceGroupName: rg, filter, top: topParam })
-  .strict();
-const depKeySchema = z.object({ subscriptionId: sub, resourceGroupName: rg, deploymentName: dep }).strict();
-const depBodySchema = depKeySchema.extend({ body: json.describe("The deployment parameters.") }).strict();
-const resScopeSchema = z
-  .object({
-    subscriptionId: sub,
-    resourceGroupName: rg,
-    resourceProviderNamespace: ns,
-    parentResourcePath: parentPath,
-    resourceType: resType,
-    resourceName: resName,
-  })
-  .strict();
-const resScopeFilterSchema = resScopeSchema.extend({ filter }).strict();
-const resBodySchema = resScopeSchema.extend({ body: json.describe("The resource parameters.") }).strict();
-const listResSchema = z.object({ subscriptionId: sub, filter, top: topParam }).strict();
-const subKeySchema = z.object({ subscriptionId: sub }).strict();
-const tagKeySchema = z.object({ subscriptionId: sub, tagName }).strict();
-const tagValueKeySchema = tagKeySchema.extend({ tagValue }).strict();
-const paIdSchema = z.object({ policyAssignmentId: paId }).strict();
-const paIdBodySchema = paIdSchema.extend({ body: json.describe("The policy assignment.") }).strict();
-const scopeFilterSchema = z.object({ scope, filter }).strict();
-const paKeySchema = z.object({ scope, policyAssignmentName: paName }).strict();
-const paBodySchema = paKeySchema.extend({ body: json.describe("The policy assignment.") }).strict();
-
-function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
-}
-
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
-}
-
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
+async function run(entry: Row, client: ResourcesClient, input: unknown): Promise<McpToolResult> {
+  const parsed = entry.schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
   }
   try {
-    return textResult(await execute(parsed.data));
+    return textResult(await entry.run(client, parsed.data));
   } catch (error) {
     return errorResult(error);
   }
 }
 
-interface ToolConfig<Schema extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly schema: Schema;
-  readonly call: (parsed: z.infer<Schema>) => Promise<unknown>;
-}
-
-function defineTool<Schema extends z.ZodTypeAny>(config: ToolConfig<Schema>): McpTool<Schema> {
-  return {
-    name: config.name,
-    description: config.description,
-    method: config.method,
-    path: config.path,
-    operationId: config.operationId,
-    inputSchema: config.schema,
-    handler: (input: unknown): Promise<McpToolResult> => run(config.schema, input, config.call),
-  };
-}
-
-const P = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}";
-const D = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments";
-const PA = "/{scope}/providers/Microsoft.Authorization/policyAssignments";
-
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: ResourcesClient): readonly McpTool[] {
-  return [
-    defineTool({
-      name: "deployments_calculate_template_hash",
-      description: "Calculate the hash of the given template.",
-      method: "POST",
-      path: "/providers/Microsoft.Resources/calculateTemplateHash",
-      operationId: "Deployments_CalculateTemplateHash",
-      schema: templateHashSchema,
-      call: (p): Promise<TemplateHashResult> => client.calculateTemplateHash(p.template),
-    }),
-    defineTool({
-      name: "resource_provider_operation_details_list",
-      description: "Gets a list of resource provider operations.",
-      method: "GET",
-      path: "/providers/{resourceProviderNamespace}/operations",
-      operationId: "ResourceProviderOperationDetails_List",
-      schema: providerNsSchema,
-      call: (p): Promise<ResourceProviderOperationDetailListResult> =>
-        client.listResourceProviderOperations(p.resourceProviderNamespace),
-    }),
-    defineTool({
-      name: "providers_list",
-      description: "Gets a list of resource providers for a subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers",
-      operationId: "Providers_List",
-      schema: listProvidersSchema,
-      call: (p): Promise<ProviderListResult> => client.listProviders(p.subscriptionId, { top: p.top }),
-    }),
-    defineTool({
-      name: "policy_assignments_list",
-      description: "Gets policy assignments of the subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policyAssignments",
-      operationId: "PolicyAssignments_List",
-      schema: subFilterSchema,
-      call: (p): Promise<PolicyAssignmentListResult> =>
-        client.listPolicyAssignments(p.subscriptionId, { filter: p.filter }),
-    }),
-    defineTool({
-      name: "policy_definitions_delete",
-      description: "Deletes a policy definition.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      operationId: "PolicyDefinitions_Delete",
-      schema: pdKeySchema,
-      call: async (p): Promise<null> => {
-        await client.deletePolicyDefinition(p.subscriptionId, p.policyDefinitionName);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "policy_definitions_get",
-      description: "Gets a policy definition.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      operationId: "PolicyDefinitions_Get",
-      schema: pdKeySchema,
-      call: (p): Promise<PolicyDefinition> =>
-        client.getPolicyDefinition(p.subscriptionId, p.policyDefinitionName),
-    }),
-    defineTool({
-      name: "policy_definitions_create_or_update",
-      description: "Create or update a policy definition.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      operationId: "PolicyDefinitions_CreateOrUpdate",
-      schema: pdBodySchema,
-      call: (p): Promise<PolicyDefinition> =>
-        client.createOrUpdatePolicyDefinition(
-          p.subscriptionId,
-          p.policyDefinitionName,
-          p.body as unknown as PolicyDefinition
-        ),
-    }),
-    defineTool({
-      name: "providers_get",
-      description: "Gets a resource provider.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}",
-      operationId: "Providers_Get",
-      schema: providerKeySchema,
-      call: (p): Promise<Provider> => client.getProvider(p.subscriptionId, p.resourceProviderNamespace),
-    }),
-    defineTool({
-      name: "providers_register",
-      description: "Registers provider to be used with a subscription.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register",
-      operationId: "Providers_Register",
-      schema: providerKeySchema,
-      call: (p): Promise<Provider> => client.registerProvider(p.subscriptionId, p.resourceProviderNamespace),
-    }),
-    defineTool({
-      name: "providers_unregister",
-      description: "Unregisters provider from a subscription.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister",
-      operationId: "Providers_Unregister",
-      schema: providerKeySchema,
-      call: (p): Promise<Provider> => client.unregisterProvider(p.subscriptionId, p.resourceProviderNamespace),
-    }),
-    defineTool({
-      name: "policy_assignments_list_for_resource_group",
-      description: "Gets policy assignments of the resource group.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/policyAssignments",
-      operationId: "PolicyAssignments_ListForResourceGroup",
-      schema: rgFilterSchema,
-      call: (p): Promise<PolicyAssignmentListResult> =>
-        client.listPolicyAssignmentsForResourceGroup(p.subscriptionId, p.resourceGroupName, { filter: p.filter }),
-    }),
-    defineTool({
-      name: "resource_groups_list_resources",
-      description: "Get all of the resources under a resource group.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources",
-      operationId: "ResourceGroups_ListResources",
-      schema: rgTopSchema,
-      call: (p): Promise<ResourceListResult> =>
-        client.listResourceGroupResources(p.subscriptionId, p.resourceGroupName, {
-          filter: p.filter,
-          top: p.top,
-        }),
-    }),
-    defineTool({
-      name: "resources_move_resources",
-      description: "Begin moving resources to the target resource group.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources",
-      operationId: "Resources_MoveResources",
-      schema: moveSchema,
-      call: async (p): Promise<null> => {
-        await client.moveResources(
-          p.subscriptionId,
-          p.sourceResourceGroupName,
-          p.body as unknown as ResourcesMoveInfo
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "resource_groups_list",
-      description: "Gets a collection of resource groups.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourcegroups",
-      operationId: "ResourceGroups_List",
-      schema: listRgSchema,
-      call: (p): Promise<ResourceGroupListResult> =>
-        client.listResourceGroups(p.subscriptionId, { filter: p.filter, top: p.top }),
-    }),
-    defineTool({
-      name: "resource_groups_delete",
-      description: "Begin deleting a resource group.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-      operationId: "ResourceGroups_Delete",
-      schema: rgKeySchema,
-      call: async (p): Promise<null> => {
-        await client.deleteResourceGroup(p.subscriptionId, p.resourceGroupName);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "resource_groups_get",
-      description: "Get a resource group.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-      operationId: "ResourceGroups_Get",
-      schema: rgKeySchema,
-      call: (p): Promise<ResourceGroup> => client.getResourceGroup(p.subscriptionId, p.resourceGroupName),
-    }),
-    defineTool({
-      name: "resource_groups_check_existence",
-      description: "Checks whether a resource group exists.",
-      method: "HEAD",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-      operationId: "ResourceGroups_CheckExistence",
-      schema: rgKeySchema,
-      call: async (p): Promise<{ exists: boolean }> => ({
-        exists: await client.checkResourceGroupExistence(p.subscriptionId, p.resourceGroupName),
-      }),
-    }),
-    defineTool({
-      name: "resource_groups_patch",
-      description: "Updates a resource group.",
-      method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-      operationId: "ResourceGroups_Patch",
-      schema: rgBodySchema,
-      call: (p): Promise<ResourceGroup> =>
-        client.patchResourceGroup(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.body as unknown as ResourceGroup
-        ),
-    }),
-    defineTool({
-      name: "resource_groups_create_or_update",
-      description: "Create a resource group.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-      operationId: "ResourceGroups_CreateOrUpdate",
-      schema: rgBodySchema,
-      call: (p): Promise<ResourceGroup> =>
-        client.createOrUpdateResourceGroup(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.body as unknown as ResourceGroup
-        ),
-    }),
-    defineTool({
-      name: "deployment_operations_list",
-      description: "Gets a list of deployment operations.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations",
-      operationId: "DeploymentOperations_List",
-      schema: depOpsSchema,
-      call: (p): Promise<DeploymentOperationsListResult> =>
-        client.listDeploymentOperations(p.subscriptionId, p.resourceGroupName, p.deploymentName, {
-          top: p.top,
-        }),
-    }),
-    defineTool({
-      name: "deployment_operations_get",
-      description: "Gets a deployment operation.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}",
-      operationId: "DeploymentOperations_Get",
-      schema: depOpSchema,
-      call: (p): Promise<DeploymentOperation> =>
-        client.getDeploymentOperation(p.subscriptionId, p.resourceGroupName, p.deploymentName, p.operationId),
-    }),
-    defineTool({
-      name: "deployments_list",
-      description: "Get a list of deployments in a resource group.",
-      method: "GET",
-      path: `${D}/`,
-      operationId: "Deployments_List",
-      schema: depsListSchema,
-      call: (p): Promise<DeploymentListResult> =>
-        client.listDeployments(p.subscriptionId, p.resourceGroupName, { filter: p.filter, top: p.top }),
-    }),
-    defineTool({
-      name: "deployments_delete",
-      description: "Begin deleting a deployment.",
-      method: "DELETE",
-      path: `${D}/{deploymentName}`,
-      operationId: "Deployments_Delete",
-      schema: depKeySchema,
-      call: async (p): Promise<null> => {
-        await client.deleteDeployment(p.subscriptionId, p.resourceGroupName, p.deploymentName);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "deployments_get",
-      description: "Get a deployment.",
-      method: "GET",
-      path: `${D}/{deploymentName}`,
-      operationId: "Deployments_Get",
-      schema: depKeySchema,
-      call: (p): Promise<DeploymentExtended> =>
-        client.getDeployment(p.subscriptionId, p.resourceGroupName, p.deploymentName),
-    }),
-    defineTool({
-      name: "deployments_check_existence",
-      description: "Checks whether a deployment exists.",
-      method: "HEAD",
-      path: `${D}/{deploymentName}`,
-      operationId: "Deployments_CheckExistence",
-      schema: depKeySchema,
-      call: async (p): Promise<{ exists: boolean }> => ({
-        exists: await client.checkDeploymentExistence(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.deploymentName
-        ),
-      }),
-    }),
-    defineTool({
-      name: "deployments_create_or_update",
-      description: "Create a named template deployment using a template.",
-      method: "PUT",
-      path: `${D}/{deploymentName}`,
-      operationId: "Deployments_CreateOrUpdate",
-      schema: depBodySchema,
-      call: (p): Promise<DeploymentExtended> =>
-        client.createOrUpdateDeployment(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.deploymentName,
-          p.body as unknown as Deployment
-        ),
-    }),
-    defineTool({
-      name: "deployments_cancel",
-      description: "Cancel a currently running template deployment.",
-      method: "POST",
-      path: `${D}/{deploymentName}/cancel`,
-      operationId: "Deployments_Cancel",
-      schema: depKeySchema,
-      call: async (p): Promise<null> => {
-        await client.cancelDeployment(p.subscriptionId, p.resourceGroupName, p.deploymentName);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "deployments_validate",
-      description: "Validate a deployment template.",
-      method: "POST",
-      path: `${D}/{deploymentName}/validate`,
-      operationId: "Deployments_Validate",
-      schema: depBodySchema,
-      call: (p): Promise<DeploymentValidateResult> =>
-        client.validateDeployment(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.deploymentName,
-          p.body as unknown as Deployment
-        ),
-    }),
-    defineTool({
-      name: "resources_delete",
-      description: "Delete a resource and all of its resources.",
-      method: "DELETE",
-      path: P,
-      operationId: "Resources_Delete",
-      schema: resScopeSchema,
-      call: async (p): Promise<null> => {
-        await client.deleteResource(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "resources_get",
-      description: "Returns a resource belonging to a resource group.",
-      method: "GET",
-      path: P,
-      operationId: "Resources_Get",
-      schema: resScopeSchema,
-      call: (p): Promise<GenericResource> =>
-        client.getResource(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName
-        ),
-    }),
-    defineTool({
-      name: "resources_check_existence",
-      description: "Checks whether a resource exists.",
-      method: "HEAD",
-      path: P,
-      operationId: "Resources_CheckExistence",
-      schema: resScopeSchema,
-      call: async (p): Promise<{ exists: boolean }> => ({
-        exists: await client.checkResourceExistence(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName
-        ),
-      }),
-    }),
-    defineTool({
-      name: "resources_update",
-      description: "Updates a resource.",
-      method: "PATCH",
-      path: P,
-      operationId: "Resources_Update",
-      schema: resBodySchema,
-      call: (p): Promise<GenericResource> =>
-        client.updateResource(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName,
-          p.body as unknown as GenericResource
-        ),
-    }),
-    defineTool({
-      name: "resources_create_or_update",
-      description: "Create a resource.",
-      method: "PUT",
-      path: P,
-      operationId: "Resources_CreateOrUpdate",
-      schema: resBodySchema,
-      call: (p): Promise<GenericResource> =>
-        client.createOrUpdateResource(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName,
-          p.body as unknown as GenericResource
-        ),
-    }),
-    defineTool({
-      name: "policy_assignments_list_for_resource",
-      description: "Gets policy assignments of the resource.",
-      method: "GET",
-      path: `${P}providers/Microsoft.Authorization/policyAssignments`,
-      operationId: "PolicyAssignments_ListForResource",
-      schema: resScopeFilterSchema,
-      call: (p): Promise<PolicyAssignmentListResult> =>
-        client.listPolicyAssignmentsForResource(
-          p.subscriptionId,
-          p.resourceGroupName,
-          p.resourceProviderNamespace,
-          p.parentResourcePath,
-          p.resourceType,
-          p.resourceName,
-          { filter: p.filter }
-        ),
-    }),
-    defineTool({
-      name: "resources_list",
-      description: "Get all of the resources under a subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resources",
-      operationId: "Resources_List",
-      schema: listResSchema,
-      call: (p): Promise<ResourceListResult> =>
-        client.listResources(p.subscriptionId, { filter: p.filter, top: p.top }),
-    }),
-    defineTool({
-      name: "tags_list",
-      description: "Get a list of subscription resource tags.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/tagNames",
-      operationId: "Tags_List",
-      schema: subKeySchema,
-      call: (p): Promise<TagsListResult> => client.listTags(p.subscriptionId),
-    }),
-    defineTool({
-      name: "tags_delete",
-      description: "Delete a subscription resource tag.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/tagNames/{tagName}",
-      operationId: "Tags_Delete",
-      schema: tagKeySchema,
-      call: async (p): Promise<null> => {
-        await client.deleteTag(p.subscriptionId, p.tagName);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "tags_create_or_update",
-      description: "Create a subscription resource tag.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/tagNames/{tagName}",
-      operationId: "Tags_CreateOrUpdate",
-      schema: tagKeySchema,
-      call: (p): Promise<TagDetails> => client.createOrUpdateTag(p.subscriptionId, p.tagName),
-    }),
-    defineTool({
-      name: "tags_delete_value",
-      description: "Delete a subscription resource tag value.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}",
-      operationId: "Tags_DeleteValue",
-      schema: tagValueKeySchema,
-      call: async (p): Promise<null> => {
-        await client.deleteTagValue(p.subscriptionId, p.tagName, p.tagValue);
-        return null;
-      },
-    }),
-    defineTool({
-      name: "tags_create_or_update_value",
-      description: "Create a subscription resource tag value.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}",
-      operationId: "Tags_CreateOrUpdateValue",
-      schema: tagValueKeySchema,
-      call: (p): Promise<TagValue> => client.createOrUpdateTagValue(p.subscriptionId, p.tagName, p.tagValue),
-    }),
-    defineTool({
-      name: "policy_assignments_delete_by_id",
-      description: "Delete a policy assignment by ID.",
-      method: "DELETE",
-      path: "/{policyAssignmentId}",
-      operationId: "PolicyAssignments_DeleteById",
-      schema: paIdSchema,
-      call: (p): Promise<PolicyAssignment> => client.deletePolicyAssignmentById(p.policyAssignmentId),
-    }),
-    defineTool({
-      name: "policy_assignments_get_by_id",
-      description: "Get a single policy assignment by ID.",
-      method: "GET",
-      path: "/{policyAssignmentId}",
-      operationId: "PolicyAssignments_GetById",
-      schema: paIdSchema,
-      call: (p): Promise<PolicyAssignment> => client.getPolicyAssignmentById(p.policyAssignmentId),
-    }),
-    defineTool({
-      name: "policy_assignments_create_by_id",
-      description: "Create a policy assignment by ID.",
-      method: "PUT",
-      path: "/{policyAssignmentId}",
-      operationId: "PolicyAssignments_CreateById",
-      schema: paIdBodySchema,
-      call: (p): Promise<PolicyAssignment> =>
-        client.createPolicyAssignmentById(p.policyAssignmentId, p.body as unknown as PolicyAssignment),
-    }),
-    defineTool({
-      name: "policy_assignments_list_for_scope",
-      description: "Gets policy assignments of the scope.",
-      method: "GET",
-      path: PA,
-      operationId: "PolicyAssignments_ListForScope",
-      schema: scopeFilterSchema,
-      call: (p): Promise<PolicyAssignmentListResult> =>
-        client.listPolicyAssignmentsForScope(p.scope, { filter: p.filter }),
-    }),
-    defineTool({
-      name: "policy_assignments_delete",
-      description: "Delete a policy assignment.",
-      method: "DELETE",
-      path: `${PA}/{policyAssignmentName}`,
-      operationId: "PolicyAssignments_Delete",
-      schema: paKeySchema,
-      call: (p): Promise<PolicyAssignment> =>
-        client.deletePolicyAssignment(p.scope, p.policyAssignmentName),
-    }),
-    defineTool({
-      name: "policy_assignments_get",
-      description: "Get a single policy assignment.",
-      method: "GET",
-      path: `${PA}/{policyAssignmentName}`,
-      operationId: "PolicyAssignments_Get",
-      schema: paKeySchema,
-      call: (p): Promise<PolicyAssignment> => client.getPolicyAssignment(p.scope, p.policyAssignmentName),
-    }),
-    defineTool({
-      name: "policy_assignments_create",
-      description: "Create a policy assignment.",
-      method: "PUT",
-      path: `${PA}/{policyAssignmentName}`,
-      operationId: "PolicyAssignments_Create",
-      schema: paBodySchema,
-      call: (p): Promise<PolicyAssignment> =>
-        client.createPolicyAssignment(
-          p.scope,
-          p.policyAssignmentName,
-          p.body as unknown as PolicyAssignment
-        ),
-    }),
-  ];
+  return ROWS.map((entry) => ({
+    name: entry.name,
+    description: entry.description,
+    method: entry.method,
+    path: entry.path,
+    operationId: entry.operationId,
+    inputSchema: entry.schema,
+    handler: (input: unknown): Promise<McpToolResult> => run(entry, client, input),
+  }));
 }
 
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: ResourcesClient): McpServer {
-  const tools = createMcpTools(client);
-  return {
-    name: SERVER_NAME,
-    version: SERVER_VERSION,
-    tools,
-    listTools: () =>
-      tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
-    callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
-      }
-      return tool.handler(input);
-    },
-  };
+  return buildMcpServer({ name: SERVER_NAME, version: SERVER_VERSION, tools: createMcpTools(client) });
 }
 
 /** Tool catalogue of the default server instance (100% of OpenAPI operations). */

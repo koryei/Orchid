@@ -367,3 +367,9 @@ export * from "./rp-kit-version";
 
 export * from "./trusthub-security";
 export * from "./oauth-provider";
+
+export * from "./azure-rp-resources";
+
+export * from "./mcp";
+export { assertSafeJsonPayload } from "./azure-rp-resources";
+export type { Resource, TagValue } from "./azure-rp-resources";
