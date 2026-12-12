@@ -1,7 +1,8 @@
 # azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2021-12-9
 
 Zero-dependency TypeScript SDK and semantic MCP server for the Azure API Management
-`apisByTags` REST surface (api-version `2021-12-01-preview`).
+`apisByTags` REST surface (api-version `2021-12-01-preview`). The OpenAPI document
+defines 1 operation, and both the SDK and the MCP server cover all 1 of them.
 
 ## Layout
 
