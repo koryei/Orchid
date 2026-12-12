@@ -1,6 +1,6 @@
 # Gmail API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Gmail API lets you view and manage Gmail mailbox data like threads, messages, and labels.
 
@@ -11,6 +11,29 @@
 | **Operations** | 79 |
 | **Base URL** | `https://gmail.googleapis.com/` |
 | **Authentication** | OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`) |
+
+## Quick start
+
+```ts
+import { OrchidClient } from "@orchid/apisguru-apis-googleapis.com-gmail-v1-openapi";
+
+// An OAuth 2.0 access token with the Gmail scopes you need.
+const client = new OrchidClient({ accessToken });
+
+// "me" is a shortcut for the signed-in user, so no user id is needed.
+const profile = await client.usersGetProfile("me");
+console.log(profile.emailAddress, profile.messagesTotal);
+
+// List unread messages, then read the first one in full.
+const unread = await client.messagesList("me", { q: "is:unread", maxResults: 10 });
+const firstId = unread.messages?.[0]?.id;
+if (firstId) {
+  const message = await client.messagesGet("me", firstId, { format: "full" });
+  console.log(message.snippet, message.labelIds);
+}
+```
+
+`OrchidClient` is exported from `src/client.ts` together with `createClient`, a shortcut for `new OrchidClient(options)`. Pass `tokenProvider` instead of `accessToken` if your token expires during a run: concurrent calls then share a single refresh.
 
 ## What is in this package
 
@@ -68,6 +91,13 @@ It gives you two ways to call the same API:
 | `GET` | `/gmail/v1/users/{userId}/settings/delegates` | `gmail.users.settings.delegates.list` | Lists the delegates for the specified account. |
 
 The remaining 39 operations are listed in `SDK_ENDPOINTS` in `src/client.ts`.
+
+## Errors, retries and safety
+
+- A non-2xx response throws `ApiError`, which carries `status` and the parsed `body`.
+- 429, 502, 503 and 504 responses, and network failures, are retried (`maxRetries`, default 2). A `Retry-After` header is honored, capped at two seconds.
+- Each attempt has a timeout (`timeoutMs`, default 30000). Pass `signal` in the per-call options to cancel early.
+- Path parameters are encoded and checked for traversal sequences. Header values with control characters, and request bodies that nest too deeply or exceed the size limit, throw `SecurityError`.
 
 ## Check it yourself
 

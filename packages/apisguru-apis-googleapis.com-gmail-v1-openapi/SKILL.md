@@ -1,6 +1,6 @@
 ---
 name: apisguru-apis-googleapis-com-gmail-v1-openapi
-description: Call the Gmail API API (version v1, 79 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-gmail-v1-openapi. Use when a task mentions Gmail API or operations such as gmail.users.drafts.list, gmail.users.drafts.create, gmail.users.drafts.send.
+description: Call the Gmail API (version v1, 79 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-gmail-v1-openapi. Use when a task mentions Gmail, Gmail mailbox data, or operations such as gmail.users.messages.send, gmail.users.drafts.list, gmail.users.labels.create.
 ---
 
 # Gmail API
@@ -9,14 +9,31 @@ description: Call the Gmail API API (version v1, 79 operations) from TypeScript 
 
 ## When to use this
 
-Use it when you need to talk to the Gmail API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task needs to read or change a Gmail mailbox: messages, drafts, threads, labels, attachments, or account settings. It gives you a typed, dependency-free client and ready-made MCP tools instead of hand-written HTTP calls.
+
+Trigger phrases that should bring you here:
+
+- "Send an email from Gmail" or "send a draft" → `gmail.users.messages.send`, `gmail.users.drafts.send`.
+- "List my unread messages", "search the mailbox", "read a message" → `gmail.users.messages.list`, `gmail.users.messages.get`.
+- "Move this message to the trash", "restore it" → `gmail.users.messages.trash`, `gmail.users.messages.untrash`.
+- "Delete these messages", "label them in bulk" → `gmail.users.messages.batchDelete`, `gmail.users.messages.batchModify`.
+- "Create a draft", "update a draft" → `gmail.users.drafts.create`, `gmail.users.drafts.update`.
+- "Create or rename a label" → `gmail.users.labels.create`, `gmail.users.labels.update`, `gmail.users.labels.patch`.
+- "What changed in the mailbox since..." → `gmail.users.history.list`.
+- "Who am I signed in as", "how many messages do I have" → `gmail.users.getProfile`.
+- "Download an attachment" → `gmail.users.messages.attachments.get`.
+- "Set up a vacation responder", "change my send-as alias", "add a filter", "forward mail" → `gmail.users.settings.updateVacation`, `gmail.users.settings.sendAs.list`, `gmail.users.settings.filters.create`, `gmail.users.settings.updateAutoForwarding`.
+- "Watch the mailbox for new mail" or "stop watching" → `gmail.users.watch`, `gmail.users.stop`.
+
+Do not use it for calendar, drive or contacts work: this package covers only the Gmail API.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-googleapis.com-gmail-v1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-googleapis.com-gmail-v1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://gmail.googleapis.com/`.
-4. Authentication: OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`).
+1. SDK: the client lives in `packages/apisguru-apis-googleapis.com-gmail-v1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id), and `OrchidClient` has one typed method per operation, such as `messagesSend(userId, body)`.
+2. MCP: the tools live in `packages/apisguru-apis-googleapis.com-gmail-v1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema; tool names replace dots with underscores, so `gmail.users.messages.send` becomes `gmail_users_messages_send`.
+3. Base URL: `https://gmail.googleapis.com/`. Use `me` as `userId` for the signed-in account.
+4. Authentication: OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`). Pass `accessToken` or `tokenProvider` to `OrchidClient`.
+5. Failures throw `ApiError` with `status` and `body`. 429, 502, 503 and 504 responses are retried, and hostile path parameters, headers or payloads throw `SecurityError`.
 
 ## Operations (25 of 79 shown)
 
@@ -45,6 +62,8 @@ Use it when you need to talk to the Gmail API API and want a typed, dependency-f
 - `gmail.users.messages.trash` — `POST /gmail/v1/users/{userId}/messages/{id}/trash`: Moves the specified message to the trash.
 - `gmail.users.messages.untrash` — `POST /gmail/v1/users/{userId}/messages/{id}/untrash`: Removes the specified message from the trash.
 - `gmail.users.messages.attachments.get` — `GET /gmail/v1/users/{userId}/messages/{messageId}/attachments/{id}`: Gets the specified message attachment.
+
+The other operations are listed in `SDK_ENDPOINTS`.
 
 ## Verify
 
