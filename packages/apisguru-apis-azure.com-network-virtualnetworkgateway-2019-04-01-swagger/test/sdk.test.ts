@@ -1,5 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
+import {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ConnectionParams,
+  type ConnectionResetSharedKey,
+  type ConnectionSharedKey,
+  type FetchLike,
+  type GatewayRouteListResult,
+  type LocalNetworkGatewayParams,
+  type TagsObject,
+  type VirtualNetworkGateway,
+  type VirtualNetworkGatewayConnection,
+  type VirtualNetworkGatewayConnectionListResult,
+  type VirtualNetworkGatewayListConnectionsResult,
+  type VirtualNetworkGatewayListResult,
+  type VirtualNetworkGatewayParams,
+  type VpnClientConnectionHealthDetailListResult,
+  type VpnClientIPsecParameters,
+} from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 import {
   API_VERSION,
@@ -61,18 +81,18 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-const CONNECTION_PARAMS = {
+const CONNECTION_PARAMS: ConnectionParams = {
   resourceGroupName: RESOURCE_GROUP,
   virtualNetworkGatewayConnectionName: CONNECTION_NAME,
-} as const;
-const LOCAL_PARAMS = {
+};
+const LOCAL_PARAMS: LocalNetworkGatewayParams = {
   resourceGroupName: RESOURCE_GROUP,
   localNetworkGatewayName: LOCAL_GATEWAY_NAME,
-} as const;
-const VPN_PARAMS = {
+};
+const VPN_PARAMS: VirtualNetworkGatewayParams = {
   resourceGroupName: RESOURCE_GROUP,
   virtualNetworkGatewayName: VPN_GATEWAY_NAME,
-} as const;
+};
 
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
@@ -97,7 +117,10 @@ describe("OrchidClient", () => {
   test("listConnections hits the resource group connections path with api-version and bearer auth", async () => {
     const { fetch, calls } = mockFetch(() => json(CONNECTION_LIST));
     const client = new OrchidClient({ fetch, accessToken: "token-123", subscriptionId: SUB_ID });
-    const result = await client.listConnections(RESOURCE_GROUP);
+    const result = await client.call<VirtualNetworkGatewayConnectionListResult>(
+      "VirtualNetworkGatewayConnections_List",
+      { resourceGroupName: RESOURCE_GROUP }
+    );
     expect(result).toEqual(CONNECTION_LIST);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url.origin).toBe("https://management.azure.com");
@@ -111,7 +134,10 @@ describe("OrchidClient", () => {
   test("getConnection interpolates the connection name into the path", async () => {
     const { fetch, calls } = mockFetch(() => json(CONNECTION));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const result = await client.getConnection(CONNECTION_PARAMS);
+    const result = await client.call<VirtualNetworkGatewayConnection>(
+      "VirtualNetworkGatewayConnections_Get",
+      { ...CONNECTION_PARAMS }
+    );
     expect(result.properties.connectionType).toBe("IPsec");
     expect(calls[0]?.url.pathname).toBe(CONNECTION_PATH);
     expect(calls[0]?.method).toBe("GET");
@@ -120,7 +146,11 @@ describe("OrchidClient", () => {
   test("createOrUpdateConnection sends the PUT body as JSON", async () => {
     const { fetch, calls } = mockFetch(() => json(CONNECTION, 201));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const created = await client.createOrUpdateConnection(CONNECTION_PARAMS, CONNECTION);
+    const created = await client.call<VirtualNetworkGatewayConnection>(
+      "VirtualNetworkGatewayConnections_CreateOrUpdate",
+      { ...CONNECTION_PARAMS },
+      CONNECTION
+    );
     expect(created.name).toBe(CONNECTION_NAME);
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -132,9 +162,14 @@ describe("OrchidClient", () => {
       init?.method === "DELETE" ? new Response(null, { status: 204 }) : json(CONNECTION)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const updated = await client.updateConnectionTags(CONNECTION_PARAMS, { tags: { a: "b" } });
+    const tags: TagsObject = { tags: { a: "b" } };
+    const updated = await client.call<VirtualNetworkGatewayConnection>(
+      "VirtualNetworkGatewayConnections_UpdateTags",
+      { ...CONNECTION_PARAMS },
+      tags
+    );
     expect(updated.location).toBe("centralus");
-    const deleted = await client.deleteConnection(CONNECTION_PARAMS);
+    const deleted = await client.call("VirtualNetworkGatewayConnections_Delete", { ...CONNECTION_PARAMS });
     expect(deleted).toBeUndefined();
     expect(calls.map((call) => call.method)).toEqual(["PATCH", "DELETE"]);
   });
@@ -144,10 +179,18 @@ describe("OrchidClient", () => {
       url.pathname.endsWith("/reset") ? json({ keyLength: 128 }) : json(CONNECTION_SHARED_KEY)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const key = await client.getConnectionSharedKey(CONNECTION_PARAMS);
+    const key = await client.call<ConnectionSharedKey>("VirtualNetworkGatewayConnections_GetSharedKey", {
+      ...CONNECTION_PARAMS,
+    });
     expect(key.value).toBe("AzureAbc123");
-    await client.setConnectionSharedKey(CONNECTION_PARAMS, { value: "AzureAbc123" });
-    const reset = await client.resetConnectionSharedKey(CONNECTION_PARAMS, { keyLength: 128 });
+    await client.call("VirtualNetworkGatewayConnections_SetSharedKey", { ...CONNECTION_PARAMS }, {
+      value: "AzureAbc123",
+    });
+    const reset = await client.call<ConnectionResetSharedKey>(
+      "VirtualNetworkGatewayConnections_ResetSharedKey",
+      { ...CONNECTION_PARAMS },
+      { keyLength: 128 }
+    );
     expect(reset.keyLength).toBe(128);
     expect(calls.map((call) => `${call.method} ${call.url.pathname}`)).toEqual([
       `GET ${CONNECTION_PATH}/sharedkey`,
@@ -167,12 +210,12 @@ describe("OrchidClient", () => {
       return json(LOCAL_GATEWAY);
     });
     const client = createClient({ fetch, subscriptionId: SUB_ID });
-    const listed = await client.listLocalNetworkGateways(RESOURCE_GROUP);
+    const listed = await client.call("LocalNetworkGateways_List", { resourceGroupName: RESOURCE_GROUP });
     expect(listed).toEqual(LOCAL_GATEWAY_LIST);
-    await client.getLocalNetworkGateway(LOCAL_PARAMS);
-    await client.updateLocalNetworkGatewayTags(LOCAL_PARAMS, { tags: { t: "v" } });
-    await client.createOrUpdateLocalNetworkGateway(LOCAL_PARAMS, LOCAL_GATEWAY);
-    await client.deleteLocalNetworkGateway(LOCAL_PARAMS);
+    await client.call("LocalNetworkGateways_Get", { ...LOCAL_PARAMS });
+    await client.call("LocalNetworkGateways_UpdateTags", { ...LOCAL_PARAMS }, { tags: { t: "v" } });
+    await client.call("LocalNetworkGateways_CreateOrUpdate", { ...LOCAL_PARAMS }, LOCAL_GATEWAY);
+    await client.call("LocalNetworkGateways_Delete", { ...LOCAL_PARAMS });
     expect(calls.map((call) => call.method)).toEqual(["GET", "GET", "PATCH", "PUT", "DELETE"]);
     expect(calls[1]?.url.pathname).toBe(LOCAL_GATEWAY_PATH);
   });
@@ -182,10 +225,15 @@ describe("OrchidClient", () => {
       url.pathname.endsWith("/connections") ? json({ value: [] }) : json(VPN_GATEWAY_LIST)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const listed = await client.listVirtualNetworkGateways(RESOURCE_GROUP);
+    const listed = await client.call<VirtualNetworkGatewayListResult>("VirtualNetworkGateways_List", {
+      resourceGroupName: RESOURCE_GROUP,
+    });
     expect(listed.value?.[0]?.name).toBe(VPN_GATEWAY_NAME);
-    await client.getVirtualNetworkGateway(VPN_PARAMS);
-    const connections = await client.listVirtualNetworkGatewayConnections(VPN_PARAMS);
+    await client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS });
+    const connections = await client.call<VirtualNetworkGatewayListConnectionsResult>(
+      "VirtualNetworkGateways_ListConnections",
+      { ...VPN_PARAMS }
+    );
     expect(connections.value).toEqual([]);
     expect(calls.map((call) => call.url.pathname)).toEqual([
       `${NETWORK_BASE}/virtualNetworkGateways`,
@@ -199,9 +247,12 @@ describe("OrchidClient", () => {
       url.pathname.endsWith("/getBgpPeerStatus") ? json(BGP_PEERS) : json(GATEWAY_ROUTES)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const routes = await client.getAdvertisedRoutes(VPN_PARAMS, "10.0.0.14");
+    const routes = await client.call<GatewayRouteListResult>("VirtualNetworkGateways_GetAdvertisedRoutes", {
+      ...VPN_PARAMS,
+      peer: "10.0.0.14",
+    });
     expect(routes.value?.[0]?.network).toBe("10.0.0.0/24");
-    await client.getBgpPeerStatus(VPN_PARAMS, "10.0.0.14");
+    await client.call("VirtualNetworkGateways_GetBgpPeerStatus", { ...VPN_PARAMS, peer: "10.0.0.14" });
     expect(calls[0]?.url.searchParams.get("peer")).toBe("10.0.0.14");
     expect(calls[1]?.url.searchParams.get("peer")).toBe("10.0.0.14");
     expect(calls[0]?.url.searchParams.get("api-version")).toBe(API_VERSION);
@@ -218,12 +269,21 @@ describe("OrchidClient", () => {
       return json("https://portal.azure.com/profile");
     });
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const pkg = await client.generateVpnClientPackage(VPN_PARAMS, { processorArchitecture: "Amd64" });
+    const pkg = await client.call<string>(
+      "VirtualNetworkGateways_Generatevpnclientpackage",
+      { ...VPN_PARAMS },
+      { processorArchitecture: "Amd64" }
+    );
     expect(pkg).toBe("https://portal.azure.com/profile");
-    await client.generateVpnProfile(VPN_PARAMS, { authenticationMethod: "EAPTLS" });
-    const health = await client.getVpnClientConnectionHealth(VPN_PARAMS);
+    await client.call("VirtualNetworkGateways_GenerateVpnProfile", { ...VPN_PARAMS }, {
+      authenticationMethod: "EAPTLS",
+    });
+    const health = await client.call<VpnClientConnectionHealthDetailListResult>(
+      "VirtualNetworkGateways_GetVpnclientConnectionHealth",
+      { ...VPN_PARAMS }
+    );
     expect(health.value?.[0]?.vpnConnectionId).toBe("IKEv2_1e1cfe59");
-    const devices = await client.supportedVpnDevices(VPN_PARAMS);
+    const devices = await client.call<string>("VirtualNetworkGateways_SupportedVpnDevices", { ...VPN_PARAMS });
     expect(devices).toBe(SUPPORTED_DEVICES);
     expect(calls.every((call) => call.method === "POST")).toBe(true);
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -234,25 +294,35 @@ describe("OrchidClient", () => {
       url.pathname.endsWith("/reset") ? json(VPN_GATEWAY) : json(IPSEC_PARAMETERS)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const read = await client.getVpnClientIpsecParameters(VPN_PARAMS);
+    const read = await client.call<VpnClientIPsecParameters>(
+      "VirtualNetworkGateways_GetVpnclientIpsecParameters",
+      { ...VPN_PARAMS }
+    );
     expect(read.pfsGroup).toBe("PFS2");
-    const written = await client.setVpnClientIpsecParameters(VPN_PARAMS, IPSEC_PARAMETERS);
+    const written = await client.call<VpnClientIPsecParameters>(
+      "VirtualNetworkGateways_SetVpnclientIpsecParameters",
+      { ...VPN_PARAMS },
+      IPSEC_PARAMETERS
+    );
     expect(written.dhGroup).toBe("DHGroup2");
-    const reset = await client.resetVirtualNetworkGateway(VPN_PARAMS, "10.0.0.1");
+    const reset = await client.call<VirtualNetworkGateway>("VirtualNetworkGateways_Reset", {
+      ...VPN_PARAMS,
+      gatewayVip: "10.0.0.1",
+    });
     expect(reset.name).toBe(VPN_GATEWAY_NAME);
     expect(calls[2]?.url.searchParams.get("gatewayVip")).toBe("10.0.0.1");
-    await client.resetVpnClientSharedKey(VPN_PARAMS);
+    await client.call("VirtualNetworkGateways_ResetVpnClientSharedKey", { ...VPN_PARAMS });
     expect(calls[3]?.url.pathname).toBe(`${VPN_GATEWAY_PATH}/resetvpnclientsharedkey`);
   });
 
   test("device configuration script posts the parameters body", async () => {
     const { fetch, calls } = mockFetch(() => json(DEVICE_SCRIPT));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
-    const script = await client.vpnDeviceConfigurationScript(CONNECTION_PARAMS, {
-      vendor: "Cisco",
-      deviceFamily: "ISR",
-      firmwareVersion: "IOS 15.1",
-    });
+    const script = await client.call<string>(
+      "VirtualNetworkGateways_VpnDeviceConfigurationScript",
+      { ...CONNECTION_PARAMS },
+      { vendor: "Cisco", deviceFamily: "ISR", firmwareVersion: "IOS 15.1" }
+    );
     expect(script).toBe(DEVICE_SCRIPT);
     expect(calls[0]?.url.pathname).toBe(`${CONNECTION_PATH}/vpndeviceconfigurationscript`);
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
@@ -267,14 +337,16 @@ describe("OrchidClient", () => {
       call === 1 ? json({ code: "429" }, 429, { "Retry-After": "0" }) : json(VPN_GATEWAY)
     );
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).resolves.toEqual(VPN_GATEWAY);
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).resolves.toEqual(VPN_GATEWAY);
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 and surfaces ApiError when retries are exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ code: "ServiceUnavailable" }, 503));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.listConnections(RESOURCE_GROUP).catch((err: unknown) => err);
+    const error = await client
+      .call("VirtualNetworkGatewayConnections_List", { resourceGroupName: RESOURCE_GROUP })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -286,14 +358,16 @@ describe("OrchidClient", () => {
   test("does not retry 404 client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ code: "NotFound" }, 404));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, maxRetries: 3 });
-    await expect(client.getLocalNetworkGateway(LOCAL_PARAMS)).rejects.toThrow("HTTP 404");
+    await expect(client.call("LocalNetworkGateways_Get", { ...LOCAL_PARAMS })).rejects.toThrow("HTTP 404");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, maxRetries: 0 });
-    await expect(client.listVirtualNetworkGateways(RESOURCE_GROUP)).rejects.toThrow("Malformed JSON response");
+    await expect(client.call("VirtualNetworkGateways_List", { resourceGroupName: RESOURCE_GROUP })).rejects.toThrow(
+      "Malformed JSON response"
+    );
   });
 
   test("blocks path traversal, missing parameters and non-http base URLs", () => {
@@ -319,7 +393,14 @@ describe("OrchidClient", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, subscriptionId: SUB_ID, maxRetries: 0 });
-    await expect(client.listConnections(RESOURCE_GROUP, { signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(
+      client.call(
+        "VirtualNetworkGatewayConnections_List",
+        { resourceGroupName: RESOURCE_GROUP },
+        undefined,
+        { signal: controller.signal }
+      )
+    ).rejects.toThrow("aborted");
   });
 
   test("resolves a lazily refreshed token once per request", async () => {
@@ -333,7 +414,7 @@ describe("OrchidClient", () => {
         return `token-${refreshes}`;
       },
     });
-    await client.getVirtualNetworkGateway(VPN_PARAMS);
+    await client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS });
     expect(refreshes).toBe(1);
     expect(calls[0]?.headers.get("Authorization")).toBe("Bearer token-1");
   });
@@ -459,5 +540,87 @@ describe("MCP server", () => {
     const result = await server.callTool("does_not_exist", {});
     expect(result.isError).toBe(true);
     expect(server.listTools()).toHaveLength(SDK_ENDPOINTS.length);
+  });
+});
+
+describe("OrchidClient edge cases", () => {
+  test("optional query parameters are omitted when undefined", async () => {
+    const { fetch, calls } = mockFetch((url) =>
+      url.pathname.endsWith("/reset") ? json(VPN_GATEWAY) : json(BGP_PEERS)
+    );
+    const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
+    await client.call("VirtualNetworkGateways_GetBgpPeerStatus", { ...VPN_PARAMS });
+    await client.call("VirtualNetworkGateways_Reset", { ...VPN_PARAMS });
+    expect(calls[0]?.url.searchParams.has("peer")).toBe(false);
+    expect(calls[1]?.url.searchParams.has("gatewayVip")).toBe(false);
+    expect(calls[0]?.url.searchParams.get("api-version")).toBe(API_VERSION);
+  });
+
+  test("a per-call apiVersion overrides the client default", async () => {
+    const { fetch, calls } = mockFetch(() => json(VPN_GATEWAY));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, apiVersion: "2019-04-01" });
+    await client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS }, undefined, { apiVersion: "2020-01-01" });
+    expect(calls[0]?.url.searchParams.get("api-version")).toBe("2020-01-01");
+  });
+
+  test("an empty 204 response resolves to undefined", async () => {
+    const { fetch } = mockFetch(() => new Response(null, { status: 204 }));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
+    await expect(client.call("VirtualNetworkGateways_Delete", { ...VPN_PARAMS })).resolves.toBeUndefined();
+  });
+
+  test("a request body over the size limit is rejected before sending", async () => {
+    const { fetch, calls } = mockFetch(() => json(VPN_GATEWAY));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
+    const huge = { tags: { blob: "a".repeat(1_100_000) } };
+    await expect(
+      client.call("VirtualNetworkGateways_UpdateTags", { ...VPN_PARAMS }, huge)
+    ).rejects.toThrow("Request body exceeds size limit");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("an unknown operation id is rejected", async () => {
+    const client = new OrchidClient({ subscriptionId: SUB_ID });
+    await expect(client.call("VirtualNetworkGateways_Missing", {})).rejects.toThrow("Unknown operation");
+    expect(client.operationIds()).toHaveLength(SDK_ENDPOINTS.length);
+    expect(client.endpoints).toBe(SDK_ENDPOINTS);
+  });
+
+  test("error responses keep the raw text when the body is not JSON", async () => {
+    const { fetch } = mockFetch(() => new Response("upstream unavailable", { status: 400 }));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, maxRetries: 0 });
+    const error = await client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS }).catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(400);
+      expect(error.body).toBe("upstream unavailable");
+    }
+  });
+});
+
+describe("MCP schema edge cases", () => {
+  test("advertised routes require a peer address", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.name === "virtual_network_gateways_get_advertised_routes");
+    if (!tool) {
+      throw new Error("virtual_network_gateways_get_advertised_routes tool missing");
+    }
+    const base = { subscriptionId: SUB_ID, resourceGroupName: RESOURCE_GROUP, virtualNetworkGatewayName: VPN_GATEWAY_NAME };
+    expect(tool.inputSchema.safeParse(base).success).toBe(false);
+    expect(tool.inputSchema.safeParse({ ...base, peer: "10.0.0.14" }).success).toBe(true);
+    expect(tool.inputSchema.safeParse({ ...base, peer: "not-an-ip" }).success).toBe(false);
+  });
+
+  test("body tools reject an unknown nested property", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.name === "local_network_gateways_create_or_update");
+    if (!tool) {
+      throw new Error("local_network_gateways_create_or_update tool missing");
+    }
+    const parsed = tool.inputSchema.safeParse({
+      subscriptionId: SUB_ID,
+      resourceGroupName: RESOURCE_GROUP,
+      localNetworkGatewayName: LOCAL_GATEWAY_NAME,
+      localNetworkGateway: { properties: { gatewayIpAddress: "10.0.0.1", rogue: true } },
+    });
+    expect(parsed.success).toBe(false);
   });
 });

@@ -77,7 +77,7 @@ describe("red-team: path traversal", () => {
     const { fetch, urls } = recordingFetch();
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
     await expect(
-      client.getVirtualNetworkGateway({ ...VPN_PARAMS, virtualNetworkGatewayName: "../../subscriptions" })
+      client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS, virtualNetworkGatewayName: "../../subscriptions" })
     ).rejects.toThrow("Unsafe path parameter");
     expect(urls).toHaveLength(0);
   });
@@ -96,7 +96,9 @@ describe("red-team: prototype pollution", () => {
     const { fetch, urls } = recordingFetch(CONNECTION);
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID });
     const hostile = JSON.parse('{"tags":{"__proto__":{"polluted":true}}}') as { tags: Record<string, string> };
-    await expect(client.updateConnectionTags(CONNECTION_PARAMS, hostile)).rejects.toThrow("Forbidden payload key");
+    await expect(
+      client.call("VirtualNetworkGatewayConnections_UpdateTags", { ...CONNECTION_PARAMS }, hostile)
+    ).rejects.toThrow("Forbidden payload key");
     expect(urls).toHaveLength(0);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
@@ -139,20 +141,26 @@ describe("red-team: CRLF and header injection", () => {
       subscriptionId: SUB_ID,
       headers: { "X-Trace": "value\r\nX-Injected: 1" },
     });
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).rejects.toThrow("Invalid CRLF sequence");
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).rejects.toThrow(
+      "Invalid CRLF sequence"
+    );
     expect(urls).toHaveLength(0);
   });
 
   test("rejects CRLF injected through the access token", async () => {
     const { fetch } = recordingFetch();
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, accessToken: "token\nSet-Cookie: evil=1" });
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).rejects.toThrow("Invalid CRLF sequence");
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).rejects.toThrow(
+      "Invalid CRLF sequence"
+    );
   });
 
   test("rejects malformed header names", async () => {
     const { fetch } = recordingFetch();
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, headers: { "Bad Header": "value" } });
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).rejects.toThrow("Invalid header name");
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).rejects.toThrow(
+      "Invalid header name"
+    );
   });
 
   test("rejects control characters in query parameters", () => {
@@ -210,7 +218,9 @@ describe("red-team: ReDoS and denial of service", () => {
     const fetchImpl: FetchLike = async () =>
       new Response(JSON.stringify({ value: "x".repeat(9_000_000) }), { status: 200 });
     const client = new OrchidClient({ fetch: fetchImpl, subscriptionId: SUB_ID, maxRetries: 0 });
-    const error = await client.listConnections(RESOURCE_GROUP).catch((err: unknown) => err);
+    const error = await client
+      .call("VirtualNetworkGatewayConnections_List", { resourceGroupName: RESOURCE_GROUP })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.message).toBe("Response body exceeds size limit");
@@ -222,7 +232,9 @@ describe("red-team: token leakage and refresh races", () => {
   test("error bodies redact credential-bearing fields", async () => {
     const { fetch } = recordingFetch({ code: "Unauthorized", access_token: "super-secret", sharedKey: "hunter2" }, 401);
     const client = new OrchidClient({ fetch, subscriptionId: SUB_ID, maxRetries: 0 });
-    const error = await client.getVirtualNetworkGateway(VPN_PARAMS).catch((err: unknown) => err);
+    const error = await client
+      .call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       const serialized = JSON.stringify(error.body);
@@ -237,7 +249,9 @@ describe("red-team: token leakage and refresh races", () => {
       throw new Error("socket closed for Bearer leaked-token-123");
     };
     const client = new OrchidClient({ fetch: fetchImpl, subscriptionId: SUB_ID, accessToken: "leaked-token-123", maxRetries: 0 });
-    const error = await client.getVirtualNetworkGateway(VPN_PARAMS).catch((err: unknown) => err);
+    const error = await client
+      .call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })
+      .catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message).not.toContain("leaked-token-123");
@@ -267,9 +281,9 @@ describe("red-team: token leakage and refresh races", () => {
       },
     });
     const pending = Promise.all([
-      client.getVirtualNetworkGateway(VPN_PARAMS),
-      client.getVirtualNetworkGateway(VPN_PARAMS),
-      client.getVirtualNetworkGateway(VPN_PARAMS),
+      client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS }),
+      client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS }),
+      client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS }),
     ]);
     await new Promise((resolve) => setTimeout(resolve, 5));
     release("token-1");
@@ -292,8 +306,8 @@ describe("red-team: token leakage and refresh races", () => {
       },
       maxRetries: 0,
     });
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).rejects.toThrow("refresh failed");
-    await expect(client.getVirtualNetworkGateway(VPN_PARAMS)).resolves.toEqual(VPN_GATEWAY);
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).rejects.toThrow("refresh failed");
+    await expect(client.call("VirtualNetworkGateways_Get", { ...VPN_PARAMS })).resolves.toEqual(VPN_GATEWAY);
     expect(attempts).toBe(2);
   });
 });
