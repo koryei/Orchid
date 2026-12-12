@@ -14,21 +14,25 @@ export {
   checkSafeJson,
   createClient,
   expandPath,
+  getSharedClient,
   redactSecrets,
   resolveSameOrigin,
 } from "./client";
 export type {
   CloudFrontClientConfig,
-  CommonParams,
-  DistributionParams,
+  CloudFrontOperations,
   EndpointSpec,
-  IfMatchParams,
-  InvalidationParams,
   JsonObject,
-  OriginAccessIdentityParams,
+  OperationArguments,
   RequestOptions,
-  SdkEndpoint,
   TokenProvider,
 } from "./client";
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export type {
+  CommonParams,
+  DistributionParams,
+  IfMatchParams,
+  InvalidationParams,
+  OriginAccessIdentityParams,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-cloudfront-2019-03-26-openapi/types";
+export { MCP_TOOLS, callTool, findTool, listTools } from "./mcp";
 export type { McpTool } from "./mcp";
