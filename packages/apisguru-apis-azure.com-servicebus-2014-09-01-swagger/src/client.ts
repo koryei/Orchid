@@ -519,6 +519,9 @@ export class ServiceBusClient {
     if (body !== undefined) {
       assertSafeJson(body);
     }
+    if (options.signal?.aborted === true) {
+      throw new Error(`Request aborted: ${method} ${path}`);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
