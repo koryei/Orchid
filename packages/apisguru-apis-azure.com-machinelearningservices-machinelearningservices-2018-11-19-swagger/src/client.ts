@@ -6,6 +6,17 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafePath,
+  assertSafeQueryKey,
+  encodePathSegment,
+  redactBearerTokens,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -315,6 +326,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Async token source (for example an OAuth refresh callback). Concurrent
+   * requests share one in-flight refresh, so a token is never refreshed twice
+   * at the same time.
+   */
+  getAccessToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -426,19 +443,24 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-11-19";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/**
+ * Validate a base URL: only http(s) is allowed, and embedded credentials or a
+ * fragment are refused so the origin cannot be spoofed.
+ */
+export function parseBaseUrl(baseUrl: string): URL {
+  const parsed = new URL(baseUrl);
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
   }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Base URL must not contain credentials");
   }
-  return encodeURIComponent(value);
+  if (parsed.hash.length > 0) {
+    throw new Error("Base URL must not contain a fragment");
+  }
+  return parsed;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -476,16 +498,19 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly getAccessToken: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.getAccessToken = options.getAccessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -493,18 +518,30 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The base URL and the path are validated before parsing, and the parsed
+   * result must keep the base origin and must not have been normalised into a
+   * different path (which is how `../` or encoded dot segments would escape).
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const trimmed = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = parseBaseUrl(trimmed);
+    assertSafePath(path);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const url = new URL(`${base.toString().replace(/\/+$/, "")}${relative}`);
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.pathname !== relative) {
+      throw new Error("Path traversal blocked");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeQueryKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -533,8 +570,8 @@ export class OrchidClient {
   ): Promise<ListUsagesResult> {
     return this.request<ListUsagesResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/providers/Microsoft.MachineLearningServices/locations/${encodeSegment(params.location, "location")}/usages`,
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+        `/providers/Microsoft.MachineLearningServices/locations/${encodePathSegment(params.location, "location")}/usages`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -548,8 +585,8 @@ export class OrchidClient {
   ): Promise<VirtualMachineSizeListResult> {
     return this.request<VirtualMachineSizeListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/providers/Microsoft.MachineLearningServices/locations/${encodeSegment(params.location, "location")}/vmSizes`,
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+        `/providers/Microsoft.MachineLearningServices/locations/${encodePathSegment(params.location, "location")}/vmSizes`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -563,7 +600,7 @@ export class OrchidClient {
   ): Promise<WorkspaceListResult> {
     return this.request<WorkspaceListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
         "/providers/Microsoft.MachineLearningServices/workspaces",
       { "api-version": params.apiVersion ?? this.apiVersion, $skiptoken: params.skipToken },
       undefined,
@@ -578,8 +615,8 @@ export class OrchidClient {
   ): Promise<WorkspaceListResult> {
     return this.request<WorkspaceListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+        `/resourceGroups/${encodePathSegment(params.resourceGroupName, "resourceGroupName")}` +
         "/providers/Microsoft.MachineLearningServices/workspaces",
       { "api-version": params.apiVersion ?? this.apiVersion, $skiptoken: params.skipToken },
       undefined,
@@ -765,15 +802,60 @@ export class OrchidClient {
 
   private workspacePath(params: WorkspaceParams): string {
     return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${encodePathSegment(params.resourceGroupName, "resourceGroupName")}` +
       "/providers/Microsoft.MachineLearningServices/workspaces/" +
-      encodeSegment(params.workspaceName, "workspaceName")
+      encodePathSegment(params.workspaceName, "workspaceName")
     );
   }
 
   private computePath(params: ComputeParams): string {
-    return `${this.workspacePath(params)}/computes/${encodeSegment(params.computeName, "computeName")}`;
+    return `${this.workspacePath(params)}/computes/${encodePathSegment(params.computeName, "computeName")}`;
+  }
+
+  /**
+   * Resolve the bearer token, sharing one in-flight refresh between all
+   * concurrent callers so a refresh race cannot mint or use stale tokens.
+   * A failed refresh is never cached, and its reason is not forwarded because
+   * a token provider may include the token in its error text.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.getAccessToken === undefined) {
+      return this.accessToken;
+    }
+    if (this.pendingToken === null) {
+      const pending: Promise<string> = this.getAccessToken().then(
+        (token) => {
+          this.pendingToken = null;
+          return sanitizeHeaderValue(token);
+        },
+        () => {
+          this.pendingToken = null;
+          throw new Error("Access token refresh failed");
+        }
+      );
+      this.pendingToken = pending;
+    }
+    return this.pendingToken;
+  }
+
+  private buildHeaders(token: string | undefined, hasBody: boolean): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    }
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
+  private redact(text: string): string {
+    return redactBearerTokens(redactSecrets(text, [this.accessToken]));
   }
 
   private async request<T>(
@@ -784,6 +866,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -791,19 +874,15 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      }
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const token = await this.resolveToken();
+        const headers = this.buildHeaders(token, payload !== undefined);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -817,7 +896,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -827,6 +910,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -835,7 +921,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

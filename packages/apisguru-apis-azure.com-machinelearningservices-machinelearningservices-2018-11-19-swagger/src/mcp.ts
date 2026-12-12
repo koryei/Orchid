@@ -14,6 +14,7 @@ import {
   type Workspace,
   type WorkspaceListResult,
 } from "./client";
+import { assertSafeInput, redactBearerTokens } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -50,6 +51,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-machinelearningservices-machinelearningservices-2018-11-19-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Limits for untrusted MCP input (depth, nodes, string length). */
+export const MCP_INPUT_LIMITS = { maxDepth: 16, maxNodes: 5_000, maxStringLength: 4_096 } as const;
+
 const OPERATIONS_PATH = "/providers/Microsoft.MachineLearningServices/operations";
 const LOCATION_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.MachineLearningServices/locations/{location}";
 const WORKSPACES_BY_SUBSCRIPTION_PATH =
@@ -63,29 +67,48 @@ const COMPUTE_PATH = `${COMPUTES_PATH}/{computeName}`;
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/, "api-version must look like 2018-11-19")
   .optional()
   .describe("Client API version query parameter, e.g. 2018-11-19");
 
-const subscriptionIdSchema = z.string().min(1).describe("Azure subscription identifier.");
+/**
+ * A single ARM path segment: bounded length, no dot segments, no slash or
+ * backslash (so it cannot traverse) and no control characters.
+ */
+const pathSegment = (label: string): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(256)
+    .regex(/^(?!\.{1,2}\/?$)[^/\\\u0000-\u001F\u007F]+$/, `Invalid ${label}`);
 
-const resourceGroupNameSchema = z
+const subscriptionIdSchema = pathSegment("subscription identifier").describe("Azure subscription identifier.");
+
+const resourceGroupNameSchema = pathSegment("resource group name").describe(
+  "Name of the resource group in which the workspace is located."
+);
+
+const workspaceNameSchema = pathSegment("workspace name").describe("Name of the Azure Machine Learning workspace.");
+
+const computeNameSchema = pathSegment("compute name").describe("Name of the Azure Machine Learning compute.");
+
+const locationSchema = pathSegment("location").describe(
+  "The Azure location/region for which resources are queried, e.g. eastus."
+);
+
+const skipTokenSchema = z
   .string()
   .min(1)
-  .describe("Name of the resource group in which the workspace is located.");
-
-const workspaceNameSchema = z.string().min(1).describe("Name of the Azure Machine Learning workspace.");
-
-const computeNameSchema = z.string().min(1).describe("Name of the Azure Machine Learning compute.");
-
-const locationSchema = z
-  .string()
-  .min(1)
-  .describe("The Azure location/region for which resources are queried, e.g. eastus.");
-
-const skipTokenSchema = z.string().min(1).optional().describe("Continuation token for pagination.");
+  .max(2_048)
+  .optional()
+  .describe("Continuation token for pagination.");
 
 const tagsSchema = z
-  .record(z.string())
+  .record(z.string().max(512))
+  .refine((tags) => !Object.keys(tags).some((key) => key === "__proto__" || key === "constructor"), {
+    message: "Forbidden tag key",
+  })
   .optional()
   .describe("Resource tags defined as key/value pairs.");
 
@@ -209,9 +232,10 @@ function errorResult(error: unknown): McpToolResult {
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
+  const safeMessage = redactBearerTokens(message);
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -223,6 +247,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input, MCP_INPUT_LIMITS);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -234,8 +259,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-/** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+function listToolsGroup(client: OrchidClient): McpTool[] {
   return [
     {
       name: "operations_list",
@@ -384,6 +408,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             })
         ),
     },
+  ];
+}
+
+function workspaceToolsGroup(client: OrchidClient): McpTool[] {
+  return [
     {
       name: "workspaces_delete",
       description: `Deletes a machine learning workspace from DELETE ${WORKSPACE_PATH}.`,
@@ -629,6 +658,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             })
         ),
     },
+  ];
+}
+
+function computeToolsGroup(client: OrchidClient): McpTool[] {
+  return [
     {
       name: "machine_learning_compute_create_or_update",
       description: `Creates or updates a compute from PUT ${COMPUTE_PATH}.`,
@@ -739,6 +773,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           })
         ),
     },
+  ];
+}
+
+/** Build the MCP tool catalogue bound to a specific SDK client. */
+export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+  return [
+    ...listToolsGroup(client),
+    ...workspaceToolsGroup(client),
+    ...computeToolsGroup(client),
   ];
 }
 
