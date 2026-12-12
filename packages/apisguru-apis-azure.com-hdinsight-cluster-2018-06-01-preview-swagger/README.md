@@ -3,6 +3,8 @@
 Zero-dependency TypeScript SDK and semantic MCP server for the Azure HDInsight
 cluster management REST surface (`api-version 2018-06-01-preview`).
 
+This package covers all 10 operations in the OpenAPI document.
+
 - `src/client.ts` — pure Web Standards client (`fetch`, `URL`, `Headers`,
   `AbortController`) with retry/backoff on `429`/`502`/`503`, `Retry-After`
   handling, request timeouts, and a single-flight async token provider.
