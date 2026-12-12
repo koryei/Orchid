@@ -1,13 +1,14 @@
 # @orchid/apisguru-azure-monitor-actiongroups
 
 Zero-dependency TypeScript SDK + semantic MCP server for the Azure Monitor
-Action Groups REST API (`2018-09-01`).
+Action Groups REST API (`2018-09-01`), covering all 7 operations of the
+OpenAPI document.
 
 ## Layout
 
 - `src/client.ts` — `ActionGroupsClient` built on `fetch`/`URL`/`Headers`/`AbortController`,
   retry with `Retry-After` backoff, timeouts, SSRF/path-traversal/CRLF guards, and
-  the `SDK_ENDPOINTS` manifest covering 100% of the OpenAPI operations.
+  the `SDK_ENDPOINTS` manifest covering 100% of the 7 OpenAPI operations.
 - `src/mcp.ts` — `MCP_TOOLS`: one semantic tool per endpoint with a strict Zod
   `inputSchema` and an executable handler wired to the SDK client.
 - `src/index.ts` — clean re-exports.
