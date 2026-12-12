@@ -248,3 +248,57 @@ describe("MCP server", () => {
     expect(server.listTools()).toHaveLength(15);
   });
 });
+
+describe("OrchidClient parameter handling", () => {
+  test("getSubnet forwards $expand and encodes the subnet name into one segment", async () => {
+    const { fetch, calls } = mockFetch(() => json({ name: "subnet-1" }));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB, resourceGroupName: RG });
+    await client.getSubnet({ virtualNetworkName: "vnet-1", subnetName: "subnet 1", expand: "ipConfigurations" });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe(
+      `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/virtualNetworks/vnet-1/subnets/subnet%201`
+    );
+    expect(url.searchParams.get("$expand")).toBe("ipConfigurations");
+  });
+
+  test("omits optional query parameters that were not provided", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB, resourceGroupName: RG });
+    await client.listSubnets({ virtualNetworkName: "vnet-1" });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.searchParams.has("$expand")).toBe(false);
+    expect(url.searchParams.has("ipAddress")).toBe(false);
+    expect(url.searchParams.get("api-version")).toBe("2017-03-01");
+  });
+
+  test("createOrUpdatePeering sends the sanitized body with PUT", async () => {
+    const { fetch, calls } = mockFetch(() => json({ name: "peer-1" }, 200));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB, resourceGroupName: RG });
+    await client.createOrUpdatePeering({
+      virtualNetworkName: "vnet-1",
+      virtualNetworkPeeringName: "peer-1",
+      body: { properties: { allowForwardedTraffic: true } },
+    });
+    expect(calls[0]?.method).toBe("PUT");
+    expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ properties: { allowForwardedTraffic: true } });
+  });
+
+  test("401 without a refresh handler surfaces an ApiError with status 401", async () => {
+    const { fetch } = mockFetch(() => json({ message: "expired" }, 401));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB, maxRetries: 2 });
+    const error = await client.listAllVirtualNetworks().catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(401);
+      expect(error.message).toContain("authentication failed");
+    }
+  });
+
+  test("a caller-supplied apiVersion overrides the default query value", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const client = new OrchidClient({ fetch, subscriptionId: SUB, apiVersion: "2019-08-01" });
+    await client.listAllVirtualNetworks();
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("api-version")).toBe("2019-08-01");
+  });
+});
