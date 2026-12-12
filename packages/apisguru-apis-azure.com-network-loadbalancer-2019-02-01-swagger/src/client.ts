@@ -7,18 +7,8 @@
  * caller supplied value and sends the request with Web Standards only:
  * `fetch`, `URL`, `Headers` and `AbortController`.
  */
-import {
-  ApiError,
-  decode,
-  encodeBody,
-  fillPath,
-  normalizePath,
-  redactSecrets,
-  safeHeaderName,
-  safeHeaderValue,
-  safeQueryKey,
-  sleep,
-} from "./http";
+import { decode, encodeBody, fillPath, normalizePath, safeQueryKey } from "./http";
+import { request, type HttpFetch, type RequestOptions } from "./request";
 
 export {
   ApiError,
@@ -41,7 +31,7 @@ export interface EndpointSpec {
 }
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type FetchLike = HttpFetch;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
@@ -252,7 +242,7 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, timeouts and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
@@ -396,7 +386,6 @@ type Handler = (params: Params) => Promise<unknown>;
 
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-02-01";
-const RETRY = new Set([429, 502, 503, 504]);
 
 const SCOPE = [
   "/subscriptions/{subscriptionId}",
@@ -449,7 +438,8 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((text) => {
  *
  * Every operation is served by the same `call` dispatcher: the table row
  * supplies the method and path template, the parameter bag supplies the
- * values, and one shared `send` handles auth, retries and timeouts.
+ * values, and the shared {@link request} executor handles auth, retries and
+ * timeouts.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -467,22 +457,19 @@ export class OrchidClient {
 
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly options: RequestOptions;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
     this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.options = {
+      fetch: options.fetch ?? globalThis.fetch,
+      timeoutMs: options.timeoutMs ?? 15_000,
+      maxRetries: options.maxRetries ?? 2,
+      baseDelayMs: options.baseDelayMs ?? 50,
+      headers: options.headers ?? {},
+      accessToken: options.accessToken,
+    };
     Object.assign(this, this.build());
   }
 
@@ -522,13 +509,9 @@ export class OrchidClient {
       "api-version": params.apiVersion ?? this.apiVersion,
     };
     if (params.expand !== undefined) query.$expand = params.expand;
-    const response = await this.send(
-      method,
-      fillPath(template, params),
-      query,
-      params.signal,
-      params.body
-    );
+    const url = this.buildUrl(fillPath(template, params), query);
+    const payload = params.body === undefined ? undefined : encodeBody(params.body);
+    const response = await request(url, method, payload, params.signal, this.options);
     const text = await response.text();
     if (method !== "DELETE") return decode<T>(text);
     const headers: Record<string, string> = {};
@@ -537,74 +520,6 @@ export class OrchidClient {
     });
     const result: OperationResult = { status: response.status, headers };
     return (text.length === 0 ? result : { ...result, body: decode<unknown>(text) }) as T;
-  }
-
-  private async send(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    signal: AbortSignal | undefined,
-    body: unknown
-  ): Promise<Response> {
-    const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : encodeBody(body);
-
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forward = (): void => controller.abort();
-      signal?.addEventListener("abort", forward, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(safeHeaderName(key), safeHeaderValue(key, value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set(
-            "Authorization",
-            `Bearer ${safeHeaderValue("Authorization", this.accessToken)}`
-          );
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = payload;
-        }
-
-        const response = await this.fetchFn(url, init);
-        if (response.ok) return response;
-        const text = redactSecrets(await response.text());
-        let parsed: unknown = text;
-        try {
-          parsed = JSON.parse(text) as unknown;
-        } catch {
-          parsed = text;
-        }
-        if (RETRY.has(response.status) && attempt < this.maxRetries) {
-          const after = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(after > 0 ? Math.min(after * 1000, 2000) : this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        const reason = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? "");
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`) +
-            (reason ? `: ${reason}` : ""),
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (!signal?.aborted && attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
-      }
-    }
   }
 }
 
