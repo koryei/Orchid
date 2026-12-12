@@ -1,7 +1,6 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure API Management Product
- * resource provider
- * (`azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-09-46`).
+ * resource provider.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
@@ -234,9 +233,8 @@ export class ApiError extends Error {
   }
 }
 
-const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}";
-const SERVICE = `${SUBSCRIPTIONS}/providers/Microsoft.ApiManagement/service/{serviceName}`;
-const PRODUCTS = `${SERVICE}/products`;
+const PRODUCTS =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/products";
 const PRODUCT = `${PRODUCTS}/{productId}`;
 const PRODUCT_APIS = `${PRODUCT}/apis`;
 const PRODUCT_APIS_ID = `${PRODUCT_APIS}/{apiId}`;
@@ -297,10 +295,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: PRODUCT_GROUP_LINK, operationId: "ProductGroupLink_Delete" },
 ];
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2022-09-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
 /** Reject header values containing CRLF so callers cannot inject headers. */
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -338,20 +332,18 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
-function scopePath(params: ServiceScope): Record<string, PathValue> {
-  return {
-    subscriptionId: params.subscriptionId,
-    resourceGroupName: params.resourceGroupName,
-    serviceName: params.serviceName,
-  };
-}
-
-function productPath(params: ProductScope): Record<string, PathValue> {
-  return { ...scopePath(params), productId: params.productId };
-}
-
 function pageQuery(params: PageQuery): Record<string, QueryValue> {
   return { $filter: params.filter, $top: params.top, $skip: params.skip };
+}
+
+function policyPath(params: { readonly policyId?: "policy" }): Record<string, PathValue> {
+  return { ...params, policyId: params.policyId ?? "policy" };
+}
+
+/** Extra headers and body of a request. */
+interface RequestInit_ {
+  readonly body?: unknown;
+  readonly headers?: Record<string, string | undefined>;
 }
 
 /**
@@ -372,8 +364,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2022-09-01-preview";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -383,25 +375,21 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(pathTemplate: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    const params = pathParams as Record<string, PathValue>;
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -421,7 +409,7 @@ export class OrchidClient {
     return this.call<ProductCollection>(
       "GET",
       PRODUCTS,
-      scopePath(params),
+      params,
       { ...pageQuery(params), expandGroups: params.expandGroups, tags: params.tags },
       options
     );
@@ -429,12 +417,12 @@ export class OrchidClient {
 
   /** `HEAD .../products/{productId}` — gets the entity state (ETag) version. */
   getProductEntityTag(params: ProductScope, options: RequestOptions = {}): Promise<string | null> {
-    return this.head(PRODUCT, productPath(params), options);
+    return this.head(PRODUCT, params, options);
   }
 
   /** `GET .../products/{productId}` — gets a product by identifier. */
   getProduct(params: ProductScope, options: RequestOptions = {}): Promise<ProductContract> {
-    return this.call<ProductContract>("GET", PRODUCT, productPath(params), {}, options);
+    return this.call<ProductContract>("GET", PRODUCT, params, {}, options);
   }
 
   /** `PUT .../products/{productId}` — creates or updates a product. */
@@ -443,7 +431,7 @@ export class OrchidClient {
     body: ProductWrite,
     options: RequestOptions = {}
   ): Promise<ProductContract> {
-    return this.call<ProductContract>("PUT", PRODUCT, productPath(params), {}, options, {
+    return this.call<ProductContract>("PUT", PRODUCT, params, {}, options, {
       body: { properties: body },
       headers: { "If-Match": params.ifMatch },
     });
@@ -455,7 +443,7 @@ export class OrchidClient {
     body: ProductWrite,
     options: RequestOptions = {}
   ): Promise<ProductContract> {
-    return this.call<ProductContract>("PATCH", PRODUCT, productPath(params), {}, options, {
+    return this.call<ProductContract>("PATCH", PRODUCT, params, {}, options, {
       body: { properties: body },
       headers: { "If-Match": params.ifMatch },
     });
@@ -466,19 +454,14 @@ export class OrchidClient {
     params: ProductScope & { readonly ifMatch: string; readonly deleteSubscriptions?: boolean },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send(
-      "DELETE",
-      PRODUCT,
-      productPath(params),
-      { deleteSubscriptions: params.deleteSubscriptions },
-      options,
-      { headers: { "If-Match": params.ifMatch } }
-    );
+    await this.send("DELETE", PRODUCT, params, { deleteSubscriptions: params.deleteSubscriptions }, options, {
+      headers: { "If-Match": params.ifMatch },
+    });
   }
 
   /** `GET .../products/{productId}/apis` — lists APIs associated with a product. */
   listProductApis(params: ProductScope & PageQuery, options: RequestOptions = {}): Promise<ApiCollection> {
-    return this.call<ApiCollection>("GET", PRODUCT_APIS, productPath(params), pageQuery(params), options);
+    return this.call<ApiCollection>("GET", PRODUCT_APIS, params, pageQuery(params), options);
   }
 
   /** `HEAD .../products/{productId}/apis/{apiId}` — checks the API is in the product. */
@@ -486,28 +469,25 @@ export class OrchidClient {
     params: ProductScope & { readonly apiId: string },
     options: RequestOptions = {}
   ): Promise<string | null> {
-    return this.head(PRODUCT_APIS_ID, { ...productPath(params), apiId: params.apiId }, options);
+    return this.head(PRODUCT_APIS_ID, params, options);
   }
 
   /** `PUT .../products/{productId}/apis/{apiId}` — adds an API to a product. */
-  addApiToProduct(params: ProductScope & { readonly apiId: string }, options: RequestOptions = {}): Promise<ApiContract> {
-    return this.call<ApiContract>(
-      "PUT",
-      PRODUCT_APIS_ID,
-      { ...productPath(params), apiId: params.apiId },
-      {},
-      options
-    );
+  addApiToProduct(
+    params: ProductScope & { readonly apiId: string },
+    options: RequestOptions = {}
+  ): Promise<ApiContract> {
+    return this.call<ApiContract>("PUT", PRODUCT_APIS_ID, params, {}, options);
   }
 
   /** `DELETE .../products/{productId}/apis/{apiId}` — removes an API from a product. */
   async deleteProductApi(params: ProductScope & { readonly apiId: string }, options: RequestOptions = {}): Promise<void> {
-    await this.send("DELETE", PRODUCT_APIS_ID, { ...productPath(params), apiId: params.apiId }, {}, options);
+    await this.send("DELETE", PRODUCT_APIS_ID, params, {}, options);
   }
 
   /** `GET .../products/{productId}/groups` — lists groups associated with a product. */
   listProductGroups(params: ProductScope & PageQuery, options: RequestOptions = {}): Promise<GroupCollection> {
-    return this.call<GroupCollection>("GET", PRODUCT_GROUPS, productPath(params), pageQuery(params), options);
+    return this.call<GroupCollection>("GET", PRODUCT_GROUPS, params, pageQuery(params), options);
   }
 
   /** `HEAD .../products/{productId}/groups/{groupId}` — checks the group is in the product. */
@@ -515,7 +495,7 @@ export class OrchidClient {
     params: ProductScope & { readonly groupId: string },
     options: RequestOptions = {}
   ): Promise<string | null> {
-    return this.head(PRODUCT_GROUPS_ID, { ...productPath(params), groupId: params.groupId }, options);
+    return this.head(PRODUCT_GROUPS_ID, params, options);
   }
 
   /** `PUT .../products/{productId}/groups/{groupId}` — associates a group with a product. */
@@ -523,13 +503,7 @@ export class OrchidClient {
     params: ProductScope & { readonly groupId: string },
     options: RequestOptions = {}
   ): Promise<GroupContract> {
-    return this.call<GroupContract>(
-      "PUT",
-      PRODUCT_GROUPS_ID,
-      { ...productPath(params), groupId: params.groupId },
-      {},
-      options
-    );
+    return this.call<GroupContract>("PUT", PRODUCT_GROUPS_ID, params, {}, options);
   }
 
   /** `DELETE .../products/{productId}/groups/{groupId}` — removes a group from a product. */
@@ -537,7 +511,7 @@ export class OrchidClient {
     params: ProductScope & { readonly groupId: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", PRODUCT_GROUPS_ID, { ...productPath(params), groupId: params.groupId }, {}, options);
+    await this.send("DELETE", PRODUCT_GROUPS_ID, params, {}, options);
   }
 
   /** `GET .../products/{productId}/subscriptions` — lists product subscriptions. */
@@ -545,18 +519,12 @@ export class OrchidClient {
     params: ProductScope & PageQuery,
     options: RequestOptions = {}
   ): Promise<SubscriptionCollection> {
-    return this.call<SubscriptionCollection>(
-      "GET",
-      PRODUCT_SUBSCRIPTIONS,
-      productPath(params),
-      pageQuery(params),
-      options
-    );
+    return this.call<SubscriptionCollection>("GET", PRODUCT_SUBSCRIPTIONS, params, pageQuery(params), options);
   }
 
   /** `GET .../products/{productId}/policies` — gets the product policy configuration. */
   listProductPolicies(params: ProductScope, options: RequestOptions = {}): Promise<PolicyCollection> {
-    return this.call<PolicyCollection>("GET", PRODUCT_POLICIES, productPath(params), {}, options);
+    return this.call<PolicyCollection>("GET", PRODUCT_POLICIES, params, {}, options);
   }
 
   /** `HEAD .../products/{productId}/policies/{policyId}` — gets the policy ETag. */
@@ -564,7 +532,7 @@ export class OrchidClient {
     params: ProductScope & { readonly policyId?: "policy" },
     options: RequestOptions = {}
   ): Promise<string | null> {
-    return this.head(PRODUCT_POLICY, { ...productPath(params), policyId: params.policyId ?? "policy" }, options);
+    return this.head(PRODUCT_POLICY, policyPath(params), options);
   }
 
   /** `GET .../products/{productId}/policies/{policyId}` — gets a product policy. */
@@ -572,13 +540,7 @@ export class OrchidClient {
     params: ProductScope & { readonly policyId?: "policy"; readonly format?: "xml" | "rawxml" | "rawxml-link" },
     options: RequestOptions = {}
   ): Promise<PolicyContract> {
-    return this.call<PolicyContract>(
-      "GET",
-      PRODUCT_POLICY,
-      { ...productPath(params), policyId: params.policyId ?? "policy" },
-      { format: params.format },
-      options
-    );
+    return this.call<PolicyContract>("GET", PRODUCT_POLICY, policyPath(params), { format: params.format }, options);
   }
 
   /** `PUT .../products/{productId}/policies/{policyId}` — creates or updates a product policy. */
@@ -587,14 +549,10 @@ export class OrchidClient {
     body: PolicyWrite,
     options: RequestOptions = {}
   ): Promise<PolicyContract> {
-    return this.call<PolicyContract>(
-      "PUT",
-      PRODUCT_POLICY,
-      { ...productPath(params), policyId: params.policyId ?? "policy" },
-      {},
-      options,
-      { body, headers: { "If-Match": params.ifMatch } }
-    );
+    return this.call<PolicyContract>("PUT", PRODUCT_POLICY, policyPath(params), {}, options, {
+      body,
+      headers: { "If-Match": params.ifMatch },
+    });
   }
 
   /** `DELETE .../products/{productId}/policies/{policyId}` — deletes a product policy. */
@@ -602,19 +560,14 @@ export class OrchidClient {
     params: ProductScope & { readonly policyId?: "policy"; readonly ifMatch: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send(
-      "DELETE",
-      PRODUCT_POLICY,
-      { ...productPath(params), policyId: params.policyId ?? "policy" },
-      {},
-      options,
-      { headers: { "If-Match": params.ifMatch } }
-    );
+    await this.send("DELETE", PRODUCT_POLICY, policyPath(params), {}, options, {
+      headers: { "If-Match": params.ifMatch },
+    });
   }
 
   /** `GET .../products/{productId}/tags` — lists tags associated with a product. */
   listProductTags(params: ProductScope & PageQuery, options: RequestOptions = {}): Promise<TagCollection> {
-    return this.call<TagCollection>("GET", PRODUCT_TAGS, productPath(params), pageQuery(params), options);
+    return this.call<TagCollection>("GET", PRODUCT_TAGS, params, pageQuery(params), options);
   }
 
   /** `HEAD .../products/{productId}/tags/{tagId}` — gets the tag entity state version. */
@@ -622,12 +575,12 @@ export class OrchidClient {
     params: ProductScope & { readonly tagId: string },
     options: RequestOptions = {}
   ): Promise<string | null> {
-    return this.head(PRODUCT_TAG, { ...productPath(params), tagId: params.tagId }, options);
+    return this.head(PRODUCT_TAG, params, options);
   }
 
   /** `GET .../products/{productId}/tags/{tagId}` — gets a tag associated with a product. */
   getProductTag(params: ProductScope & { readonly tagId: string }, options: RequestOptions = {}): Promise<TagContract> {
-    return this.call<TagContract>("GET", PRODUCT_TAG, { ...productPath(params), tagId: params.tagId }, {}, options);
+    return this.call<TagContract>("GET", PRODUCT_TAG, params, {}, options);
   }
 
   /** `PUT .../products/{productId}/tags/{tagId}` — assigns a tag to a product. */
@@ -635,7 +588,7 @@ export class OrchidClient {
     params: ProductScope & { readonly tagId: string },
     options: RequestOptions = {}
   ): Promise<TagContract> {
-    return this.call<TagContract>("PUT", PRODUCT_TAG, { ...productPath(params), tagId: params.tagId }, {}, options);
+    return this.call<TagContract>("PUT", PRODUCT_TAG, params, {}, options);
   }
 
   /** `DELETE .../products/{productId}/tags/{tagId}` — detaches a tag from a product. */
@@ -643,17 +596,17 @@ export class OrchidClient {
     params: ProductScope & { readonly tagId: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", PRODUCT_TAG, { ...productPath(params), tagId: params.tagId }, {}, options);
+    await this.send("DELETE", PRODUCT_TAG, params, {}, options);
   }
 
   /** `HEAD .../products/{productId}/wikis/default` — gets the wiki ETag. */
   getProductWikiEntityTag(params: ProductScope, options: RequestOptions = {}): Promise<string | null> {
-    return this.head(PRODUCT_WIKI, productPath(params), options);
+    return this.head(PRODUCT_WIKI, params, options);
   }
 
   /** `GET .../products/{productId}/wikis/default` — gets the product wiki. */
   getProductWiki(params: ProductScope, options: RequestOptions = {}): Promise<WikiContract> {
-    return this.call<WikiContract>("GET", PRODUCT_WIKI, productPath(params), {}, options);
+    return this.call<WikiContract>("GET", PRODUCT_WIKI, params, {}, options);
   }
 
   /** `PUT .../products/{productId}/wikis/default` — creates or updates the product wiki. */
@@ -662,7 +615,7 @@ export class OrchidClient {
     body: WikiWrite,
     options: RequestOptions = {}
   ): Promise<WikiContract> {
-    return this.call<WikiContract>("PUT", PRODUCT_WIKI, productPath(params), {}, options, {
+    return this.call<WikiContract>("PUT", PRODUCT_WIKI, params, {}, options, {
       body,
       headers: { "If-Match": params.ifMatch },
     });
@@ -674,7 +627,7 @@ export class OrchidClient {
     body: WikiWrite,
     options: RequestOptions = {}
   ): Promise<WikiContract> {
-    return this.call<WikiContract>("PATCH", PRODUCT_WIKI, productPath(params), {}, options, {
+    return this.call<WikiContract>("PATCH", PRODUCT_WIKI, params, {}, options, {
       body,
       headers: { "If-Match": params.ifMatch },
     });
@@ -685,25 +638,17 @@ export class OrchidClient {
     params: ProductScope & { readonly ifMatch: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", PRODUCT_WIKI, productPath(params), {}, options, {
-      headers: { "If-Match": params.ifMatch },
-    });
+    await this.send("DELETE", PRODUCT_WIKI, params, {}, options, { headers: { "If-Match": params.ifMatch } });
   }
 
   /** `GET .../products/{productId}/wikis` — lists product wikis. */
   listProductWikis(params: ProductScope & PageQuery, options: RequestOptions = {}): Promise<WikiCollection> {
-    return this.call<WikiCollection>("GET", PRODUCT_WIKIS, productPath(params), pageQuery(params), options);
+    return this.call<WikiCollection>("GET", PRODUCT_WIKIS, params, pageQuery(params), options);
   }
 
   /** `GET .../products/{productId}/apiLinks` — lists product api links. */
   listProductApiLinks(params: ProductScope & PageQuery, options: RequestOptions = {}): Promise<ProductApiLinkCollection> {
-    return this.call<ProductApiLinkCollection>(
-      "GET",
-      PRODUCT_API_LINKS,
-      productPath(params),
-      pageQuery(params),
-      options
-    );
+    return this.call<ProductApiLinkCollection>("GET", PRODUCT_API_LINKS, params, pageQuery(params), options);
   }
 
   /** `GET .../products/{productId}/apiLinks/{apiLinkId}` — gets a product api link. */
@@ -711,13 +656,7 @@ export class OrchidClient {
     params: ProductScope & { readonly apiLinkId: string },
     options: RequestOptions = {}
   ): Promise<ProductApiLinkContract> {
-    return this.call<ProductApiLinkContract>(
-      "GET",
-      PRODUCT_API_LINK,
-      { ...productPath(params), apiLinkId: params.apiLinkId },
-      {},
-      options
-    );
+    return this.call<ProductApiLinkContract>("GET", PRODUCT_API_LINK, params, {}, options);
   }
 
   /** `PUT .../products/{productId}/apiLinks/{apiLinkId}` — creates or updates a product api link. */
@@ -726,14 +665,7 @@ export class OrchidClient {
     body: ProductApiLinkContract,
     options: RequestOptions = {}
   ): Promise<ProductApiLinkContract> {
-    return this.call<ProductApiLinkContract>(
-      "PUT",
-      PRODUCT_API_LINK,
-      { ...productPath(params), apiLinkId: params.apiLinkId },
-      {},
-      options,
-      { body }
-    );
+    return this.call<ProductApiLinkContract>("PUT", PRODUCT_API_LINK, params, {}, options, { body });
   }
 
   /** `DELETE .../products/{productId}/apiLinks/{apiLinkId}` — deletes a product api link. */
@@ -741,7 +673,7 @@ export class OrchidClient {
     params: ProductScope & { readonly apiLinkId: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", PRODUCT_API_LINK, { ...productPath(params), apiLinkId: params.apiLinkId }, {}, options);
+    await this.send("DELETE", PRODUCT_API_LINK, params, {}, options);
   }
 
   /** `GET .../products/{productId}/groupLinks` — lists product group links. */
@@ -749,13 +681,7 @@ export class OrchidClient {
     params: ProductScope & PageQuery,
     options: RequestOptions = {}
   ): Promise<ProductGroupLinkCollection> {
-    return this.call<ProductGroupLinkCollection>(
-      "GET",
-      PRODUCT_GROUP_LINKS,
-      productPath(params),
-      pageQuery(params),
-      options
-    );
+    return this.call<ProductGroupLinkCollection>("GET", PRODUCT_GROUP_LINKS, params, pageQuery(params), options);
   }
 
   /** `GET .../products/{productId}/groupLinks/{groupLinkId}` — gets a product group link. */
@@ -763,13 +689,7 @@ export class OrchidClient {
     params: ProductScope & { readonly groupLinkId: string },
     options: RequestOptions = {}
   ): Promise<ProductGroupLinkContract> {
-    return this.call<ProductGroupLinkContract>(
-      "GET",
-      PRODUCT_GROUP_LINK,
-      { ...productPath(params), groupLinkId: params.groupLinkId },
-      {},
-      options
-    );
+    return this.call<ProductGroupLinkContract>("GET", PRODUCT_GROUP_LINK, params, {}, options);
   }
 
   /** `PUT .../products/{productId}/groupLinks/{groupLinkId}` — creates or updates a product group link. */
@@ -778,14 +698,7 @@ export class OrchidClient {
     body: ProductGroupLinkContract,
     options: RequestOptions = {}
   ): Promise<ProductGroupLinkContract> {
-    return this.call<ProductGroupLinkContract>(
-      "PUT",
-      PRODUCT_GROUP_LINK,
-      { ...productPath(params), groupLinkId: params.groupLinkId },
-      {},
-      options,
-      { body }
-    );
+    return this.call<ProductGroupLinkContract>("PUT", PRODUCT_GROUP_LINK, params, {}, options, { body });
   }
 
   /** `DELETE .../products/{productId}/groupLinks/{groupLinkId}` — deletes a product group link. */
@@ -793,45 +706,23 @@ export class OrchidClient {
     params: ProductScope & { readonly groupLinkId: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send(
-      "DELETE",
-      PRODUCT_GROUP_LINK,
-      { ...productPath(params), groupLinkId: params.groupLinkId },
-      {},
-      options
-    );
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    await this.send("DELETE", PRODUCT_GROUP_LINK, params, {}, options);
   }
 
   private async send(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
+    pathParams: object,
     query: Record<string, QueryValue>,
     options: RequestOptions,
-    init: { readonly body?: unknown; readonly headers?: Record<string, string | undefined> } = {}
-  ): Promise<{ readonly data: unknown; readonly status: number; readonly etag: string | null }> {
+    init: RequestInit_ = {}
+  ): Promise<{ readonly data: unknown; readonly etag: string | null }> {
     const url = this.buildUrl(pathTemplate, pathParams, {
       ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -850,68 +741,56 @@ export class OrchidClient {
         if (init.body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
-        const requestInit: RequestInit = {
+
+        const response = await this.fetchFn(url, {
           method,
           headers,
           signal: controller.signal,
           ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-        };
-
-        const response = await this.fetchFn(url, requestInit);
+        });
         const text = await response.text();
         const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
-          return { data: parsed, status: response.status, etag: response.headers.get("ETag") };
+          return { data: parsed, etag: response.headers.get("ETag") };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryable = [429, 502, 503, 504].includes(response.status);
+        if (retryable && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : 0;
+          await sleep(wait || this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || !(attempt < this.maxRetries)) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
   private async call<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
+    pathParams: object,
     query: Record<string, QueryValue>,
     options: RequestOptions,
-    init: { readonly body?: unknown; readonly headers?: Record<string, string | undefined> } = {}
+    init: RequestInit_ = {}
   ): Promise<T> {
     const result = await this.send(method, pathTemplate, pathParams, query, options, init);
     return result.data as T;
   }
 
-  private async head(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    options: RequestOptions
-  ): Promise<string | null> {
+  private async head(pathTemplate: string, pathParams: object, options: RequestOptions): Promise<string | null> {
     const result = await this.send("HEAD", pathTemplate, pathParams, {}, options);
     return result.etag;
   }
