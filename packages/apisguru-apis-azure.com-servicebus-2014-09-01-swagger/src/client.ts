@@ -3,35 +3,37 @@
  * (`apisguru-apis-azure.com-servicebus-2014-09-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every operation lives in one compact route table; the typed client surface is
- * declared (erased at compile time) and generated at runtime from that table, so
- * each OpenAPI path is present exactly once in the shipped bundle.
+ * The request engine, route table, hardening guards and schema helpers live in
+ * `@factory/core`; this file declares only the Service Bus vocabulary, its
+ * route table and the typed surface generated from that table.
  */
 
 import {
-  assertSafeBaseUrl,
-  assertSafeJson,
-  assertSafePath,
-  redactSecret,
-  sanitizeHeaderName,
-  sanitizeHeaderValue,
-  sanitizePathSegment,
-  sanitizeQueryKey,
-  sanitizeQueryValue,
-} from "./security";
-
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+  rpKitAssertSafeBaseUrl,
+  rpKitAssertSafePath,
+  rpKitBuildUrl,
+  rpKitEndpoints,
+  rpKitFillPath,
+  rpKitOperationMap,
+  rpKitRequest,
+  rpKitSanitizeQueryKey,
+  rpKitSanitizeQueryValue,
+  type RpKitEndpoint,
+  type RpKitQueryValue,
+} from "@factory/core";
+import type { FetchLike } from "./fetch";
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type { FetchLike };
+
+/** Error thrown for non-2xx responses or malformed payloads. */
+export { RpKitApiError as ApiError } from "@factory/core";
+
+/** One OpenAPI operation exposed by this SDK. */
+export type EndpointSpec = RpKitEndpoint;
 
 /** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
+export type QueryValue = RpKitQueryValue;
 
 /** JSON value accepted in request bodies. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -310,22 +312,13 @@ export interface SharedAccessAuthorizationRuleCreateOrUpdateParameters extends F
 /** The response of the list authorization rules operation. */
 export interface SharedAccessAuthorizationRuleListResult extends Fields {}
 
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2014-09-01";
-const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const NS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}";
+const RULES = `${NS}/AuthorizationRules/{authorizationRuleName}`;
+const QUEUE = `${NS}/queues/{queueName}`;
+const TOPIC = `${NS}/topics/{topicName}`;
+const SUB = `${TOPIC}/subscriptions/{subscriptionName}`;
 
 /** Every OpenAPI operation as `<METHOD> <path> <operationId>`. */
 const ROUTES = [
@@ -334,76 +327,101 @@ const ROUTES = [
   "POST /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/CheckNameSpaceAvailability Namespaces_CheckNameSpaceAvailability",
   "GET /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/namespaces Namespaces_ListBySubscription",
   "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces Namespaces_ListByResourceGroup",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName} Namespaces_Delete",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName} Namespaces_Get",
-  "PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName} Namespaces_Update",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName} Namespaces_CreateOrUpdate",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules Namespaces_ListAuthorizationRules",
-  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules Namespaces_ListPostAuthorizationRules",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName} Namespaces_DeleteAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName} Namespaces_GetAuthorizationRule",
-  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName} Namespaces_PostAuthorizationRule",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName} Namespaces_CreateOrUpdateAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/eventhubs/{eventhubName}/authorizationRules EventHub_ListAuthorizationRules",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/eventhubs/{eventhubName}/authorizationRules/{authorizationRuleName} EventHub_GetAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/messagingplan MessagingPlan_Get",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/messagingplan MessagingPlan_CreateOrUpdate",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues Queues_ListAll",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName} Queues_Delete",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName} Queues_Get",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName} Queues_CreateOrUpdate",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules Queues_ListAuthorizationRules",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName} Queues_DeleteAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName} Queues_GetAuthorizationRule",
-  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName} Queues_PostAuthorizationRule",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName} Queues_CreateOrUpdateAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics Topics_ListAll",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName} Topics_Delete",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName} Topics_Get",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName} Topics_CreateOrUpdate",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules Topics_ListAuthorizationRules",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName} Topics_DeleteAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName} Topics_GetAuthorizationRule",
-  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName} Topics_PostAuthorizationRule",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName} Topics_CreateOrUpdateAuthorizationRule",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions Subscriptions_ListAll",
-  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName} Subscriptions_Delete",
-  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName} Subscriptions_Get",
-  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName} Subscriptions_CreateOrUpdate",
+  `DELETE ${NS} Namespaces_Delete`,
+  `GET ${NS} Namespaces_Get`,
+  `PATCH ${NS} Namespaces_Update`,
+  `PUT ${NS} Namespaces_CreateOrUpdate`,
+  `GET ${NS}/AuthorizationRules Namespaces_ListAuthorizationRules`,
+  `POST ${NS}/AuthorizationRules Namespaces_ListPostAuthorizationRules`,
+  `DELETE ${RULES} Namespaces_DeleteAuthorizationRule`,
+  `GET ${RULES} Namespaces_GetAuthorizationRule`,
+  `POST ${RULES} Namespaces_PostAuthorizationRule`,
+  `PUT ${RULES} Namespaces_CreateOrUpdateAuthorizationRule`,
+  `GET ${NS}/eventhubs/{eventhubName}/authorizationRules EventHub_ListAuthorizationRules`,
+  `GET ${NS}/eventhubs/{eventhubName}/authorizationRules/{authorizationRuleName} EventHub_GetAuthorizationRule`,
+  `GET ${NS}/messagingplan MessagingPlan_Get`,
+  `PUT ${NS}/messagingplan MessagingPlan_CreateOrUpdate`,
+  `GET ${NS}/queues Queues_ListAll`,
+  `DELETE ${QUEUE} Queues_Delete`,
+  `GET ${QUEUE} Queues_Get`,
+  `PUT ${QUEUE} Queues_CreateOrUpdate`,
+  `GET ${QUEUE}/authorizationRules Queues_ListAuthorizationRules`,
+  `DELETE ${QUEUE}/authorizationRules/{authorizationRuleName} Queues_DeleteAuthorizationRule`,
+  `GET ${QUEUE}/authorizationRules/{authorizationRuleName} Queues_GetAuthorizationRule`,
+  `POST ${QUEUE}/authorizationRules/{authorizationRuleName} Queues_PostAuthorizationRule`,
+  `PUT ${QUEUE}/authorizationRules/{authorizationRuleName} Queues_CreateOrUpdateAuthorizationRule`,
+  `GET ${NS}/topics Topics_ListAll`,
+  `DELETE ${TOPIC} Topics_Delete`,
+  `GET ${TOPIC} Topics_Get`,
+  `PUT ${TOPIC} Topics_CreateOrUpdate`,
+  `GET ${TOPIC}/authorizationRules Topics_ListAuthorizationRules`,
+  `DELETE ${TOPIC}/authorizationRules/{authorizationRuleName} Topics_DeleteAuthorizationRule`,
+  `GET ${TOPIC}/authorizationRules/{authorizationRuleName} Topics_GetAuthorizationRule`,
+  `POST ${TOPIC}/authorizationRules/{authorizationRuleName} Topics_PostAuthorizationRule`,
+  `PUT ${TOPIC}/authorizationRules/{authorizationRuleName} Topics_CreateOrUpdateAuthorizationRule`,
+  `GET ${TOPIC}/subscriptions Subscriptions_ListAll`,
+  `DELETE ${SUB} Subscriptions_Delete`,
+  `GET ${SUB} Subscriptions_Get`,
+  `PUT ${SUB} Subscriptions_CreateOrUpdate`,
 ];
 
-function splitRoute(route: string): EndpointSpec {
-  const [method, path, operationId] = route.split(" ");
-  return { method: method ?? "GET", path: path ?? "/", operationId: operationId ?? "" };
-}
-
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(splitRoute);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = rpKitEndpoints(ROUTES);
 
-/** Method name derived from an operation id (`Namespaces_Get` -> `namespacesGet`). */
-function methodName(operationId: string): string {
-  return operationId
-    .split("_")
-    .map((part, index) => (index === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part))
-    .join("");
+const OPERATIONS: ReadonlyMap<string, EndpointSpec> = rpKitOperationMap(SDK_ENDPOINTS);
+
+/** Return type of every generated method, keyed by camelCase method name. */
+interface OperationResults {
+  operationsList: OperationListResult;
+  namespacesCheckNameAvailability: CheckNameAvailabilityResult;
+  namespacesCheckNameSpaceAvailability: CheckNameAvailabilityResult;
+  namespacesListBySubscription: NamespaceListResult;
+  namespacesListByResourceGroup: NamespaceListResult;
+  namespacesDelete: void;
+  namespacesGet: NamespaceResource;
+  namespacesUpdate: NamespaceResource;
+  namespacesCreateOrUpdate: NamespaceResource;
+  namespacesListAuthorizationRules: SharedAccessAuthorizationRuleListResult;
+  namespacesListPostAuthorizationRules: SharedAccessAuthorizationRuleListResult;
+  namespacesDeleteAuthorizationRule: void;
+  namespacesGetAuthorizationRule: SharedAccessAuthorizationRuleGetResource;
+  namespacesPostAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  namespacesCreateOrUpdateAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  eventHubListAuthorizationRules: SharedAccessAuthorizationRuleListResult;
+  eventHubGetAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  messagingPlanGet: MessagingPlan;
+  messagingPlanCreateOrUpdate: MessagingPlan;
+  queuesListAll: QueueListResult;
+  queuesDelete: void;
+  queuesGet: QueueResource;
+  queuesCreateOrUpdate: QueueResource;
+  queuesListAuthorizationRules: SharedAccessAuthorizationRuleListResult;
+  queuesDeleteAuthorizationRule: void;
+  queuesGetAuthorizationRule: SharedAccessAuthorizationRuleGetResource;
+  queuesPostAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  queuesCreateOrUpdateAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  topicsListAll: TopicListResult;
+  topicsDelete: void;
+  topicsGet: TopicResource;
+  topicsCreateOrUpdate: TopicResource;
+  topicsListAuthorizationRules: SharedAccessAuthorizationRuleListResult;
+  topicsDeleteAuthorizationRule: void;
+  topicsGetAuthorizationRule: SharedAccessAuthorizationRuleGetResource;
+  topicsPostAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  topicsCreateOrUpdateAuthorizationRule: SharedAccessAuthorizationRuleResource;
+  subscriptionsListAll: SubscriptionListResult;
+  subscriptionsDelete: void;
+  subscriptionsGet: SubscriptionResource;
+  subscriptionsCreateOrUpdate: SubscriptionResource;
 }
 
-const OPERATIONS: ReadonlyMap<string, EndpointSpec> = new Map(
-  SDK_ENDPOINTS.map((endpoint) => [methodName(endpoint.operationId), endpoint])
-);
-
-function fillPath(path: string, params: Record<string, unknown>): string {
-  return path.replace(/\{(\w+)\}/g, (_match, key: string) => {
-    const value = params[key];
-    return sanitizePathSegment(typeof value === "string" ? value : "", key);
-  });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+/** Typed surface generated from the route table (declaration only, erased at runtime). */
+export type ServiceBusClientMethods = {
+  [K in keyof OperationResults]: (
+    params?: Record<string, unknown>,
+    bodyOrOptions?: RequestOptions | JsonObject
+  ) => Promise<OperationResults[K]>;
+};
 
 /**
  * Typed client for the Azure Service Bus Resource Provider.
@@ -425,7 +443,7 @@ export class ServiceBusClient {
 
   constructor(options: ClientOptions = {}) {
     const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
-    const parsed = assertSafeBaseUrl(rawBase);
+    const parsed = rpKitAssertSafeBaseUrl(rawBase);
     this.baseUrl = parsed.origin + (rawBase.endsWith("/") ? "/" : "");
     this.origin = parsed.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
@@ -445,19 +463,10 @@ export class ServiceBusClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const safePath = assertSafePath(path);
-    const relative = safePath.startsWith("/") ? safePath : `/${safePath}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== this.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const url = rpKitBuildUrl(this.baseUrl, this.origin, rpKitAssertSafePath(path));
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(String(value)));
+        url.searchParams.set(rpKitSanitizeQueryKey(key), rpKitSanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -474,38 +483,11 @@ export class ServiceBusClient {
     const apiVersion = typeof params.apiVersion === "string" ? params.apiVersion : this.apiVersion;
     return this.request(
       endpoint.method,
-      fillPath(endpoint.path, params),
+      rpKitFillPath(endpoint.path, params),
       { "api-version": apiVersion },
       body,
       options ?? {}
     );
-  }
-
-  private safeMessage(error: unknown): string {
-    const raw = error instanceof Error ? error.message : "Request failed";
-    return redactSecret(raw, this.accessToken);
-  }
-
-  private parseBody(text: string, ok: boolean): unknown {
-    if (text.length === 0) {
-      return undefined;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      if (ok) {
-        throw new ApiError("Malformed JSON response", 200, redactSecret(text, this.accessToken));
-      }
-      return redactSecret(text, this.accessToken);
-    }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const seconds = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(seconds * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 
   private async request(
@@ -515,191 +497,24 @@ export class ServiceBusClient {
     body: unknown,
     options: RequestOptions
   ): Promise<unknown> {
-    const url = this.buildUrl(path, query);
-    if (body !== undefined) {
-      assertSafeJson(body);
-    }
-    if (options.signal?.aborted === true) {
-      throw new Error(`Request aborted: ${method} ${path}`);
-    }
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value, key));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken, "Authorization")}`);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = this.parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed;
-        }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(
-          redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.accessToken),
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw new Error(this.safeMessage(error));
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    throw new Error(`Request failed: ${method} ${path}`);
+    return rpKitRequest({
+      url: this.buildUrl(path, query),
+      method,
+      path,
+      body,
+      headers: this.headers,
+      accessToken: this.accessToken,
+      timeoutMs: this.timeoutMs,
+      maxRetries: this.maxRetries,
+      baseDelayMs: this.baseDelayMs,
+      fetchFn: this.fetchFn,
+      signal: options.signal,
+    });
   }
 }
 
-/** Typed surface generated from the route table (declaration only, erased at runtime). */
-export interface ServiceBusClient {
-  operationsList(params?: OperationsListParams, options?: RequestOptions): Promise<OperationListResult>;
-  namespacesCheckNameAvailability(
-    params: CheckNameAvailabilityParams,
-    options?: RequestOptions
-  ): Promise<CheckNameAvailabilityResult>;
-  namespacesCheckNameSpaceAvailability(
-    params: CheckNameAvailabilityParams,
-    options?: RequestOptions
-  ): Promise<CheckNameAvailabilityResult>;
-  namespacesListBySubscription(params: SubscriptionParams, options?: RequestOptions): Promise<NamespaceListResult>;
-  namespacesListByResourceGroup(params: ResourceGroupParams, options?: RequestOptions): Promise<NamespaceListResult>;
-  namespacesDelete(params: NamespaceParams, options?: RequestOptions): Promise<void>;
-  namespacesGet(params: NamespaceParams, options?: RequestOptions): Promise<NamespaceResource>;
-  namespacesUpdate(
-    params: NamespaceParams,
-    body: NamespaceUpdateParameters,
-    options?: RequestOptions
-  ): Promise<NamespaceResource>;
-  namespacesCreateOrUpdate(
-    params: NamespaceParams,
-    body: NamespaceCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<NamespaceResource>;
-  namespacesListAuthorizationRules(
-    params: NamespaceParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleListResult>;
-  namespacesListPostAuthorizationRules(
-    params: NamespaceParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleListResult>;
-  namespacesDeleteAuthorizationRule(params: NamespaceRuleParams, options?: RequestOptions): Promise<void>;
-  namespacesGetAuthorizationRule(
-    params: NamespaceRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleGetResource>;
-  namespacesPostAuthorizationRule(
-    params: NamespaceRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  namespacesCreateOrUpdateAuthorizationRule(
-    params: NamespaceRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  eventHubListAuthorizationRules(
-    params: EventHubParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleListResult>;
-  eventHubGetAuthorizationRule(
-    params: EventHubRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  messagingPlanGet(params: NamespaceParams, options?: RequestOptions): Promise<MessagingPlan>;
-  messagingPlanCreateOrUpdate(
-    params: NamespaceParams,
-    body: MessagingPlan,
-    options?: RequestOptions
-  ): Promise<MessagingPlan>;
-  queuesListAll(params: NamespaceParams, options?: RequestOptions): Promise<QueueListResult>;
-  queuesDelete(params: QueueParams, options?: RequestOptions): Promise<void>;
-  queuesGet(params: QueueParams, options?: RequestOptions): Promise<QueueResource>;
-  queuesCreateOrUpdate(
-    params: QueueParams,
-    body: QueueCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<QueueResource>;
-  queuesListAuthorizationRules(
-    params: QueueParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleListResult>;
-  queuesDeleteAuthorizationRule(params: QueueRuleParams, options?: RequestOptions): Promise<void>;
-  queuesGetAuthorizationRule(
-    params: QueueRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleGetResource>;
-  queuesPostAuthorizationRule(
-    params: QueueRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  queuesCreateOrUpdateAuthorizationRule(
-    params: QueueRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  topicsListAll(params: NamespaceParams, options?: RequestOptions): Promise<TopicListResult>;
-  topicsDelete(params: TopicParams, options?: RequestOptions): Promise<void>;
-  topicsGet(params: TopicParams, options?: RequestOptions): Promise<TopicResource>;
-  topicsCreateOrUpdate(
-    params: TopicParams,
-    body: TopicCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<TopicResource>;
-  topicsListAuthorizationRules(
-    params: TopicParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleListResult>;
-  topicsDeleteAuthorizationRule(params: TopicRuleParams, options?: RequestOptions): Promise<void>;
-  topicsGetAuthorizationRule(
-    params: TopicRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleGetResource>;
-  topicsPostAuthorizationRule(
-    params: TopicRuleParams,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  topicsCreateOrUpdateAuthorizationRule(
-    params: TopicRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<SharedAccessAuthorizationRuleResource>;
-  subscriptionsListAll(params: TopicParams, options?: RequestOptions): Promise<SubscriptionListResult>;
-  subscriptionsDelete(params: TopicSubscriptionParams, options?: RequestOptions): Promise<void>;
-  subscriptionsGet(params: TopicSubscriptionParams, options?: RequestOptions): Promise<SubscriptionResource>;
-  subscriptionsCreateOrUpdate(
-    params: TopicSubscriptionParams,
-    body: SubscriptionCreateOrUpdateParameters,
-    options?: RequestOptions
-  ): Promise<SubscriptionResource>;
-}
+/** Typed methods installed at runtime from the route table. */
+export interface ServiceBusClient extends ServiceBusClientMethods {}
 
 /** Convenience factory mirroring `new ServiceBusClient(options)`. */
 export function createClient(options: ClientOptions = {}): ServiceBusClient {

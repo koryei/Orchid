@@ -358,3 +358,9 @@ export * from "./aws-sigv4";
 export * from "./aws-json-signed";
 export * from "./azure-security-center";
 export * from "./azure-security-transport";
+
+export * from "./rp-kit-hardening";
+export * from "./rp-kit-routes";
+export * from "./rp-kit-request";
+export * from "./rp-kit-schema";
+export * from "./rp-kit-version";
