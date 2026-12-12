@@ -1,8 +1,12 @@
 export {
   ApiError,
+  CIRCUIT_BASE,
+  DEFAULT_API_VERSION,
+  DEFAULT_BASE_URL,
   ExpressRouteCircuitClient,
   SDK_ENDPOINTS,
   createClient,
+  fillPath,
   type AuthorizationListResult,
   type AuthorizationPropertiesFormat,
   type ClientOptions,
@@ -43,6 +47,8 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  SERVER_NAME,
+  SERVER_VERSION,
   createMcpServer,
   createMcpTools,
   type McpServer,
