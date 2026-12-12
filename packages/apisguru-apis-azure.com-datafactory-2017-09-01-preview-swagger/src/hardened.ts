@@ -1,13 +1,12 @@
 /**
  * Defense-in-depth wrappers around the generated client and MCP server.
  *
- * The base client already pins every request to the origin of its base URL and
- * refuses CRLF in header values. These wrappers add the remaining red-team
- * defenses: base-URL validation, decoded path-traversal rejection, query and
- * body pollution checks, credential redaction of error output and a
- * single-flight OAuth token refresh.
+ * The base client already pins every request to the origin of its base URL,
+ * rejects traversal in path and query values and refuses CRLF in header values.
+ * These wrappers add base-URL validation, JSON pollution checks, credential
+ * redaction of error output and a single-flight OAuth token refresh.
  */
-import { OrchidClient, type ClientOptions, type FetchLike, type QueryValue } from "./client";
+import { OrchidClient } from "./client";
 import { createMcpServer, type McpServer, type McpTool, type McpToolResult } from "./mcp";
 import {
   TokenMutex,
@@ -20,6 +19,7 @@ import {
   sanitizeHeaderValue,
   type AccessTokenProvider,
 } from "./security";
+import type { ClientOptions, FetchLike, QueryValue } from "@factory/core/kits/apisguru-apis-azure.com-datafactory-2017-09-01-preview-swagger/types";
 
 const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(["https:", "http:"]);
 
@@ -48,10 +48,7 @@ export interface HardenedClientOptions extends ClientOptions {
   tokenProvider?: AccessTokenProvider;
 }
 
-/**
- * `OrchidClient` with SSRF, traversal, pollution, header-injection and token
- * refresh-race defenses enabled.
- */
+/** `OrchidClient` with SSRF, pollution, header-injection and refresh-race defenses. */
 export class HardenedOrchidClient extends OrchidClient {
   private readonly tokens: TokenMutex | undefined;
 
