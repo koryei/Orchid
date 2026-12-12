@@ -51,17 +51,16 @@ export function assertPathSegment(value: string, name: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Missing path parameter: ${name}`);
   }
-  if (value.length > MAX_PATH_PARAM_LENGTH) {
-    throw new Error(`Path parameter too long: ${name}`);
-  }
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error(`Invalid path parameter: ${name}`);
-  }
-  if (SEGMENT_BREAKERS.test(value) || value.includes("..") || value === ".") {
-    throw new Error(`Invalid path parameter: ${name}`);
-  }
   const encoded = encodeURIComponent(value);
-  if (SEGMENT_BREAKERS.test(encoded) || encoded.includes("..")) {
+  if (
+    value.length > MAX_PATH_PARAM_LENGTH ||
+    CONTROL_CHARS.test(value) ||
+    SEGMENT_BREAKERS.test(value) ||
+    SEGMENT_BREAKERS.test(encoded) ||
+    value === "." ||
+    value.includes("..") ||
+    encoded.includes("..")
+  ) {
     throw new Error(`Invalid path parameter: ${name}`);
   }
   return encoded;
@@ -74,19 +73,12 @@ export function assertPathSegment(value: string, name: string): string {
  * percent-encoded) so the final URL always stays on the configured origin.
  */
 export function assertEndpointPath(path: string): string {
-  if (typeof path !== "string" || path.length === 0) {
-    throw new Error("Invalid endpoint path");
-  }
-  if (CONTROL_CHARS.test(path) || path.includes("\\")) {
+  if (typeof path !== "string" || path.length === 0 || CONTROL_CHARS.test(path) || path.includes("\\")) {
     throw new Error("Invalid endpoint path");
   }
   for (const candidate of [path, safeDecode(path)]) {
-    const segments = candidate.split("/");
-    for (const segment of segments) {
-      if (segment === "." || segment === "..") {
-        throw new Error("Invalid endpoint path: path traversal blocked");
-      }
-      if (segment.includes("..") || segment.includes("\\")) {
+    for (const segment of candidate.split("/")) {
+      if (segment === "." || segment === ".." || segment.includes("..") || segment.includes("\\")) {
         throw new Error("Invalid endpoint path: path traversal blocked");
       }
     }

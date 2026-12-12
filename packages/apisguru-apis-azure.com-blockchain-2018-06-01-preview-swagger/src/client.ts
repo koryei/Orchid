@@ -24,111 +24,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Blockchain/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/blockchainMembers",
-    operationId: "BlockchainMembers_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/blockchainMemberOperationResults/{operationId}",
-    operationId: "BlockchainMemberOperationResults_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/checkNameAvailability",
-    operationId: "Locations_CheckNameAvailability",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/listConsortiums",
-    operationId: "Locations_ListConsortiums",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/skus",
-    operationId: "Skus_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers",
-    operationId: "BlockchainMembers_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}",
-    operationId: "BlockchainMembers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}",
-    operationId: "BlockchainMembers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}",
-    operationId: "BlockchainMembers_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}",
-    operationId: "BlockchainMembers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/consortiumMembers",
-    operationId: "BlockchainMembers_ListConsortiumMembers",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/listApiKeys",
-    operationId: "BlockchainMembers_ListApiKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/regenerateApiKeys",
-    operationId: "BlockchainMembers_ListRegenerateApiKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes",
-    operationId: "TransactionNodes_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}",
-    operationId: "TransactionNodes_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}",
-    operationId: "TransactionNodes_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}",
-    operationId: "TransactionNodes_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}",
-    operationId: "TransactionNodes_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}/listApiKeys",
-    operationId: "TransactionNodes_ListApiKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}/regenerateApiKeys",
-    operationId: "TransactionNodes_ListRegenerateApiKeys",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -142,23 +37,14 @@ export interface RequestOptions {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Management API version, defaults to `2018-06-01-preview`. */
   apiVersion?: string;
-  /** Optional bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Single-flight token refresh used when a request is rejected with 401. */
   refreshAccessToken?: () => Promise<string>;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -347,14 +233,50 @@ export interface ResourceTypeSku {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+/*
+ * Shared path fragments. Each template is used by both the public method that
+ * builds the request and the SDK_ENDPOINTS manifest, so every path is written
+ * exactly once.
+ */
+const P = "/providers/Microsoft.Blockchain";
+const S = "/subscriptions/{subscriptionId}";
+const M = `${S}/resourceGroups/{resourceGroupName}${P}/blockchainMembers/{blockchainMemberName}`;
+const N = `${M}/transactionNodes/{transactionNodeName}`;
+const L = `${S}${P}/locations/{locationName}`;
+
+/** `[method, pathTemplate, operationId]` for 100% of the OpenAPI operations. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${P}/operations`, "Operations_List"],
+  ["GET", `${S}${P}/blockchainMembers`, "BlockchainMembers_ListAll"],
+  ["GET", `${L}/blockchainMemberOperationResults/{operationId}`, "BlockchainMemberOperationResults_Get"],
+  ["POST", `${L}/checkNameAvailability`, "Locations_CheckNameAvailability"],
+  ["POST", `${L}/listConsortiums`, "Locations_ListConsortiums"],
+  ["GET", `${S}${P}/skus`, "Skus_List"],
+  ["GET", `${S}/resourceGroups/{resourceGroupName}${P}/blockchainMembers`, "BlockchainMembers_List"],
+  ["DELETE", M, "BlockchainMembers_Delete"],
+  ["GET", M, "BlockchainMembers_Get"],
+  ["PATCH", M, "BlockchainMembers_Update"],
+  ["PUT", M, "BlockchainMembers_Create"],
+  ["GET", `${M}/consortiumMembers`, "BlockchainMembers_ListConsortiumMembers"],
+  ["POST", `${M}/listApiKeys`, "BlockchainMembers_ListApiKeys"],
+  ["POST", `${M}/regenerateApiKeys`, "BlockchainMembers_ListRegenerateApiKeys"],
+  ["GET", `${M}/transactionNodes`, "TransactionNodes_List"],
+  ["DELETE", N, "TransactionNodes_Delete"],
+  ["GET", N, "TransactionNodes_Get"],
+  ["PATCH", N, "TransactionNodes_Update"],
+  ["PUT", N, "TransactionNodes_Create"],
+  ["POST", `${N}/listApiKeys`, "TransactionNodes_ListApiKeys"],
+  ["POST", `${N}/regenerateApiKeys`, "TransactionNodes_ListRegenerateApiKeys"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -370,10 +292,10 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-interface RequestInit2 {
-  query?: Record<string, QueryValue>;
-  body?: unknown;
-  options?: RequestOptions;
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 /**
@@ -411,11 +333,6 @@ export class OrchidClient {
     }
   }
 
-  /** Origin the client is pinned to; requests can never leave it. */
-  get origin(): string {
-    return new URL(this.baseUrl).origin;
-  }
-
   /**
    * Build a same-origin URL for a known endpoint path.
    *
@@ -423,9 +340,8 @@ export class OrchidClient {
    * resolve onto a different origin (SSRF), then validates query parameters.
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${assertEndpointPath(relative)}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${assertEndpointPath(path.startsWith("/") ? path : `/${path}`)}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -439,188 +355,210 @@ export class OrchidClient {
     return url;
   }
 
+  /**
+   * Fill a path template with validated, percent-encoded segments.
+   *
+   * Placeholder names come from the template itself, so a caller can never
+   * mislabel a parameter, and every value passes `assertPathSegment`.
+   */
+  private async call<T>(
+    method: string,
+    template: string,
+    values: readonly string[],
+    options: RequestOptions = {},
+    body?: unknown
+  ): Promise<T> {
+    let index = 0;
+    const path = template.replace(/\{(\w+)\}/g, (_match, name: string) =>
+      assertPathSegment(values[index++] ?? "", name)
+    );
+    return this.request<T>(method, path, body, options.signal);
+  }
+
   /** `GET /providers/Microsoft.Blockchain/operations` */
-  async operationsList(options: RequestOptions = {}): Promise<PagedCollection<ResourceProviderOperation>> {
-    return this.request("GET", "/providers/Microsoft.Blockchain/operations", { options });
+  operationsList(options: RequestOptions = {}): Promise<PagedCollection<ResourceProviderOperation>> {
+    return this.call("GET", `${P}/operations`, [], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/blockchainMembers` */
-  async blockchainMembersListAll(
+  blockchainMembersListAll(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<BlockchainMember>> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/blockchainMembers`;
-    return this.request("GET", path, { options });
+    return this.call("GET", `${S}${P}/blockchainMembers`, [subscriptionId], options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/blockchainMemberOperationResults/{operationId}` */
-  async blockchainMemberOperationResultsGet(
+  /** `GET .../locations/{locationName}/blockchainMemberOperationResults/{operationId}` */
+  blockchainMemberOperationResultsGet(
     subscriptionId: string,
     locationName: string,
     operationId: string,
     options: RequestOptions = {}
   ): Promise<OperationResult | undefined> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/blockchainMemberOperationResults/${assertPathSegment(operationId, "operationId")}`;
-    return this.request("GET", path, { options });
+    return this.call(
+      "GET",
+      `${L}/blockchainMemberOperationResults/{operationId}`,
+      [subscriptionId, locationName, operationId],
+      options
+    );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/checkNameAvailability` */
-  async locationsCheckNameAvailability(
+  /** `POST .../locations/{locationName}/checkNameAvailability` */
+  locationsCheckNameAvailability(
     subscriptionId: string,
     locationName: string,
     body: NameAvailabilityRequest,
     options: RequestOptions = {}
   ): Promise<NameAvailability> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/checkNameAvailability`;
-    return this.request("POST", path, { body, options });
+    return this.call("POST", `${L}/checkNameAvailability`, [subscriptionId, locationName], options, body);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/locations/{locationName}/listConsortiums` */
-  async locationsListConsortiums(
+  /** `POST .../locations/{locationName}/listConsortiums` */
+  locationsListConsortiums(
     subscriptionId: string,
     locationName: string,
     options: RequestOptions = {}
   ): Promise<{ value?: Consortium[] }> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/listConsortiums`;
-    return this.request("POST", path, { options });
+    return this.call("POST", `${L}/listConsortiums`, [subscriptionId, locationName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/skus` */
-  async skusList(subscriptionId: string, options: RequestOptions = {}): Promise<{ value?: ResourceTypeSku[] }> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/skus`;
-    return this.request("GET", path, { options });
+  skusList(subscriptionId: string, options: RequestOptions = {}): Promise<{ value?: ResourceTypeSku[] }> {
+    return this.call("GET", `${S}${P}/skus`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers` */
-  async blockchainMembersList(
+  blockchainMembersList(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<BlockchainMember>> {
-    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${assertPathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers`;
-    return this.request("GET", path, { options });
+    return this.call(
+      "GET",
+      `${S}/resourceGroups/{resourceGroupName}${P}/blockchainMembers`,
+      [subscriptionId, resourceGroupName],
+      options
+    );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}` */
-  async blockchainMembersDelete(
+  /** `DELETE .../blockchainMembers/{blockchainMemberName}` */
+  blockchainMembersDelete(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName);
-    await this.request("DELETE", path, { options });
+    return this.call<void>("DELETE", M, [subscriptionId, resourceGroupName, blockchainMemberName], options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}` */
-  async blockchainMembersGet(
+  /** `GET .../blockchainMembers/{blockchainMemberName}` */
+  blockchainMembersGet(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     options: RequestOptions = {}
   ): Promise<BlockchainMember> {
-    return this.request("GET", this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName), { options });
+    return this.call("GET", M, [subscriptionId, resourceGroupName, blockchainMemberName], options);
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}` */
-  async blockchainMembersUpdate(
+  /** `PATCH .../blockchainMembers/{blockchainMemberName}` */
+  blockchainMembersUpdate(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     body: BlockchainMemberUpdate,
     options: RequestOptions = {}
   ): Promise<BlockchainMember> {
-    return this.request("PATCH", this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName), {
-      body,
-      options,
-    });
+    return this.call("PATCH", M, [subscriptionId, resourceGroupName, blockchainMemberName], options, body);
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}` */
-  async blockchainMembersCreate(
+  /** `PUT .../blockchainMembers/{blockchainMemberName}` */
+  blockchainMembersCreate(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     body: BlockchainMember,
     options: RequestOptions = {}
   ): Promise<BlockchainMember> {
-    return this.request("PUT", this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName), {
-      body,
-      options,
-    });
+    return this.call("PUT", M, [subscriptionId, resourceGroupName, blockchainMemberName], options, body);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/consortiumMembers` */
-  async blockchainMembersListConsortiumMembers(
+  /** `GET .../blockchainMembers/{blockchainMemberName}/consortiumMembers` */
+  blockchainMembersListConsortiumMembers(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<ConsortiumMember>> {
-    const path = `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/consortiumMembers`;
-    return this.request("GET", path, { options });
+    return this.call("GET", `${M}/consortiumMembers`, [subscriptionId, resourceGroupName, blockchainMemberName], options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/listApiKeys` */
-  async blockchainMembersListApiKeys(
+  /** `POST .../blockchainMembers/{blockchainMemberName}/listApiKeys` */
+  blockchainMembersListApiKeys(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     options: RequestOptions = {}
   ): Promise<ApiKeyCollection> {
-    const path = `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/listApiKeys`;
-    return this.request("POST", path, { options });
+    return this.call("POST", `${M}/listApiKeys`, [subscriptionId, resourceGroupName, blockchainMemberName], options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/regenerateApiKeys` */
-  async blockchainMembersRegenerateApiKeys(
+  /** `POST .../blockchainMembers/{blockchainMemberName}/regenerateApiKeys` */
+  blockchainMembersRegenerateApiKeys(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     body: ApiKey,
     options: RequestOptions = {}
   ): Promise<ApiKeyCollection> {
-    const path = `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/regenerateApiKeys`;
-    return this.request("POST", path, { body, options });
+    return this.call(
+      "POST",
+      `${M}/regenerateApiKeys`,
+      [subscriptionId, resourceGroupName, blockchainMemberName],
+      options,
+      body
+    );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes` */
-  async transactionNodesList(
+  /** `GET .../blockchainMembers/{blockchainMemberName}/transactionNodes` */
+  transactionNodesList(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<TransactionNode>> {
-    const path = `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/transactionNodes`;
-    return this.request("GET", path, { options });
+    return this.call("GET", `${M}/transactionNodes`, [subscriptionId, resourceGroupName, blockchainMemberName], options);
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}` */
-  async transactionNodesDelete(
+  /** `DELETE .../transactionNodes/{transactionNodeName}` */
+  transactionNodesDelete(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     transactionNodeName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName);
-    await this.request("DELETE", path, { options });
+    return this.call<void>(
+      "DELETE",
+      N,
+      [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName],
+      options
+    );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}` */
-  async transactionNodesGet(
+  /** `GET .../transactionNodes/{transactionNodeName}` */
+  transactionNodesGet(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     transactionNodeName: string,
     options: RequestOptions = {}
   ): Promise<TransactionNode> {
-    const path = this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName);
-    return this.request("GET", path, { options });
+    return this.call("GET", N, [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName], options);
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}` */
-  async transactionNodesUpdate(
+  /** `PATCH .../transactionNodes/{transactionNodeName}` */
+  transactionNodesUpdate(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
@@ -628,12 +566,17 @@ export class OrchidClient {
     body: TransactionNodeUpdate,
     options: RequestOptions = {}
   ): Promise<TransactionNode> {
-    const path = this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName);
-    return this.request("PATCH", path, { body, options });
+    return this.call(
+      "PATCH",
+      N,
+      [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName],
+      options,
+      body
+    );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}` */
-  async transactionNodesCreate(
+  /** `PUT .../transactionNodes/{transactionNodeName}` */
+  transactionNodesCreate(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
@@ -641,24 +584,33 @@ export class OrchidClient {
     body: TransactionNode,
     options: RequestOptions = {}
   ): Promise<TransactionNode> {
-    const path = this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName);
-    return this.request("PUT", path, { body, options });
+    return this.call(
+      "PUT",
+      N,
+      [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName],
+      options,
+      body
+    );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}/listApiKeys` */
-  async transactionNodesListApiKeys(
+  /** `POST .../transactionNodes/{transactionNodeName}/listApiKeys` */
+  transactionNodesListApiKeys(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
     transactionNodeName: string,
     options: RequestOptions = {}
   ): Promise<ApiKeyCollection> {
-    const path = `${this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName)}/listApiKeys`;
-    return this.request("POST", path, { options });
+    return this.call(
+      "POST",
+      `${N}/listApiKeys`,
+      [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName],
+      options
+    );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Blockchain/blockchainMembers/{blockchainMemberName}/transactionNodes/{transactionNodeName}/regenerateApiKeys` */
-  async transactionNodesRegenerateApiKeys(
+  /** `POST .../transactionNodes/{transactionNodeName}/regenerateApiKeys` */
+  transactionNodesRegenerateApiKeys(
     subscriptionId: string,
     resourceGroupName: string,
     blockchainMemberName: string,
@@ -666,21 +618,13 @@ export class OrchidClient {
     body: ApiKey,
     options: RequestOptions = {}
   ): Promise<ApiKeyCollection> {
-    const path = `${this.nodePath(subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName)}/regenerateApiKeys`;
-    return this.request("POST", path, { body, options });
-  }
-
-  private memberPath(subscriptionId: string, resourceGroupName: string, blockchainMemberName: string): string {
-    return `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${assertPathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers/${assertPathSegment(blockchainMemberName, "blockchainMemberName")}`;
-  }
-
-  private nodePath(
-    subscriptionId: string,
-    resourceGroupName: string,
-    blockchainMemberName: string,
-    transactionNodeName: string
-  ): string {
-    return `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/transactionNodes/${assertPathSegment(transactionNodeName, "transactionNodeName")}`;
+    return this.call(
+      "POST",
+      `${N}/regenerateApiKeys`,
+      [subscriptionId, resourceGroupName, blockchainMemberName, transactionNodeName],
+      options,
+      body
+    );
   }
 
   /** Redact every secret the client knows about from an outgoing message. */
@@ -698,15 +642,15 @@ export class OrchidClient {
   }
 
   /** Single-flight refresh: concurrent 401s share exactly one refresh call. */
-  private async refresh(): Promise<string> {
+  private refresh(): Promise<string> {
     if (this.refreshInFlight !== null) {
       return this.refreshInFlight;
     }
     const refreshAccessToken = this.refreshAccessToken;
     if (refreshAccessToken === undefined) {
-      throw new Error("Unauthorized");
+      return Promise.reject(new Error("Unauthorized"));
     }
-    const pending = refreshAccessToken()
+    this.refreshInFlight = refreshAccessToken()
       .then((token) => {
         sanitizeHeaderValue(token, "Authorization");
         this.accessToken = token;
@@ -715,23 +659,25 @@ export class OrchidClient {
       .finally(() => {
         this.refreshInFlight = null;
       });
-    this.refreshInFlight = pending;
-    return pending;
+    return this.refreshInFlight;
   }
 
-  private async request<T>(method: string, path: string, init: RequestInit2 = {}): Promise<T> {
-    const url = this.buildUrl(path, init.query);
-    const options = init.options ?? {};
-    const callerSignal = options.signal;
-    const payload = init.body === undefined ? undefined : JSON.stringify(sanitizeJson(init.body));
-    let lastError: unknown = null;
+  private async request<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    callerSignal: AbortSignal | undefined
+  ): Promise<T> {
+    const url = this.buildUrl(path);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
+    const label = `${method} ${path}`;
     let refreshed = false;
 
     if (callerSignal?.aborted) {
-      throw new Error(this.redact(`Request aborted: ${method} ${path}`));
+      throw new Error(this.redact(`Request aborted: ${label}`));
     }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -749,14 +695,8 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -766,50 +706,36 @@ export class OrchidClient {
           try {
             await this.refresh();
           } catch {
-            throw new ApiError(this.redact(`HTTP 401 for ${method} ${path}`), 401, parsed);
+            throw new ApiError(this.redact(`HTTP 401 for ${label}`), 401, parsed);
           }
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await delay(
+            retryAfter > 0 && Number.isFinite(retryAfter)
+              ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS)
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
-        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${label}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         // A caller-issued abort is terminal: retrying it would ignore the caller.
-        if (callerSignal?.aborted) {
-          throw new Error(this.redact(error instanceof Error ? error.message : `Request aborted: ${method} ${path}`));
+        if (callerSignal?.aborted || attempt >= this.maxRetries) {
+          throw new Error(
+            this.redact(error instanceof Error ? error.message : `Request aborted: ${label}`)
+          );
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        if (error instanceof Error) {
-          throw new Error(this.redact(error.message));
-        }
-        throw error;
+        await delay(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(this.redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
