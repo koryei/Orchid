@@ -2,10 +2,10 @@
  * Zero-dependency TypeScript SDK for the Azure Resource Management API
  * (`apisguru-apis-azure.com-resources-2015-11-01-swagger`).
  *
- * Resource groups, deployments, deployment operations, generic resources,
- * resource providers, policy assignments/definitions and tags, built only on
- * Web Standards: `fetch`, `URL`, `Headers` and `AbortController`. The request
- * pipeline and the wire model types are shared through `@factory/core`.
+ * Every operation lives in one compact row table: the row carries the HTTP
+ * method, the path template, the operation id, the SDK method name and the
+ * query/body shape, and one dispatcher installs all methods on the client.
+ * The request pipeline and wire model types are shared through `@factory/core`.
  */
 import { ResourceTransport, type ResourceFetchLike, type ResourceQueryValue } from "@factory/core";
 
@@ -99,9 +99,6 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Groups a method, path and operation id into an endpoint descriptor. */
-const ep = (method: string, path: string, operationId: string): EndpointSpec => ({ method, path, operationId });
-
 const SUB = "/subscriptions/{subscriptionId}";
 const RG = `${SUB}/resourcegroups/{resourceGroupName}`;
 const RG_CASED = `${SUB}/resourceGroups/{resourceGroupName}`;
@@ -116,59 +113,100 @@ const PA_ID = "/{policyAssignmentId}";
 const SCOPE_PA = "/{scope}/providers/Microsoft.Authorization/policyAssignments";
 const SCOPE_PA_NAME = `${SCOPE_PA}/{policyAssignmentName}`;
 
+/** One operation row. */
+interface Row {
+  /** HTTP method. */
+  readonly m: string;
+  /** Path template. */
+  readonly p: string;
+  /** operationId of the OpenAPI document. */
+  readonly o: string;
+  /** Name of the generated SDK method. */
+  readonly n: string;
+  /** `[query key, field of the params object]` pairs. */
+  readonly q: readonly (readonly [string, string])[];
+  /** Whether the operation takes a JSON body. */
+  readonly b: boolean;
+}
+
+/**
+ * Row text: `<METHOD> <path> <operationId> <methodName> [spec]` where `spec` is
+ * `!` for a JSON body followed by `key=field` query pairs.
+ */
+const rows: readonly Row[] = [
+  "POST /providers/Microsoft.Resources/calculateTemplateHash Deployments_CalculateTemplateHash calculateTemplateHash !",
+  `GET /providers/{resourceProviderNamespace}/operations ResourceProviderOperationDetails_List listResourceProviderOperations`,
+  `GET ${SUB}/providers Providers_List listProviders $top=top`,
+  `GET ${SUB_PA} PolicyAssignments_List listPolicyAssignments $filter=filter`,
+  `DELETE ${PDEF} PolicyDefinitions_Delete deletePolicyDefinition`,
+  `GET ${PDEF} PolicyDefinitions_Get getPolicyDefinition`,
+  `PUT ${PDEF} PolicyDefinitions_CreateOrUpdate createOrUpdatePolicyDefinition !`,
+  `GET ${SUB}/providers/{resourceProviderNamespace} Providers_Get getProvider`,
+  `POST ${SUB}/providers/{resourceProviderNamespace}/register Providers_Register registerProvider`,
+  `POST ${SUB}/providers/{resourceProviderNamespace}/unregister Providers_Unregister unregisterProvider`,
+  `GET ${RG_CASED}${PA} PolicyAssignments_ListForResourceGroup listPolicyAssignmentsForResourceGroup $filter=filter`,
+  `GET ${RG_CASED}/resources ResourceGroups_ListResources listResourceGroupResources $filter=filter,$top=top`,
+  `POST ${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources Resources_MoveResources moveResources !`,
+  `GET ${SUB}/resourcegroups ResourceGroups_List listResourceGroups $filter=filter,$top=top`,
+  `DELETE ${RG} ResourceGroups_Delete deleteResourceGroup`,
+  `GET ${RG} ResourceGroups_Get getResourceGroup`,
+  `HEAD ${RG} ResourceGroups_CheckExistence checkResourceGroupExistence`,
+  `PATCH ${RG} ResourceGroups_Patch patchResourceGroup !`,
+  `PUT ${RG} ResourceGroups_CreateOrUpdate createOrUpdateResourceGroup !`,
+  `GET ${RG}/deployments/{deploymentName}/operations DeploymentOperations_List listDeploymentOperations $top=top`,
+  `GET ${RG}/deployments/{deploymentName}/operations/{operationId} DeploymentOperations_Get getDeploymentOperation`,
+  `GET ${DEP}/ Deployments_List listDeployments $filter=filter,$top=top`,
+  `DELETE ${DEP}/{deploymentName} Deployments_Delete deleteDeployment`,
+  `GET ${DEP}/{deploymentName} Deployments_Get getDeployment`,
+  `HEAD ${DEP}/{deploymentName} Deployments_CheckExistence checkDeploymentExistence`,
+  `PUT ${DEP}/{deploymentName} Deployments_CreateOrUpdate createOrUpdateDeployment !`,
+  `POST ${DEP}/{deploymentName}/cancel Deployments_Cancel cancelDeployment`,
+  `POST ${DEP}/{deploymentName}/validate Deployments_Validate validateDeployment !`,
+  `DELETE ${RES} Resources_Delete deleteResource`,
+  `GET ${RES} Resources_Get getResource`,
+  `HEAD ${RES} Resources_CheckExistence checkResourceExistence`,
+  `PATCH ${RES} Resources_Update updateResource !`,
+  `PUT ${RES} Resources_CreateOrUpdate createOrUpdateResource !`,
+  `GET ${RES}providers/Microsoft.Authorization/policyAssignments PolicyAssignments_ListForResource listPolicyAssignmentsForResource $filter=filter`,
+  `GET ${SUB}/resources Resources_List listResources $filter=filter,$top=top`,
+  `GET ${SUB}/tagNames Tags_List listTags`,
+  `DELETE ${TAG} Tags_Delete deleteTag`,
+  `PUT ${TAG} Tags_CreateOrUpdate createOrUpdateTag`,
+  `DELETE ${TAG_VALUE} Tags_DeleteValue deleteTagValue`,
+  `PUT ${TAG_VALUE} Tags_CreateOrUpdateValue createOrUpdateTagValue`,
+  `DELETE ${PA_ID} PolicyAssignments_DeleteById deletePolicyAssignmentById`,
+  `GET ${PA_ID} PolicyAssignments_GetById getPolicyAssignmentById`,
+  `PUT ${PA_ID} PolicyAssignments_CreateById createPolicyAssignmentById !`,
+  `GET ${SCOPE_PA} PolicyAssignments_ListForScope listPolicyAssignmentsForScope $filter=filter`,
+  `DELETE ${SCOPE_PA_NAME} PolicyAssignments_Delete deletePolicyAssignment`,
+  `GET ${SCOPE_PA_NAME} PolicyAssignments_Get getPolicyAssignment`,
+  `PUT ${SCOPE_PA_NAME} PolicyAssignments_Create createPolicyAssignment !`,
+].map((line) => {
+  const [m = "", p = "", o = "", n = "", spec = ""] = line.split(" ");
+  const b = spec.startsWith("!");
+  const q = spec
+    .slice(b ? 1 : 0)
+    .split(",")
+    .filter((pair) => pair.length > 0)
+    .map((pair) => {
+      const [key = "", field = key] = pair.split("=");
+      return [key, field] as const;
+    });
+  return { m, p, o, n, q, b };
+});
+
 /** 100% of the operations defined in the Resource Management OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  ep("POST", "/providers/Microsoft.Resources/calculateTemplateHash", "Deployments_CalculateTemplateHash"),
-  ep("GET", "/providers/{resourceProviderNamespace}/operations", "ResourceProviderOperationDetails_List"),
-  ep("GET", `${SUB}/providers`, "Providers_List"),
-  ep("GET", SUB_PA, "PolicyAssignments_List"),
-  ep("DELETE", PDEF, "PolicyDefinitions_Delete"),
-  ep("GET", PDEF, "PolicyDefinitions_Get"),
-  ep("PUT", PDEF, "PolicyDefinitions_CreateOrUpdate"),
-  ep("GET", `${SUB}/providers/{resourceProviderNamespace}`, "Providers_Get"),
-  ep("POST", `${SUB}/providers/{resourceProviderNamespace}/register`, "Providers_Register"),
-  ep("POST", `${SUB}/providers/{resourceProviderNamespace}/unregister`, "Providers_Unregister"),
-  ep("GET", `${RG_CASED}${PA}`, "PolicyAssignments_ListForResourceGroup"),
-  ep("GET", `${RG_CASED}/resources`, "ResourceGroups_ListResources"),
-  ep("POST", `${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources`, "Resources_MoveResources"),
-  ep("GET", `${SUB}/resourcegroups`, "ResourceGroups_List"),
-  ep("DELETE", RG, "ResourceGroups_Delete"),
-  ep("GET", RG, "ResourceGroups_Get"),
-  ep("HEAD", RG, "ResourceGroups_CheckExistence"),
-  ep("PATCH", RG, "ResourceGroups_Patch"),
-  ep("PUT", RG, "ResourceGroups_CreateOrUpdate"),
-  ep("GET", `${RG}/deployments/{deploymentName}/operations`, "DeploymentOperations_List"),
-  ep("GET", `${RG}/deployments/{deploymentName}/operations/{operationId}`, "DeploymentOperations_Get"),
-  ep("GET", `${DEP}/`, "Deployments_List"),
-  ep("DELETE", `${DEP}/{deploymentName}`, "Deployments_Delete"),
-  ep("GET", `${DEP}/{deploymentName}`, "Deployments_Get"),
-  ep("HEAD", `${DEP}/{deploymentName}`, "Deployments_CheckExistence"),
-  ep("PUT", `${DEP}/{deploymentName}`, "Deployments_CreateOrUpdate"),
-  ep("POST", `${DEP}/{deploymentName}/cancel`, "Deployments_Cancel"),
-  ep("POST", `${DEP}/{deploymentName}/validate`, "Deployments_Validate"),
-  ep("DELETE", RES, "Resources_Delete"),
-  ep("GET", RES, "Resources_Get"),
-  ep("HEAD", RES, "Resources_CheckExistence"),
-  ep("PATCH", RES, "Resources_Update"),
-  ep("PUT", RES, "Resources_CreateOrUpdate"),
-  ep("GET", `${RES}providers/Microsoft.Authorization/policyAssignments`, "PolicyAssignments_ListForResource"),
-  ep("GET", `${SUB}/resources`, "Resources_List"),
-  ep("GET", `${SUB}/tagNames`, "Tags_List"),
-  ep("DELETE", TAG, "Tags_Delete"),
-  ep("PUT", TAG, "Tags_CreateOrUpdate"),
-  ep("DELETE", TAG_VALUE, "Tags_DeleteValue"),
-  ep("PUT", TAG_VALUE, "Tags_CreateOrUpdateValue"),
-  ep("DELETE", PA_ID, "PolicyAssignments_DeleteById"),
-  ep("GET", PA_ID, "PolicyAssignments_GetById"),
-  ep("PUT", PA_ID, "PolicyAssignments_CreateById"),
-  ep("GET", SCOPE_PA, "PolicyAssignments_ListForScope"),
-  ep("DELETE", SCOPE_PA_NAME, "PolicyAssignments_Delete"),
-  ep("GET", SCOPE_PA_NAME, "PolicyAssignments_Get"),
-  ep("PUT", SCOPE_PA_NAME, "PolicyAssignments_Create"),
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = rows.map((row) => ({
+  method: row.m,
+  path: row.p,
+  operationId: row.o,
+}));
 
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2015-11-01";
+
+/** Counts the `{placeholder}` slots of a path template. */
+const slots = (template: string): number => template.split("{").length - 1;
 
 /**
  * Typed client for the Azure Resource Management API.
@@ -196,6 +234,27 @@ export class ResourcesClient {
       fetch: options.fetch,
       sleep: options.sleep,
     });
+    const self = this as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    for (const row of rows) {
+      const k = slots(row.p);
+      self[row.n] = (...args: unknown[]): Promise<unknown> => {
+        let i = k;
+        const values = args.slice(0, k) as string[];
+        let query: Record<string, QueryValue> | undefined;
+        if (row.q.length > 0) {
+          const params = (args[i++] ?? {}) as Record<string, QueryValue>;
+          query = {};
+          for (const [key, field] of row.q) {
+            query[key] = params[field];
+          }
+        }
+        const body = row.b ? args[i++] : undefined;
+        const options = (args[i] ?? {}) as RequestOptions;
+        return row.m === "HEAD"
+          ? this.transport.exists(row.p, values, options.signal)
+          : this.transport.call(row.m, row.p, values, { query, body, signal: options.signal });
+      };
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -203,248 +262,53 @@ export class ResourcesClient {
     return this.transport.buildUrl(path, query);
   }
 
-  private call<T>(method: string, template: string, values: readonly string[], signal?: AbortSignal, query?: Record<string, QueryValue>, body?: unknown): Promise<T> {
-    return this.transport.call<T>(method, template, values, { query, body, signal });
-  }
-
-  private exists(template: string, values: readonly string[], signal?: AbortSignal): Promise<boolean> {
-    return this.transport.exists(template, values, signal);
-  }
-
-  /** `POST /providers/Microsoft.Resources/calculateTemplateHash` - calculates the hash of a template. */
-  async calculateTemplateHash(template: Readonly<Record<string, unknown>>, options: RequestOptions = {}): Promise<TemplateHashResult> {
-    return this.call<TemplateHashResult>("POST", "/providers/Microsoft.Resources/calculateTemplateHash", [], options.signal, undefined, template);
-  }
-
-  /** `GET /providers/{resourceProviderNamespace}/operations` - lists resource provider operations. */
-  async listResourceProviderOperations(resourceProviderNamespace: string, options: RequestOptions = {}): Promise<ResourceProviderOperationDetailListResult> {
-    return this.call<ResourceProviderOperationDetailListResult>("GET", "/providers/{resourceProviderNamespace}/operations", [resourceProviderNamespace], options.signal);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers` - lists resource providers of a subscription. */
-  async listProviders(subscriptionId: string, params: { top?: number } = {}, options: RequestOptions = {}): Promise<ProviderListResult> {
-    return this.call<ProviderListResult>("GET", `${SUB}/providers`, [subscriptionId], options.signal, { "$top": params.top });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policyAssignments`. */
-  async listPolicyAssignments(subscriptionId: string, params: { filter?: string } = {}, options: RequestOptions = {}): Promise<PolicyAssignmentListResult> {
-    return this.call<PolicyAssignmentListResult>("GET", SUB_PA, [subscriptionId], options.signal, { "$filter": params.filter });
-  }
-
-  /** `DELETE .../policydefinitions/{policyDefinitionName}`. */
-  async deletePolicyDefinition(subscriptionId: string, policyDefinitionName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", PDEF, [subscriptionId, policyDefinitionName], options.signal);
-  }
-
-  /** `GET .../policydefinitions/{policyDefinitionName}`. */
-  async getPolicyDefinition(subscriptionId: string, policyDefinitionName: string, options: RequestOptions = {}): Promise<PolicyDefinition> {
-    return this.call<PolicyDefinition>("GET", PDEF, [subscriptionId, policyDefinitionName], options.signal);
-  }
-
-  /** `PUT .../policydefinitions/{policyDefinitionName}`. */
-  async createOrUpdatePolicyDefinition(subscriptionId: string, policyDefinitionName: string, body: PolicyDefinition, options: RequestOptions = {}): Promise<PolicyDefinition> {
-    return this.call<PolicyDefinition>("PUT", PDEF, [subscriptionId, policyDefinitionName], options.signal, undefined, body);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}` - gets a resource provider. */
-  async getProvider(subscriptionId: string, resourceProviderNamespace: string, options: RequestOptions = {}): Promise<Provider> {
-    return this.call<Provider>("GET", `${SUB}/providers/{resourceProviderNamespace}`, [subscriptionId, resourceProviderNamespace], options.signal);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register`. */
-  async registerProvider(subscriptionId: string, resourceProviderNamespace: string, options: RequestOptions = {}): Promise<Provider> {
-    return this.call<Provider>("POST", `${SUB}/providers/{resourceProviderNamespace}/register`, [subscriptionId, resourceProviderNamespace], options.signal);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister`. */
-  async unregisterProvider(subscriptionId: string, resourceProviderNamespace: string, options: RequestOptions = {}): Promise<Provider> {
-    return this.call<Provider>("POST", `${SUB}/providers/{resourceProviderNamespace}/unregister`, [subscriptionId, resourceProviderNamespace], options.signal);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/policyAssignments`. */
-  async listPolicyAssignmentsForResourceGroup(subscriptionId: string, resourceGroupName: string, params: { filter?: string } = {}, options: RequestOptions = {}): Promise<PolicyAssignmentListResult> {
-    return this.call<PolicyAssignmentListResult>("GET", `${RG_CASED}${PA}`, [subscriptionId, resourceGroupName], options.signal, { "$filter": params.filter });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources`. */
-  async listResourceGroupResources(subscriptionId: string, resourceGroupName: string, params: { filter?: string; top?: number } = {}, options: RequestOptions = {}): Promise<ResourceListResult> {
-    return this.call<ResourceListResult>("GET", `${RG_CASED}/resources`, [subscriptionId, resourceGroupName], options.signal, { "$filter": params.filter, "$top": params.top });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources`. */
-  async moveResources(subscriptionId: string, sourceResourceGroupName: string, body: ResourcesMoveInfo, options: RequestOptions = {}): Promise<void> {
-    await this.call("POST", `${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources`, [subscriptionId, sourceResourceGroupName], options.signal, undefined, body);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups` - gets a collection of resource groups. */
-  async listResourceGroups(subscriptionId: string, params: { filter?: string; top?: number } = {}, options: RequestOptions = {}): Promise<ResourceGroupListResult> {
-    return this.call<ResourceGroupListResult>("GET", `${SUB}/resourcegroups`, [subscriptionId], options.signal, { "$filter": params.filter, "$top": params.top });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
-  async deleteResourceGroup(subscriptionId: string, resourceGroupName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", RG, [subscriptionId, resourceGroupName], options.signal);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
-  async getResourceGroup(subscriptionId: string, resourceGroupName: string, options: RequestOptions = {}): Promise<ResourceGroup> {
-    return this.call<ResourceGroup>("GET", RG, [subscriptionId, resourceGroupName], options.signal);
-  }
-
-  /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` - checks existence. */
-  async checkResourceGroupExistence(subscriptionId: string, resourceGroupName: string, options: RequestOptions = {}): Promise<boolean> {
-    return this.exists(RG, [subscriptionId, resourceGroupName], options.signal);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
-  async patchResourceGroup(subscriptionId: string, resourceGroupName: string, body: ResourceGroup, options: RequestOptions = {}): Promise<ResourceGroup> {
-    return this.call<ResourceGroup>("PATCH", RG, [subscriptionId, resourceGroupName], options.signal, undefined, body);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
-  async createOrUpdateResourceGroup(subscriptionId: string, resourceGroupName: string, body: ResourceGroup, options: RequestOptions = {}): Promise<ResourceGroup> {
-    return this.call<ResourceGroup>("PUT", RG, [subscriptionId, resourceGroupName], options.signal, undefined, body);
-  }
-
-  /** `GET .../deployments/{deploymentName}/operations`. */
-  async listDeploymentOperations(subscriptionId: string, resourceGroupName: string, deploymentName: string, params: { top?: number } = {}, options: RequestOptions = {}): Promise<DeploymentOperationsListResult> {
-    return this.call<DeploymentOperationsListResult>("GET", `${RG}/deployments/{deploymentName}/operations`, [subscriptionId, resourceGroupName, deploymentName], options.signal, { "$top": params.top });
-  }
-
-  /** `GET .../deployments/{deploymentName}/operations/{operationId}`. */
-  async getDeploymentOperation(subscriptionId: string, resourceGroupName: string, deploymentName: string, operationId: string, options: RequestOptions = {}): Promise<DeploymentOperation> {
-    return this.call<DeploymentOperation>("GET", `${RG}/deployments/{deploymentName}/operations/{operationId}`, [subscriptionId, resourceGroupName, deploymentName, operationId], options.signal);
-  }
-
-  /** `GET .../providers/Microsoft.Resources/deployments/`. */
-  async listDeployments(subscriptionId: string, resourceGroupName: string, params: { filter?: string; top?: number } = {}, options: RequestOptions = {}): Promise<DeploymentListResult> {
-    return this.call<DeploymentListResult>("GET", `${DEP}/`, [subscriptionId, resourceGroupName], options.signal, { "$filter": params.filter, "$top": params.top });
-  }
-
-  /** `DELETE .../deployments/{deploymentName}`. */
-  async deleteDeployment(subscriptionId: string, resourceGroupName: string, deploymentName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", `${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
-  }
-
-  /** `GET .../deployments/{deploymentName}`. */
-  async getDeployment(subscriptionId: string, resourceGroupName: string, deploymentName: string, options: RequestOptions = {}): Promise<DeploymentExtended> {
-    return this.call<DeploymentExtended>("GET", `${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
-  }
-
-  /** `HEAD .../deployments/{deploymentName}`. */
-  async checkDeploymentExistence(subscriptionId: string, resourceGroupName: string, deploymentName: string, options: RequestOptions = {}): Promise<boolean> {
-    return this.exists(`${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
-  }
-
-  /** `PUT .../deployments/{deploymentName}`. */
-  async createOrUpdateDeployment(subscriptionId: string, resourceGroupName: string, deploymentName: string, body: Deployment, options: RequestOptions = {}): Promise<DeploymentExtended> {
-    return this.call<DeploymentExtended>("PUT", `${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal, undefined, body);
-  }
-
-  /** `POST .../deployments/{deploymentName}/cancel`. */
-  async cancelDeployment(subscriptionId: string, resourceGroupName: string, deploymentName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("POST", `${DEP}/{deploymentName}/cancel`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
-  }
-
-  /** `POST .../deployments/{deploymentName}/validate`. */
-  async validateDeployment(subscriptionId: string, resourceGroupName: string, deploymentName: string, body: Deployment, options: RequestOptions = {}): Promise<DeploymentValidateResult> {
-    return this.call<DeploymentValidateResult>("POST", `${DEP}/{deploymentName}/validate`, [subscriptionId, resourceGroupName, deploymentName], options.signal, undefined, body);
-  }
-
-  /** `DELETE .../providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
-  async deleteResource(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", RES, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal);
-  }
-
-  /** `GET .../providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
-  async getResource(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options: RequestOptions = {}): Promise<GenericResource> {
-    return this.call<GenericResource>("GET", RES, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal);
-  }
-
-  /** `HEAD .../providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
-  async checkResourceExistence(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options: RequestOptions = {}): Promise<boolean> {
-    return this.exists(RES, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal);
-  }
-
-  /** `PATCH .../providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
-  async updateResource(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, body: GenericResource, options: RequestOptions = {}): Promise<GenericResource> {
-    return this.call<GenericResource>("PATCH", RES, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal, undefined, body);
-  }
-
-  /** `PUT .../providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
-  async createOrUpdateResource(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, body: GenericResource, options: RequestOptions = {}): Promise<GenericResource> {
-    return this.call<GenericResource>("PUT", RES, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal, undefined, body);
-  }
-
-  /** `GET .../{resourceName}providers/Microsoft.Authorization/policyAssignments` - policy assignments of a resource. */
-  async listPolicyAssignmentsForResource(subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, params: { filter?: string } = {}, options: RequestOptions = {}): Promise<PolicyAssignmentListResult> {
-    return this.call<PolicyAssignmentListResult>("GET", `${RES}providers/Microsoft.Authorization/policyAssignments`, [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName], options.signal, { "$filter": params.filter });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resources` - gets all resources of a subscription. */
-  async listResources(subscriptionId: string, params: { filter?: string; top?: number } = {}, options: RequestOptions = {}): Promise<ResourceListResult> {
-    return this.call<ResourceListResult>("GET", `${SUB}/resources`, [subscriptionId], options.signal, { "$filter": params.filter, "$top": params.top });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/tagNames` - gets subscription resource tags. */
-  async listTags(subscriptionId: string, options: RequestOptions = {}): Promise<TagsListResult> {
-    return this.call<TagsListResult>("GET", `${SUB}/tagNames`, [subscriptionId], options.signal);
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}`. */
-  async deleteTag(subscriptionId: string, tagName: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", TAG, [subscriptionId, tagName], options.signal);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}`. */
-  async createOrUpdateTag(subscriptionId: string, tagName: string, options: RequestOptions = {}): Promise<TagDetails> {
-    return this.call<TagDetails>("PUT", TAG, [subscriptionId, tagName], options.signal);
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}`. */
-  async deleteTagValue(subscriptionId: string, tagName: string, tagValue: string, options: RequestOptions = {}): Promise<void> {
-    await this.call("DELETE", TAG_VALUE, [subscriptionId, tagName, tagValue], options.signal);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}`. */
-  async createOrUpdateTagValue(subscriptionId: string, tagName: string, tagValue: string, options: RequestOptions = {}): Promise<TagValue> {
-    return this.call<TagValue>("PUT", TAG_VALUE, [subscriptionId, tagName, tagValue], options.signal);
-  }
-
-  /** `DELETE /{policyAssignmentId}` - deletes a policy assignment by ID. */
-  async deletePolicyAssignmentById(policyAssignmentId: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("DELETE", PA_ID, [policyAssignmentId], options.signal);
-  }
-
-  /** `GET /{policyAssignmentId}` - gets a policy assignment by ID. */
-  async getPolicyAssignmentById(policyAssignmentId: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("GET", PA_ID, [policyAssignmentId], options.signal);
-  }
-
-  /** `PUT /{policyAssignmentId}` - creates a policy assignment by ID. */
-  async createPolicyAssignmentById(policyAssignmentId: string, body: PolicyAssignment, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("PUT", PA_ID, [policyAssignmentId], options.signal, undefined, body);
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Authorization/policyAssignments`. */
-  async listPolicyAssignmentsForScope(scope: string, params: { filter?: string } = {}, options: RequestOptions = {}): Promise<PolicyAssignmentListResult> {
-    return this.call<PolicyAssignmentListResult>("GET", SCOPE_PA, [scope], options.signal, { "$filter": params.filter });
-  }
-
-  /** `DELETE /{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}`. */
-  async deletePolicyAssignment(scope: string, policyAssignmentName: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("DELETE", SCOPE_PA_NAME, [scope, policyAssignmentName], options.signal);
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}`. */
-  async getPolicyAssignment(scope: string, policyAssignmentName: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("GET", SCOPE_PA_NAME, [scope, policyAssignmentName], options.signal);
-  }
-
-  /** `PUT /{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}`. */
-  async createPolicyAssignment(scope: string, policyAssignmentName: string, body: PolicyAssignment, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    return this.call<PolicyAssignment>("PUT", SCOPE_PA_NAME, [scope, policyAssignmentName], options.signal, undefined, body);
-  }
+  declare calculateTemplateHash: (template: Readonly<Record<string, unknown>>, options?: RequestOptions) => Promise<TemplateHashResult>;
+  declare listResourceProviderOperations: (resourceProviderNamespace: string, options?: RequestOptions) => Promise<ResourceProviderOperationDetailListResult>;
+  declare listProviders: (subscriptionId: string, params?: { top?: number }, options?: RequestOptions) => Promise<ProviderListResult>;
+  declare listPolicyAssignments: (subscriptionId: string, params?: { filter?: string }, options?: RequestOptions) => Promise<PolicyAssignmentListResult>;
+  declare deletePolicyDefinition: (subscriptionId: string, policyDefinitionName: string, options?: RequestOptions) => Promise<void>;
+  declare getPolicyDefinition: (subscriptionId: string, policyDefinitionName: string, options?: RequestOptions) => Promise<PolicyDefinition>;
+  declare createOrUpdatePolicyDefinition: (subscriptionId: string, policyDefinitionName: string, body: PolicyDefinition, options?: RequestOptions) => Promise<PolicyDefinition>;
+  declare getProvider: (subscriptionId: string, resourceProviderNamespace: string, options?: RequestOptions) => Promise<Provider>;
+  declare registerProvider: (subscriptionId: string, resourceProviderNamespace: string, options?: RequestOptions) => Promise<Provider>;
+  declare unregisterProvider: (subscriptionId: string, resourceProviderNamespace: string, options?: RequestOptions) => Promise<Provider>;
+  declare listPolicyAssignmentsForResourceGroup: (subscriptionId: string, resourceGroupName: string, params?: { filter?: string }, options?: RequestOptions) => Promise<PolicyAssignmentListResult>;
+  declare listResourceGroupResources: (subscriptionId: string, resourceGroupName: string, params?: { filter?: string; top?: number }, options?: RequestOptions) => Promise<ResourceListResult>;
+  declare moveResources: (subscriptionId: string, sourceResourceGroupName: string, body: ResourcesMoveInfo, options?: RequestOptions) => Promise<void>;
+  declare listResourceGroups: (subscriptionId: string, params?: { filter?: string; top?: number }, options?: RequestOptions) => Promise<ResourceGroupListResult>;
+  declare deleteResourceGroup: (subscriptionId: string, resourceGroupName: string, options?: RequestOptions) => Promise<void>;
+  declare getResourceGroup: (subscriptionId: string, resourceGroupName: string, options?: RequestOptions) => Promise<ResourceGroup>;
+  declare checkResourceGroupExistence: (subscriptionId: string, resourceGroupName: string, options?: RequestOptions) => Promise<boolean>;
+  declare patchResourceGroup: (subscriptionId: string, resourceGroupName: string, body: ResourceGroup, options?: RequestOptions) => Promise<ResourceGroup>;
+  declare createOrUpdateResourceGroup: (subscriptionId: string, resourceGroupName: string, body: ResourceGroup, options?: RequestOptions) => Promise<ResourceGroup>;
+  declare listDeploymentOperations: (subscriptionId: string, resourceGroupName: string, deploymentName: string, params?: { top?: number }, options?: RequestOptions) => Promise<DeploymentOperationsListResult>;
+  declare getDeploymentOperation: (subscriptionId: string, resourceGroupName: string, deploymentName: string, operationId: string, options?: RequestOptions) => Promise<DeploymentOperation>;
+  declare listDeployments: (subscriptionId: string, resourceGroupName: string, params?: { filter?: string; top?: number }, options?: RequestOptions) => Promise<DeploymentListResult>;
+  declare deleteDeployment: (subscriptionId: string, resourceGroupName: string, deploymentName: string, options?: RequestOptions) => Promise<void>;
+  declare getDeployment: (subscriptionId: string, resourceGroupName: string, deploymentName: string, options?: RequestOptions) => Promise<DeploymentExtended>;
+  declare checkDeploymentExistence: (subscriptionId: string, resourceGroupName: string, deploymentName: string, options?: RequestOptions) => Promise<boolean>;
+  declare createOrUpdateDeployment: (subscriptionId: string, resourceGroupName: string, deploymentName: string, body: Deployment, options?: RequestOptions) => Promise<DeploymentExtended>;
+  declare cancelDeployment: (subscriptionId: string, resourceGroupName: string, deploymentName: string, options?: RequestOptions) => Promise<void>;
+  declare validateDeployment: (subscriptionId: string, resourceGroupName: string, deploymentName: string, body: Deployment, options?: RequestOptions) => Promise<DeploymentValidateResult>;
+  declare deleteResource: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options?: RequestOptions) => Promise<void>;
+  declare getResource: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options?: RequestOptions) => Promise<GenericResource>;
+  declare checkResourceExistence: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, options?: RequestOptions) => Promise<boolean>;
+  declare updateResource: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, body: GenericResource, options?: RequestOptions) => Promise<GenericResource>;
+  declare createOrUpdateResource: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, body: GenericResource, options?: RequestOptions) => Promise<GenericResource>;
+  declare listPolicyAssignmentsForResource: (subscriptionId: string, resourceGroupName: string, resourceProviderNamespace: string, parentResourcePath: string, resourceType: string, resourceName: string, params?: { filter?: string }, options?: RequestOptions) => Promise<PolicyAssignmentListResult>;
+  declare listResources: (subscriptionId: string, params?: { filter?: string; top?: number }, options?: RequestOptions) => Promise<ResourceListResult>;
+  declare listTags: (subscriptionId: string, options?: RequestOptions) => Promise<TagsListResult>;
+  declare deleteTag: (subscriptionId: string, tagName: string, options?: RequestOptions) => Promise<void>;
+  declare createOrUpdateTag: (subscriptionId: string, tagName: string, options?: RequestOptions) => Promise<TagDetails>;
+  declare deleteTagValue: (subscriptionId: string, tagName: string, tagValue: string, options?: RequestOptions) => Promise<void>;
+  declare createOrUpdateTagValue: (subscriptionId: string, tagName: string, tagValue: string, options?: RequestOptions) => Promise<TagValue>;
+  declare deletePolicyAssignmentById: (policyAssignmentId: string, options?: RequestOptions) => Promise<PolicyAssignment>;
+  declare getPolicyAssignmentById: (policyAssignmentId: string, options?: RequestOptions) => Promise<PolicyAssignment>;
+  declare createPolicyAssignmentById: (policyAssignmentId: string, body: PolicyAssignment, options?: RequestOptions) => Promise<PolicyAssignment>;
+  declare listPolicyAssignmentsForScope: (scope: string, params?: { filter?: string }, options?: RequestOptions) => Promise<PolicyAssignmentListResult>;
+  declare deletePolicyAssignment: (scope: string, policyAssignmentName: string, options?: RequestOptions) => Promise<PolicyAssignment>;
+  declare getPolicyAssignment: (scope: string, policyAssignmentName: string, options?: RequestOptions) => Promise<PolicyAssignment>;
+  declare createPolicyAssignment: (scope: string, policyAssignmentName: string, body: PolicyAssignment, options?: RequestOptions) => Promise<PolicyAssignment>;
 }
 
 /** Convenience factory mirroring `new ResourcesClient(options)`. */
