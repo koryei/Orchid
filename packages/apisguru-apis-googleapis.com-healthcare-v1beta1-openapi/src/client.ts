@@ -284,9 +284,75 @@ const UNSAFE_HEADER = /[\r\n\0]/;
 const UNSAFE_PATH = /[\r\n\0\\]/;
 const MAX_DELAY = 2_000;
 
+/** Deepest JSON document accepted; deeper payloads are rejected (stack safety). */
+const MAX_DEPTH = 64;
+
+/** Keys that would pollute an object prototype if copied into a plain object. */
+const UNSAFE_KEY = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Secret-looking query pairs are redacted from error messages. */
+const SECRET_QUERY = /\b(access_token|oauth_token|id_token|refresh_token|api_key|key)=[^&\s"']+/gi;
+
 function assertSafeHeader(name: string, value: string): string {
   if (UNSAFE_HEADER.test(value)) throw new Error(`Unsafe characters in header ${name}`);
   return value;
+}
+
+function assertSafeKey(key: string): string {
+  if (UNSAFE_KEY.has(key)) throw new Error(`Unsafe object key: ${key}`);
+  if (UNSAFE_HEADER.test(key)) throw new Error("Unsafe characters in object key");
+  return key;
+}
+
+function scanJson(value: unknown, depth: number, path: WeakSet<object>): void {
+  if (depth > MAX_DEPTH) throw new Error(`JSON nesting exceeds ${MAX_DEPTH} levels`);
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new Error("JSON contains a non-finite number");
+  }
+  if (value === null || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  if (path.has(record)) throw new Error("JSON contains a cycle");
+  if (!Array.isArray(value)) {
+    for (const key of Object.keys(record)) assertSafeKey(key);
+  }
+  path.add(record);
+  for (const item of Object.values(record)) scanJson(item, depth + 1, path);
+  path.delete(record);
+}
+
+/**
+ * Rejects cyclic, over-deep or prototype-polluting JSON before it is
+ * serialised, so hostile bodies cannot exhaust the stack or the heap.
+ */
+export function assertSafeJson(value: unknown): void {
+  scanJson(value, 0, new WeakSet<object>());
+}
+
+function mergeHeaders(
+  ...sources: ReadonlyArray<{ readonly [key: string]: string }>
+): { [key: string]: string } {
+  const merged: { [key: string]: string } = {};
+  for (const source of sources) {
+    for (const [key, value] of Object.entries(source)) {
+      assertSafeKey(key);
+      merged[key] = assertSafeHeader(key, value);
+    }
+  }
+  return merged;
+}
+
+function safeQueryValue(value: string | number | boolean): string {
+  const text = String(value);
+  if (UNSAFE_HEADER.test(text)) throw new Error("Unsafe characters in query parameter");
+  return text;
+}
+
+function redact(message: string, secrets: readonly (string | undefined)[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length > 0) out = out.split(secret).join("[redacted]");
+  }
+  return out.replace(SECRET_QUERY, "$1=[redacted]");
 }
 
 function encodePathValue(value: string): string {
@@ -340,11 +406,12 @@ export function buildUrl(
   if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
   if (query) {
     for (const [key, value] of Object.entries(query)) {
+      assertSafeKey(key);
       if (value === undefined || value === null) continue;
-      if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+      if (typeof value === "object") {
+        for (const item of value) url.searchParams.append(key, safeQueryValue(item));
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryValue(value));
       }
     }
   }
@@ -380,13 +447,11 @@ export class HealthcareClient {
     this.maxDelayMs = config.maxDelayMs ?? MAX_DELAY;
     this.refreshToken = config.refreshToken;
     this.token = config.token === undefined ? undefined : assertSafeHeader("Authorization", config.token);
-
-    const headers: { [key: string]: string } = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
-    }
-    if (config.apiKey) headers["X-Goog-Api-Key"] = assertSafeHeader("X-Goog-Api-Key", config.apiKey);
-    this.defaultHeaders = headers;
+    this.defaultHeaders = mergeHeaders(
+      { Accept: "application/json" },
+      config.headers ?? {},
+      config.apiKey ? { "X-Goog-Api-Key": config.apiKey } : {}
+    );
   }
 
   /** The access token currently used for requests, if any. */
@@ -428,11 +493,12 @@ export class HealthcareClient {
   ): Promise<Attempt> {
     const headers = new Headers(this.defaultHeaders);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
-    for (const [key, value] of Object.entries(options?.headers ?? {})) {
-      headers.set(key, assertSafeHeader(key, value));
+    for (const [key, value] of Object.entries(mergeHeaders(options?.headers ?? {}))) {
+      headers.set(key, value);
     }
     let body: string | undefined;
     if (options?.body !== undefined) {
+      assertSafeJson(options.body);
       headers.set("Content-Type", "application/json");
       body = JSON.stringify(options.body);
     }
@@ -504,10 +570,22 @@ export class HealthcareClient {
           attempt += 1;
           continue;
         }
-        throw new ApiError(`HTTP ${result.status}`, result.status, parseBody(result.text));
+        const body = parseBody(result.text);
+        const detail =
+          typeof body === "object" && body !== null && "error" in body
+            ? JSON.stringify((body as JsonObject).error).slice(0, 200)
+            : "";
+        throw new ApiError(
+          redact(`HTTP ${result.status}${detail ? `: ${detail}` : ""}`, [tokenUsed, this.token]),
+          result.status,
+          body
+        );
       }
       if (callerSignal?.aborted) throw abortError();
-      if (attempt >= this.maxRetries) throw result.error;
+      if (attempt >= this.maxRetries) {
+        const message = redact(result.error.message, [tokenUsed, this.token]);
+        throw message === result.error.message ? result.error : new Error(message);
+      }
       await sleep(this.retryDelay(null, attempt));
       attempt += 1;
     }

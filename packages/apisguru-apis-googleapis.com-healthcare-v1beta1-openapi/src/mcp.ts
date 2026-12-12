@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   HealthcareClient,
   SDK_ENDPOINTS,
+  assertSafeJson,
   type ClientConfig,
   type EndpointSpec,
   type QueryParams,
@@ -17,6 +18,12 @@ import {
 
 /** Common operation id prefix; the remainder is the short id used by the client. */
 const PREFIX = "healthcare.projects.locations.";
+
+/** Longest path parameter accepted, keeping hostile inputs bounded. */
+const MAX_PATH_LENGTH = 1024;
+
+/** Keys that would pollute a prototype if copied into a plain object. */
+const UNSAFE_KEY = ["__proto__", "constructor", "prototype"];
 
 /** Query parameters shared by every Cloud Healthcare operation. */
 const STANDARD = {
@@ -97,24 +104,77 @@ export function toolName(operationId: string): string {
   return `healthcare_${head}${tail.charAt(0).toUpperCase()}${tail.slice(1)}`;
 }
 
+/**
+ * Rejects CRLF, NUL, backslashes, dot-segments and encoded separators in a path
+ * parameter without backtracking-prone patterns.
+ */
+export function isSafePathValue(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_PATH_LENGTH) return false;
+  for (const char of value) {
+    if (char === "\r" || char === "\n" || char === "\0" || char === "\\") return false;
+  }
+  const lower = value.toLowerCase();
+  if (lower.includes("%2e") || lower.includes("%2f") || lower.includes("%5c")) return false;
+  for (const segment of value.split("/")) {
+    if (segment === "." || segment === "..") return false;
+  }
+  return true;
+}
+
+/**
+ * Bounded, prototype-free record used by every JSON body field. `z.custom`
+ * keeps the caller's object identity so `__proto__` keys stay visible to the
+ * safety scan instead of being folded into the prototype by a copy.
+ */
+const BODY_SCHEMA = z
+  .custom<Record<string, unknown>>(
+    (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+    "Body must be a JSON object"
+  )
+  .refine((value) => {
+    try {
+      assertSafeJson(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "JSON body is cyclic, too deeply nested or contains unsafe keys")
+  .optional();
+
 function schemaFor(endpoint: EndpointSpec): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const key of pathKeys(endpoint.path)) {
-    shape[key] = z.string().min(1).describe(`Path parameter {${key}} of ${endpoint.operationId}.`);
+    shape[key] = z
+      .string()
+      .min(1)
+      .max(MAX_PATH_LENGTH)
+      .refine(isSafePathValue, "Path parameter contains traversal or control characters")
+      .describe(`Path parameter {${key}} of ${endpoint.operationId}.`);
   }
-  shape.body = z.record(z.unknown()).optional().describe("JSON request body for the operation.");
+  shape.body = BODY_SCHEMA.describe("JSON request body for the operation.");
   return z.object({ ...shape, ...QUERY, ...STANDARD }).strict();
+}
+
+function assertSafeQueryKey(key: string): void {
+  if (UNSAFE_KEY.includes(key)) throw new Error(`Unsafe query parameter: ${key}`);
 }
 
 async function runTool(endpoint: EndpointSpec, input: unknown, context: McpToolContext): Promise<unknown> {
   const parsed = input as Record<string, unknown>;
   const keys = pathKeys(endpoint.path);
-  const path: Record<string, string> = {};
-  const query: Record<string, QueryParams[string]> = {};
+  const path: Record<string, string> = Object.create(null) as Record<string, string>;
+  const query: Record<string, QueryParams[string]> = Object.create(null) as Record<
+    string,
+    QueryParams[string]
+  >;
   for (const [key, value] of Object.entries(parsed)) {
     if (value === undefined || key === "body") continue;
-    if (keys.includes(key)) path[key] = String(value);
-    else query[key] = value as QueryParams[string];
+    if (keys.includes(key)) {
+      path[key] = String(value);
+    } else {
+      assertSafeQueryKey(key);
+      query[key] = value as QueryParams[string];
+    }
   }
   const body = parsed.body;
   const id = endpoint.operationId.slice(PREFIX.length);
@@ -140,10 +200,10 @@ export function createToolContext(config: ClientConfig = {}): McpToolContext {
   return { client: new HealthcareClient(config) };
 }
 
-export async function callTool(toolName: string, input: unknown, context: McpToolContext): Promise<unknown> {
-  const tool = MCP_TOOLS.find((candidate) => candidate.name === toolName);
-  if (!tool) throw new Error(`Unknown MCP tool: ${toolName}`);
-  return tool.handler(input, context);
+export async function callTool(tool: string, input: unknown, context: McpToolContext): Promise<unknown> {
+  const found = MCP_TOOLS.find((candidate) => candidate.name === tool);
+  if (!found) throw new Error(`Unknown MCP tool: ${tool}`);
+  return found.handler(input, context);
 }
 
 export function listTools(): Array<{ name: string; description: string; inputSchema: z.ZodTypeAny }> {
