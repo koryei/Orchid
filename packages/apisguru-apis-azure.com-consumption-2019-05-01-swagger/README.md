@@ -3,6 +3,7 @@
 Zero-dependency TypeScript SDK and semantic MCP server for the Azure Consumption
 Management API, generated from
 `specs/valid/apisguru-apis-azure.com-consumption-2019-05-01-swagger.json`.
+The package covers all 24 operations in that document.
 
 - `src/client.ts` — `OrchidClient` over Web Standards (`fetch`, `URL`, `Headers`,
   `AbortController`) plus the `SDK_ENDPOINTS` manifest covering 100% of the
