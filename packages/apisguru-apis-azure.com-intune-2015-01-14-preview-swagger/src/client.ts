@@ -30,46 +30,61 @@ const APP = "{appName}";
 const GROUP = "{groupId}";
 const DEVICES = `${TENANT}/users/{userName}/devices`;
 
+/** Query-string family accepted by an operation. */
+type QueryKind = "v" | "l" | "s";
+
+/** Compact route record: method, path template, query family, operation id, body flag. */
+type Route = readonly [method: string, path: string, query: QueryKind, operationId: string, body?: boolean];
+
+/**
+ * Single source of truth for every OpenAPI operation: the SDK methods, the
+ * endpoint manifest and the MCP tool catalogue are all derived from it.
+ */
+const ROUTES: Readonly<Record<string, Route>> = {
+  getLocations: ["GET", ROOT, "l", "GetLocations"],
+  getLocationByHostName: ["GET", `${ROOT}/hostName`, "v", "GetLocationByHostName"],
+  androidGetAppsForPolicy: ["GET", `${ANDROID_APPS}/${POLICY}/apps`, "l", "Android_GetAppForMAMPolicy"],
+  androidGetPolicies: ["GET", ANDROID, "l", "Android_GetMAMPolicies"],
+  androidDeletePolicy: ["DELETE", `${ANDROID}/${POLICY}`, "v", "Android_DeleteMAMPolicy"],
+  androidGetPolicyByName: ["GET", `${ANDROID}/${POLICY}`, "s", "Android_GetMAMPolicyByName"],
+  androidPatchPolicy: ["PATCH", `${ANDROID}/${POLICY}`, "v", "Android_PatchMAMPolicy", true],
+  androidCreateOrUpdatePolicy: ["PUT", `${ANDROID}/${POLICY}`, "v", "Android_CreateOrUpdateMAMPolicy", true],
+  androidDeleteApp: ["DELETE", `${ANDROID}/${POLICY}/apps/${APP}`, "v", "Android_DeleteAppForMAMPolicy"],
+  androidAddApp: ["PUT", `${ANDROID}/${POLICY}/apps/${APP}`, "v", "Android_AddAppForMAMPolicy", true],
+  androidGetGroups: ["GET", `${ANDROID}/${POLICY}/groups`, "v", "Android_GetGroupsForMAMPolicy"],
+  androidDeleteGroup: ["DELETE", `${ANDROID}/${POLICY}/groups/${GROUP}`, "v", "Android_DeleteGroupForMAMPolicy"],
+  androidAddGroup: ["PUT", `${ANDROID}/${POLICY}/groups/${GROUP}`, "v", "Android_AddGroupForMAMPolicy", true],
+  getApps: ["GET", `${TENANT}/apps`, "l", "GetApps"],
+  getFlaggedUsers: ["GET", `${TENANT}/flaggedUsers`, "l", "GetMAMFlaggedUsers"],
+  getFlaggedUserByName: ["GET", `${TENANT}/flaggedUsers/{userName}`, "s", "GetMAMFlaggedUserByName"],
+  getFlaggedEnrolledApps: [
+    "GET",
+    `${TENANT}/flaggedUsers/{userName}/flaggedEnrolledApps`,
+    "l",
+    "GetMAMUserFlaggedEnrolledApps",
+  ],
+  iosGetPolicies: ["GET", IOS, "l", "Ios_GetMAMPolicies"],
+  iosDeletePolicy: ["DELETE", `${IOS}/${POLICY}`, "v", "Ios_DeleteMAMPolicy"],
+  iosGetPolicyByName: ["GET", `${IOS}/${POLICY}`, "s", "Ios_GetMAMPolicyByName"],
+  iosPatchPolicy: ["PATCH", `${IOS}/${POLICY}`, "v", "Ios_PatchMAMPolicy", true],
+  iosCreateOrUpdatePolicy: ["PUT", `${IOS}/${POLICY}`, "v", "Ios_CreateOrUpdateMAMPolicy", true],
+  iosGetAppsForPolicy: ["GET", `${IOS}/${POLICY}/apps`, "l", "Ios_GetAppForMAMPolicy"],
+  iosDeleteApp: ["DELETE", `${IOS}/${POLICY}/apps/${APP}`, "v", "Ios_DeleteAppForMAMPolicy"],
+  iosAddApp: ["PUT", `${IOS}/${POLICY}/apps/${APP}`, "v", "Ios_AddAppForMAMPolicy", true],
+  iosGetGroups: ["GET", `${IOS}/${POLICY}/groups`, "v", "Ios_GetGroupsForMAMPolicy"],
+  iosDeleteGroup: ["DELETE", `${IOS}/${POLICY}/groups/${GROUP}`, "v", "Ios_DeleteGroupForMAMPolicy"],
+  iosAddGroup: ["PUT", `${IOS}/${POLICY}/groups/${GROUP}`, "v", "Ios_AddGroupForMAMPolicy", true],
+  getOperationResults: ["GET", `${TENANT}/operationResults`, "l", "GetOperationResults"],
+  getStatuses: ["GET", `${TENANT}/statuses/default`, "v", "GetMAMStatuses"],
+  getUserDevices: ["GET", DEVICES, "l", "GetMAMUserDevices"],
+  getUserDeviceByName: ["GET", `${DEVICES}/{deviceName}`, "s", "GetMAMUserDeviceByDeviceName"],
+  wipeUserDevice: ["POST", `${DEVICES}/{deviceName}/wipe`, "v", "WipeMAMUserDevice"],
+};
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: ROOT, operationId: "GetLocations" },
-  { method: "GET", path: `${ROOT}/hostName`, operationId: "GetLocationByHostName" },
-  { method: "GET", path: `${ANDROID_APPS}/${POLICY}/apps`, operationId: "Android_GetAppForMAMPolicy" },
-  { method: "GET", path: ANDROID, operationId: "Android_GetMAMPolicies" },
-  { method: "DELETE", path: `${ANDROID}/${POLICY}`, operationId: "Android_DeleteMAMPolicy" },
-  { method: "GET", path: `${ANDROID}/${POLICY}`, operationId: "Android_GetMAMPolicyByName" },
-  { method: "PATCH", path: `${ANDROID}/${POLICY}`, operationId: "Android_PatchMAMPolicy" },
-  { method: "PUT", path: `${ANDROID}/${POLICY}`, operationId: "Android_CreateOrUpdateMAMPolicy" },
-  { method: "DELETE", path: `${ANDROID}/${POLICY}/apps/${APP}`, operationId: "Android_DeleteAppForMAMPolicy" },
-  { method: "PUT", path: `${ANDROID}/${POLICY}/apps/${APP}`, operationId: "Android_AddAppForMAMPolicy" },
-  { method: "GET", path: `${ANDROID}/${POLICY}/groups`, operationId: "Android_GetGroupsForMAMPolicy" },
-  { method: "DELETE", path: `${ANDROID}/${POLICY}/groups/${GROUP}`, operationId: "Android_DeleteGroupForMAMPolicy" },
-  { method: "PUT", path: `${ANDROID}/${POLICY}/groups/${GROUP}`, operationId: "Android_AddGroupForMAMPolicy" },
-  { method: "GET", path: `${TENANT}/apps`, operationId: "GetApps" },
-  { method: "GET", path: `${TENANT}/flaggedUsers`, operationId: "GetMAMFlaggedUsers" },
-  { method: "GET", path: `${TENANT}/flaggedUsers/{userName}`, operationId: "GetMAMFlaggedUserByName" },
-  {
-    method: "GET",
-    path: `${TENANT}/flaggedUsers/{userName}/flaggedEnrolledApps`,
-    operationId: "GetMAMUserFlaggedEnrolledApps",
-  },
-  { method: "GET", path: IOS, operationId: "Ios_GetMAMPolicies" },
-  { method: "DELETE", path: `${IOS}/${POLICY}`, operationId: "Ios_DeleteMAMPolicy" },
-  { method: "GET", path: `${IOS}/${POLICY}`, operationId: "Ios_GetMAMPolicyByName" },
-  { method: "PATCH", path: `${IOS}/${POLICY}`, operationId: "Ios_PatchMAMPolicy" },
-  { method: "PUT", path: `${IOS}/${POLICY}`, operationId: "Ios_CreateOrUpdateMAMPolicy" },
-  { method: "GET", path: `${IOS}/${POLICY}/apps`, operationId: "Ios_GetAppForMAMPolicy" },
-  { method: "DELETE", path: `${IOS}/${POLICY}/apps/${APP}`, operationId: "Ios_DeleteAppForMAMPolicy" },
-  { method: "PUT", path: `${IOS}/${POLICY}/apps/${APP}`, operationId: "Ios_AddAppForMAMPolicy" },
-  { method: "GET", path: `${IOS}/${POLICY}/groups`, operationId: "Ios_GetGroupsForMAMPolicy" },
-  { method: "DELETE", path: `${IOS}/${POLICY}/groups/${GROUP}`, operationId: "Ios_DeleteGroupForMAMPolicy" },
-  { method: "PUT", path: `${IOS}/${POLICY}/groups/${GROUP}`, operationId: "Ios_AddGroupForMAMPolicy" },
-  { method: "GET", path: `${TENANT}/operationResults`, operationId: "GetOperationResults" },
-  { method: "GET", path: `${TENANT}/statuses/default`, operationId: "GetMAMStatuses" },
-  { method: "GET", path: DEVICES, operationId: "GetMAMUserDevices" },
-  { method: "GET", path: `${DEVICES}/{deviceName}`, operationId: "GetMAMUserDeviceByDeviceName" },
-  { method: "POST", path: `${DEVICES}/{deviceName}/wipe`, operationId: "WipeMAMUserDevice" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(ROUTES).map(
+  ([method, path, , operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -330,6 +345,180 @@ interface AttemptOutcome<T> {
   readonly retryAfterMs?: number;
 }
 
+/** Typed operation surface, generated at runtime from the route table. */
+export interface IntuneClient {
+  getLocations(options?: ListOptions, call?: RequestOptions): Promise<Collection<LocationResource>>;
+  getLocationByHostName(options?: ApiVersionOptions, call?: RequestOptions): Promise<LocationResource>;
+  androidGetAppsForPolicy(
+    hostName: string,
+    policyName: string,
+    options?: ListOptions,
+    call?: RequestOptions
+  ): Promise<Collection<Application>>;
+  androidGetPolicies(hostName: string, options?: ListOptions, call?: RequestOptions): Promise<Collection<AndroidMamPolicy>>;
+  androidDeletePolicy(hostName: string, policyName: string, options?: ApiVersionOptions, call?: RequestOptions): Promise<void>;
+  androidGetPolicyByName(
+    hostName: string,
+    policyName: string,
+    options?: SelectOptions,
+    call?: RequestOptions
+  ): Promise<AndroidMamPolicy>;
+  androidPatchPolicy(
+    hostName: string,
+    policyName: string,
+    body: AndroidMamPolicy,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<AndroidMamPolicy>;
+  androidCreateOrUpdatePolicy(
+    hostName: string,
+    policyName: string,
+    body: AndroidMamPolicy,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<AndroidMamPolicy>;
+  androidDeleteApp(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  androidAddApp(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    body: MamPolicyAppOrGroupIdPayload,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  androidGetGroups(
+    hostName: string,
+    policyName: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<Collection<GroupItem>>;
+  androidDeleteGroup(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  androidAddGroup(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    body: MamPolicyAppOrGroupIdPayload,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  getApps(hostName: string, options?: ListOptions, call?: RequestOptions): Promise<Collection<Application>>;
+  getFlaggedUsers(hostName: string, options?: ListOptions, call?: RequestOptions): Promise<Collection<FlaggedUser>>;
+  getFlaggedUserByName(
+    hostName: string,
+    userName: string,
+    options?: SelectOptions,
+    call?: RequestOptions
+  ): Promise<FlaggedUser>;
+  getFlaggedEnrolledApps(
+    hostName: string,
+    userName: string,
+    options?: ListOptions,
+    call?: RequestOptions
+  ): Promise<Collection<FlaggedEnrolledApp>>;
+  iosGetPolicies(hostName: string, options?: ListOptions, call?: RequestOptions): Promise<Collection<IosMamPolicy>>;
+  iosDeletePolicy(hostName: string, policyName: string, options?: ApiVersionOptions, call?: RequestOptions): Promise<void>;
+  iosGetPolicyByName(
+    hostName: string,
+    policyName: string,
+    options?: SelectOptions,
+    call?: RequestOptions
+  ): Promise<IosMamPolicy>;
+  iosPatchPolicy(
+    hostName: string,
+    policyName: string,
+    body: IosMamPolicy,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<IosMamPolicy>;
+  iosCreateOrUpdatePolicy(
+    hostName: string,
+    policyName: string,
+    body: IosMamPolicy,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<IosMamPolicy>;
+  iosGetAppsForPolicy(
+    hostName: string,
+    policyName: string,
+    options?: ListOptions,
+    call?: RequestOptions
+  ): Promise<Collection<Application>>;
+  iosDeleteApp(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  iosAddApp(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    body: MamPolicyAppOrGroupIdPayload,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  iosGetGroups(
+    hostName: string,
+    policyName: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<Collection<GroupItem>>;
+  iosDeleteGroup(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  iosAddGroup(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    body: MamPolicyAppOrGroupIdPayload,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<void>;
+  getOperationResults(
+    hostName: string,
+    options?: ListOptions,
+    call?: RequestOptions
+  ): Promise<Collection<OperationResult>>;
+  getStatuses(hostName: string, options?: ApiVersionOptions, call?: RequestOptions): Promise<StatusesDefault>;
+  getUserDevices(
+    hostName: string,
+    userName: string,
+    options?: ListOptions,
+    call?: RequestOptions
+  ): Promise<Collection<Device>>;
+  getUserDeviceByName(
+    hostName: string,
+    userName: string,
+    deviceName: string,
+    options?: SelectOptions,
+    call?: RequestOptions
+  ): Promise<Device>;
+  wipeUserDevice(
+    hostName: string,
+    userName: string,
+    deviceName: string,
+    options?: ApiVersionOptions,
+    call?: RequestOptions
+  ): Promise<WipeDeviceOperationResult>;
+}
+
 /**
  * Typed client for the Microsoft Intune Resource Management API.
  *
@@ -347,6 +536,23 @@ export class IntuneClient {
   private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
   private readonly tokenProvider: TokenProvider | undefined;
+
+  static {
+    const surface = IntuneClient.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    for (const [name, [method, path, kind, , hasBody]] of Object.entries(ROUTES)) {
+      const placeholders = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
+      surface[name] = function (this: IntuneClient, ...args: unknown[]): Promise<unknown> {
+        const params: Record<string, string> = {};
+        for (const key of placeholders) {
+          params[key] = args.shift() as string;
+        }
+        const body = hasBody ? args.shift() : undefined;
+        const options = (args.shift() ?? {}) as ListOptions;
+        const call = (args.shift() ?? {}) as RequestOptions;
+        return this.send(method, fill(path, params), this.query(kind, options), body, call);
+      };
+    }
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -397,420 +603,21 @@ export class IntuneClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.Intune/locations` */
-  getLocations(options: ListOptions = {}, call: RequestOptions = {}): Promise<Collection<LocationResource>> {
-    return this.request("GET", ROOT, this.listQuery(options), undefined, call);
+  /** Query string for a route family (`v` version, `s` select, `l` list). */
+  private query(kind: QueryKind, options: ListOptions): Record<string, QueryValue> {
+    const query: Record<string, QueryValue> = { "api-version": options.apiVersion ?? this.apiVersion };
+    if (kind !== "v") {
+      query["$select"] = options.select;
+      if (kind === "l") {
+        query["$filter"] = options.filter;
+        query["$top"] = options.top;
+      }
+    }
+    return query;
   }
 
-  /** `GET /providers/Microsoft.Intune/locations/hostName` */
-  getLocationByHostName(options: ApiVersionOptions = {}, call: RequestOptions = {}): Promise<LocationResource> {
-    return this.request("GET", `${ROOT}/hostName`, this.versionQuery(options), undefined, call);
-  }
-
-  /** `GET .../AndroidPolicies/{policyName}/apps` */
-  androidGetAppsForPolicy(
-    hostName: string,
-    policyName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<Application>> {
-    return this.request("GET", fill(`${ANDROID_APPS}/${POLICY}/apps`, { hostName, policyName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `GET .../androidPolicies` */
-  androidGetPolicies(
-    hostName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<AndroidMamPolicy>> {
-    return this.request("GET", fill(ANDROID, { hostName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `DELETE .../androidPolicies/{policyName}` */
-  androidDeletePolicy(
-    hostName: string,
-    policyName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("DELETE", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), undefined, call);
-  }
-
-  /** `GET .../androidPolicies/{policyName}` */
-  androidGetPolicyByName(
-    hostName: string,
-    policyName: string,
-    options: SelectOptions = {},
-    call: RequestOptions = {}
-  ): Promise<AndroidMamPolicy> {
-    return this.request("GET", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.selectQuery(options), undefined, call);
-  }
-
-  /** `PATCH .../androidPolicies/{policyName}` */
-  androidPatchPolicy(
-    hostName: string,
-    policyName: string,
-    body: AndroidMamPolicy,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<AndroidMamPolicy> {
-    return this.request("PATCH", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
-  }
-
-  /** `PUT .../androidPolicies/{policyName}` */
-  androidCreateOrUpdatePolicy(
-    hostName: string,
-    policyName: string,
-    body: AndroidMamPolicy,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<AndroidMamPolicy> {
-    return this.request("PUT", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
-  }
-
-  /** `DELETE .../androidPolicies/{policyName}/apps/{appName}` */
-  androidDeleteApp(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${ANDROID}/${POLICY}/apps/${APP}`, { hostName, policyName, appName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `PUT .../androidPolicies/{policyName}/apps/{appName}` */
-  androidAddApp(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    body: MamPolicyAppOrGroupIdPayload,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "PUT",
-      fill(`${ANDROID}/${POLICY}/apps/${APP}`, { hostName, policyName, appName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
-  }
-
-  /** `GET .../androidPolicies/{policyName}/groups` */
-  androidGetGroups(
-    hostName: string,
-    policyName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<GroupItem>> {
-    return this.request("GET", fill(`${ANDROID}/${POLICY}/groups`, { hostName, policyName }), this.versionQuery(options), undefined, call);
-  }
-
-  /** `DELETE .../androidPolicies/{policyName}/groups/{groupId}` */
-  androidDeleteGroup(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${ANDROID}/${POLICY}/groups/${GROUP}`, { hostName, policyName, groupId }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `PUT .../androidPolicies/{policyName}/groups/{groupId}` */
-  androidAddGroup(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    body: MamPolicyAppOrGroupIdPayload,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "PUT",
-      fill(`${ANDROID}/${POLICY}/groups/${GROUP}`, { hostName, policyName, groupId }),
-      this.versionQuery(options),
-      body,
-      call
-    );
-  }
-
-  /** `GET .../apps` */
-  getApps(hostName: string, options: ListOptions = {}, call: RequestOptions = {}): Promise<Collection<Application>> {
-    return this.request("GET", fill(`${TENANT}/apps`, { hostName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `GET .../flaggedUsers` */
-  getFlaggedUsers(
-    hostName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<FlaggedUser>> {
-    return this.request("GET", fill(`${TENANT}/flaggedUsers`, { hostName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `GET .../flaggedUsers/{userName}` */
-  getFlaggedUserByName(
-    hostName: string,
-    userName: string,
-    options: SelectOptions = {},
-    call: RequestOptions = {}
-  ): Promise<FlaggedUser> {
-    return this.request(
-      "GET",
-      fill(`${TENANT}/flaggedUsers/{userName}`, { hostName, userName }),
-      this.selectQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `GET .../flaggedUsers/{userName}/flaggedEnrolledApps` */
-  getFlaggedEnrolledApps(
-    hostName: string,
-    userName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<FlaggedEnrolledApp>> {
-    return this.request(
-      "GET",
-      fill(`${TENANT}/flaggedUsers/{userName}/flaggedEnrolledApps`, { hostName, userName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `GET .../iosPolicies` */
-  iosGetPolicies(
-    hostName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<IosMamPolicy>> {
-    return this.request("GET", fill(IOS, { hostName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `DELETE .../iosPolicies/{policyName}` */
-  iosDeletePolicy(
-    hostName: string,
-    policyName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("DELETE", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), undefined, call);
-  }
-
-  /** `GET .../iosPolicies/{policyName}` */
-  iosGetPolicyByName(
-    hostName: string,
-    policyName: string,
-    options: SelectOptions = {},
-    call: RequestOptions = {}
-  ): Promise<IosMamPolicy> {
-    return this.request("GET", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.selectQuery(options), undefined, call);
-  }
-
-  /** `PATCH .../iosPolicies/{policyName}` */
-  iosPatchPolicy(
-    hostName: string,
-    policyName: string,
-    body: IosMamPolicy,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<IosMamPolicy> {
-    return this.request("PATCH", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
-  }
-
-  /** `PUT .../iosPolicies/{policyName}` */
-  iosCreateOrUpdatePolicy(
-    hostName: string,
-    policyName: string,
-    body: IosMamPolicy,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<IosMamPolicy> {
-    return this.request("PUT", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
-  }
-
-  /** `GET .../iosPolicies/{policyName}/apps` */
-  iosGetAppsForPolicy(
-    hostName: string,
-    policyName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<Application>> {
-    return this.request("GET", fill(`${IOS}/${POLICY}/apps`, { hostName, policyName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `DELETE .../iosPolicies/{policyName}/apps/{appName}` */
-  iosDeleteApp(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${IOS}/${POLICY}/apps/${APP}`, { hostName, policyName, appName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `PUT .../iosPolicies/{policyName}/apps/{appName}` */
-  iosAddApp(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    body: MamPolicyAppOrGroupIdPayload,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "PUT",
-      fill(`${IOS}/${POLICY}/apps/${APP}`, { hostName, policyName, appName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
-  }
-
-  /** `GET .../iosPolicies/{policyName}/groups` */
-  iosGetGroups(
-    hostName: string,
-    policyName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<GroupItem>> {
-    return this.request("GET", fill(`${IOS}/${POLICY}/groups`, { hostName, policyName }), this.versionQuery(options), undefined, call);
-  }
-
-  /** `DELETE .../iosPolicies/{policyName}/groups/{groupId}` */
-  iosDeleteGroup(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${IOS}/${POLICY}/groups/${GROUP}`, { hostName, policyName, groupId }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `PUT .../iosPolicies/{policyName}/groups/{groupId}` */
-  iosAddGroup(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    body: MamPolicyAppOrGroupIdPayload,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "PUT",
-      fill(`${IOS}/${POLICY}/groups/${GROUP}`, { hostName, policyName, groupId }),
-      this.versionQuery(options),
-      body,
-      call
-    );
-  }
-
-  /** `GET .../operationResults` */
-  getOperationResults(
-    hostName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<OperationResult>> {
-    return this.request("GET", fill(`${TENANT}/operationResults`, { hostName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `GET .../statuses/default` */
-  getStatuses(hostName: string, options: ApiVersionOptions = {}, call: RequestOptions = {}): Promise<StatusesDefault> {
-    return this.request("GET", fill(`${TENANT}/statuses/default`, { hostName }), this.versionQuery(options), undefined, call);
-  }
-
-  /** `GET .../users/{userName}/devices` */
-  getUserDevices(
-    hostName: string,
-    userName: string,
-    options: ListOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Collection<Device>> {
-    return this.request("GET", fill(DEVICES, { hostName, userName }), this.listQuery(options), undefined, call);
-  }
-
-  /** `GET .../users/{userName}/devices/{deviceName}` */
-  getUserDeviceByName(
-    hostName: string,
-    userName: string,
-    deviceName: string,
-    options: SelectOptions = {},
-    call: RequestOptions = {}
-  ): Promise<Device> {
-    return this.request(
-      "GET",
-      fill(`${DEVICES}/{deviceName}`, { hostName, userName, deviceName }),
-      this.selectQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  /** `POST .../users/{userName}/devices/{deviceName}/wipe` */
-  wipeUserDevice(
-    hostName: string,
-    userName: string,
-    deviceName: string,
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<WipeDeviceOperationResult> {
-    return this.request(
-      "POST",
-      fill(`${DEVICES}/{deviceName}/wipe`, { hostName, userName, deviceName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
-  }
-
-  private versionQuery(options: ApiVersionOptions): Record<string, QueryValue> {
-    return { "api-version": options.apiVersion ?? this.apiVersion };
-  }
-
-  private selectQuery(options: SelectOptions): Record<string, QueryValue> {
-    return { "api-version": options.apiVersion ?? this.apiVersion, "$select": options.select };
-  }
-
-  private listQuery(options: ListOptions): Record<string, QueryValue> {
-    return {
-      "api-version": options.apiVersion ?? this.apiVersion,
-      "$filter": options.filter,
-      "$top": options.top,
-      "$select": options.select,
-    };
-  }
-
-  private async request<T>(
+  /** Execute one route with retries, timeouts and abort forwarding. */
+  private async send<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
