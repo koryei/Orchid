@@ -10,7 +10,20 @@ export {
   createClient,
   fillPath,
   resolveSameOrigin,
+  safeStringify,
 } from "./client";
+
+export {
+  MAX_DEPTH,
+  MAX_PAYLOAD_CHARS,
+  assertNoControlChars,
+  assertNoPrototypePollution,
+  assertNoScheme,
+  assertNoTraversal,
+  assertPayloadBudget,
+  assertSafeNumber,
+  redactSecrets,
+} from "./security";
 
 export type {
   BatchCreateTableRowsInput,

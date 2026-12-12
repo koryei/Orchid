@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Inputs are budgeted (size and nesting) and checked for prototype-pollution
+ * keys before a schema ever sees them, and validation errors are redacted.
  */
 import { z } from "zod";
 import {
@@ -25,6 +27,24 @@ import {
   type TagResourceInput,
   type UntagResourceInput,
 } from "./client";
+import {
+  assertNoPrototypePollution,
+  assertPayloadBudget,
+  redactSecrets,
+} from "./security";
+
+/** Rejects control characters, which would corrupt logs, paths or headers. */
+const noControlChars = (value: string): boolean => !/[\u0000-\u001f\u007f]/.test(value);
+
+/** True when no key of `value` can pollute a prototype. */
+function hasSafeKeys(value: unknown): boolean {
+  try {
+    assertNoPrototypePollution(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const resourceId = z
   .string()
@@ -33,6 +53,7 @@ const resourceId = z
 
 const rowId = z
   .string()
+  .max(200)
   .regex(
     /^row:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
   )
@@ -42,19 +63,23 @@ const resourceArn = z
   .string()
   .min(1)
   .max(256)
-  .regex(/^arn:aws:honeycode:.+:[0-9]{12}:.+:.+$/)
+  .regex(/^arn:aws:honeycode:[a-z0-9-]+:[0-9]{12}:[a-zA-Z]+:[A-Za-z0-9_-]+$/)
+  .refine(noControlChars, "control characters are not allowed")
+  .refine((value) => !value.includes(".."), "path traversal is not allowed")
   .describe("Amazon Resource Name of a workbook, table, screen or screen automation.");
 
 const clientRequestToken = z
   .string()
   .min(32)
   .max(64)
+  .refine(noControlChars, "control characters are not allowed")
   .describe("Idempotency token, valid for a few minutes, used to dedupe retried requests.");
 
 const paginationToken = z
   .string()
   .min(1)
   .max(1024)
+  .refine(noControlChars, "control characters are not allowed")
   .describe("Opaque pagination token returned by a previous page of results.");
 
 const maxResults = z
@@ -66,9 +91,14 @@ const maxResults = z
 
 const cellInput = z
   .object({
-    fact: z.string().max(8192).optional().describe("Single value entered into the cell."),
+    fact: z
+      .string()
+      .max(8192)
+      .refine(noControlChars, "control characters are not allowed")
+      .optional()
+      .describe("Single value entered into the cell."),
     facts: z
-      .array(z.string().max(8192))
+      .array(z.string().max(8192).refine(noControlChars, "control characters are not allowed"))
       .max(220)
       .optional()
       .describe("Values entered into a ROWSET cell."),
@@ -78,11 +108,18 @@ const cellInput = z
 const rowDataInput = z
   .record(cellInput)
   .refine((value) => Object.keys(value).length >= 1, "at least one column")
+  .refine((value) => Object.keys(value).length <= 100, "at most 100 columns")
+  .refine(hasSafeKeys, "unsafe keys")
   .describe("Map of column id to the cell value to write.");
 
 const filter = z
   .object({
-    formula: z.string().max(8192).describe("Filter formula returning zero or more rows."),
+    formula: z
+      .string()
+      .min(1)
+      .max(8192)
+      .refine(noControlChars, "control characters are not allowed")
+      .describe("Filter formula returning zero or more rows."),
     contextRowId: rowId.optional().describe("Row used as context when evaluating the formula."),
   })
   .describe("Filter formula and the optional context row it is evaluated against.");
@@ -116,10 +153,53 @@ const tableRow = z
   .describe("One row of a table.");
 
 const variableValue = z
-  .object({ rawValue: z.string().max(32767).describe("Raw value of the screen variable.") })
+  .object({
+    rawValue: z
+      .string()
+      .max(32767)
+      .refine(noControlChars, "control characters are not allowed")
+      .describe("Raw value of the screen variable."),
+  })
   .describe("Value of one screen variable.");
 
-const variableMap = z.record(variableValue).describe("Map of screen variable name to its value.");
+const variableMap = z
+  .record(variableValue)
+  .refine((value) => Object.keys(value).length <= 100, "at most 100 variables")
+  .describe("Map of screen variable name to its value.");
+
+/**
+ * Returns true when `value` is an https URL without credentials and without a
+ * loopback, link-local or metadata host, the shapes an SSRF attempt targets.
+ */
+function isSafeImportUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    if (parsed.username.length > 0 || parsed.password.length > 0) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "[::1]" ||
+      host === "::1" ||
+      host.endsWith(".localhost") ||
+      host === "169.254.169.254" ||
+      host === "metadata.google.internal" ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const importDataSource = z
   .object({
@@ -129,6 +209,7 @@ const importDataSource = z
           .string()
           .max(8000)
           .regex(/^https:\/\/[^\n\r\x00\x08\x0B\x0C\x0E\x1F]*$/)
+          .refine(isSafeImportUrl, "import URL must be a public https URL")
           .describe("HTTPS URL the import source is downloaded from."),
       })
       .optional()
@@ -142,6 +223,7 @@ const importOptions = z
       .object({
         columnMap: z
           .record(z.object({ columnIndex: z.number().int().min(1).optional() }))
+          .refine((value) => Object.keys(value).length <= 100, "at most 100 columns")
           .describe("Map of column id to import properties."),
       })
       .optional()
@@ -233,9 +315,25 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: HoneycodeClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      try {
+        assertPayloadBudget(input);
+        assertNoPrototypePollution(input);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "invalid input";
+        return Promise.reject(new Error(`Invalid input for ${spec.name}: ${redactSecrets(reason)}`));
+      }
+      const parsed = spec.inputSchema.safeParse(input);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        const where = first === undefined ? "" : first.path.join(".");
+        const why = first === undefined ? "validation failed" : first.message;
+        const suffix = where.length > 0 ? ` at ${where}` : "";
+        return Promise.reject(
+          new Error(`Invalid input for ${spec.name}${suffix}: ${redactSecrets(why)}`)
+        );
+      }
       const active = client ?? getSharedClient();
-      return spec.handler(parsed, active);
+      return spec.handler(parsed.data, active);
     },
   };
 }
@@ -254,7 +352,12 @@ export const MCP_TOOLS: McpTool[] = [
       rowsToCreate: z
         .array(
           z.object({
-            batchItemId: z.string().min(1).max(64).describe("Client identifier of the row."),
+            batchItemId: z
+              .string()
+              .min(1)
+              .max(64)
+              .refine(noControlChars, "control characters are not allowed")
+              .describe("Client identifier of the row."),
             cellsToCreate: rowDataInput,
           })
         )
@@ -312,12 +415,18 @@ export const MCP_TOOLS: McpTool[] = [
       rowsToUpsert: z
         .array(
           z.object({
-            batchItemId: z.string().min(1).max(64).describe("Client identifier of the item."),
+            batchItemId: z
+              .string()
+              .min(1)
+              .max(64)
+              .refine(noControlChars, "control characters are not allowed")
+              .describe("Client identifier of the item."),
             filter: filter.describe("Filter formula finding the rows to update."),
             cellsToUpdate: rowDataInput,
           })
         )
         .min(1)
+        .max(100)
         .describe("Rows to upsert in the table."),
       clientRequestToken: clientRequestToken.optional(),
     }),
@@ -335,6 +444,7 @@ export const MCP_TOOLS: McpTool[] = [
         .string()
         .min(1)
         .max(100)
+        .refine(noControlChars, "control characters are not allowed")
         .describe("Job id returned by StartTableDataImportJob."),
     }),
     handler: (input, client) =>
@@ -428,8 +538,15 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       resourceArn,
       tags: z
-        .record(z.string().min(1).max(100))
+        .record(
+          z
+            .string()
+            .min(1)
+            .max(256)
+            .refine(noControlChars, "control characters are not allowed")
+        )
         .refine((value) => Object.keys(value).length <= 100, "at most 100 tags")
+        .refine(hasSafeKeys, "unsafe keys")
         .describe("Tags to apply to the resource."),
     }),
     handler: (input, client) => client.tagResource(input as TagResourceInput),
@@ -472,7 +589,13 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       resourceArn,
       tagKeys: z
-        .array(z.string().min(1).max(100))
+        .array(
+          z
+            .string()
+            .min(1)
+            .max(100)
+            .refine(noControlChars, "control characters are not allowed")
+        )
         .max(100)
         .describe("Tag keys to remove from the resource."),
     }),
@@ -493,7 +616,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${redactSecrets(name)}`);
   }
   return tool.handler(input, client);
 }

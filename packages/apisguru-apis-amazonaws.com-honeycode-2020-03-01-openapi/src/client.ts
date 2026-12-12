@@ -3,8 +3,19 @@
  *
  * Uses only Web Standards: fetch, URL, Headers and AbortController. Every
  * operation of the OpenAPI document is exposed as a typed method and listed in
- * {@link SDK_ENDPOINTS}.
+ * {@link SDK_ENDPOINTS}. Hostile input is neutralised before it reaches the wire
+ * by the helpers imported from `./security`.
  */
+
+import {
+  assertNoPrototypePollution,
+  assertNoScheme,
+  assertNoTraversal,
+  assertPayloadBudget,
+  assertSafeNumber,
+  redactSecrets,
+  safeStringify,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -32,6 +43,7 @@ export interface HoneycodeClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  maxPayloadChars?: number;
   signal?: AbortSignal;
 }
 
@@ -41,7 +53,7 @@ export class HoneycodeApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "HoneycodeApiError";
     this.status = status;
     this.body = body;
@@ -473,7 +485,8 @@ interface InvokeRequest {
 
 /**
  * Substitutes every `{name}` placeholder of `template` with the matching
- * percent-encoded parameter, refusing templates with a missing value.
+ * percent-encoded parameter, refusing templates with a missing value and values
+ * that would escape their segment (dot segments, absolute URLs).
  */
 export function fillPath(template: string, params: Record<string, string> = {}): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
@@ -481,7 +494,8 @@ export function fillPath(template: string, params: Record<string, string> = {}):
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    const checked = assertNoTraversal(assertNoScheme(name, value));
+    return encodeURIComponent(checked);
   });
 }
 
@@ -491,6 +505,9 @@ export function fillPath(template: string, params: Record<string, string> = {}):
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Refusing a base URL that carries credentials");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -499,7 +516,22 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   return url.toString();
+}
+
+/** Query keys that carry a page size and must therefore be numbers 1..100. */
+const NUMERIC_QUERY_KEYS = new Set(["maxResults"]);
+
+function assertQueryKey(key: string): void {
+  if (key === "__proto__" || key === "constructor" || key === "prototype") {
+    throw new Error("Refusing prototype-polluting query parameter");
+  }
+  if (/[\r\n\u0000]/.test(key)) {
+    throw new Error(`Invalid CRLF sequence in query parameter ${key}`);
+  }
 }
 
 function appendQuery(url: string, query?: QueryParams): string {
@@ -511,13 +543,25 @@ function appendQuery(url: string, query?: QueryParams): string {
     if (value === undefined) {
       continue;
     }
+    assertQueryKey(key);
     if (Array.isArray(value)) {
       for (const item of value) {
         parsed.searchParams.append(key, String(item));
       }
-    } else {
-      parsed.searchParams.set(key, String(value));
+      continue;
     }
+    if (NUMERIC_QUERY_KEYS.has(key)) {
+      if (typeof value !== "number") {
+        throw new Error(`Invalid numeric value for ${key}`);
+      }
+      parsed.searchParams.set(key, String(assertSafeNumber(key, value, 1, 100)));
+      continue;
+    }
+    if (typeof value === "number") {
+      parsed.searchParams.set(key, String(assertSafeNumber(key, value, 1, 100)));
+      continue;
+    }
+    parsed.searchParams.set(key, String(value));
   }
   return parsed.toString();
 }
@@ -531,6 +575,30 @@ function parseBody(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/** Deeply copies `value`, redacting credential-shaped strings on the way. */
+function redactDeep(value: unknown, depth = 0): unknown {
+  if (depth > 16) {
+    return "[truncated]";
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value);
+  }
+  if (Array.isArray(value)) {
+    return (value as unknown[]).map((item) => redactDeep(item, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      out[key] = redactDeep(inner, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -551,7 +619,20 @@ function assertNoCrlf(name: string, value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error(`Invalid CRLF sequence in header ${name}`);
   }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in header ${name}`);
+  }
   return value;
+}
+
+function assertHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (name.toLowerCase() === "host" || name.toLowerCase() === "content-length") {
+    throw new Error(`Refusing to override the ${name} header`);
+  }
+  return name;
 }
 
 function withoutUndefined(input: JsonObject): JsonObject {
@@ -576,6 +657,7 @@ export class HoneycodeClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxPayloadChars: number;
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: HoneycodeClientConfig = {}) {
@@ -589,9 +671,14 @@ export class HoneycodeClient {
       Accept: "application/json",
       ...config.headers,
     };
+    for (const [key, value] of Object.entries(this.defaultHeaders)) {
+      assertHeaderName(key);
+      assertNoCrlf(key, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.maxPayloadChars = config.maxPayloadChars ?? 1_048_576;
     this.signal = config.signal;
   }
 
@@ -609,7 +696,14 @@ export class HoneycodeClient {
   private async invoke<T>(request: InvokeRequest): Promise<T> {
     const filled = fillPath(request.path, request.pathParams);
     const url = appendQuery(this.buildUrl(filled), request.query);
+    if (request.body !== undefined) {
+      assertNoPrototypePollution(request.body);
+      assertPayloadBudget(request.body, this.maxPayloadChars);
+    }
     const payload = request.body === undefined ? undefined : JSON.stringify(request.body);
+    if (payload !== undefined && payload.length > this.maxPayloadChars) {
+      throw new Error(`Payload exceeds ${this.maxPayloadChars} characters`);
+    }
     const external = request.signal ?? this.signal;
     let lastError: unknown;
 
@@ -624,9 +718,12 @@ export class HoneycodeClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.defaultHeaders)) {
+          headers.set(assertHeaderName(key), assertNoCrlf(key, value));
+        }
         for (const [key, value] of Object.entries(request.headers ?? {})) {
-          headers.set(key, assertNoCrlf(key, value));
+          headers.set(assertHeaderName(key), assertNoCrlf(key, value));
         }
         const response = await this.fetchImpl(url, {
           method: request.method,
@@ -649,7 +746,7 @@ export class HoneycodeClient {
         throw new HoneycodeApiError(
           `HTTP ${response.status} for ${request.operationId}`,
           response.status,
-          parsed
+          redactDeep(parsed)
         );
       } catch (error) {
         lastError = error;
@@ -955,3 +1052,6 @@ export class HoneycodeClient {
 export function createClient(config: HoneycodeClientConfig = {}): HoneycodeClient {
   return new HoneycodeClient(config);
 }
+
+/** Serializes a value without throwing on cycles, used by the MCP server. */
+export { safeStringify };
