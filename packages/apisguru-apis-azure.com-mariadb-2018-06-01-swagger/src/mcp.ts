@@ -63,11 +63,7 @@ const NAMED: Readonly<Record<string, z.ZodString>> = {
 
 const childName = z.string().min(1).describe("Name of the addressed child resource");
 const jsonBody = z.record(z.unknown()).describe("JSON request body");
-const BODY_OPS = new Set([
-  "CheckNameAvailability_Execute",
-  "TopQueryStatistics_ListByServer",
-  "WaitStatistics_ListByServer",
-]);
+const BODY_OPS = new Set(["checkNameAvailabilityExecute", "topQueryStatisticsListByServer", "waitStatisticsListByServer"]);
 
 function fieldFor(placeholder: string): z.ZodTypeAny {
   return FIXED[placeholder] ?? NAMED[placeholder] ?? childName;
@@ -102,21 +98,11 @@ function schemaFor(method: string, path: string, operationId: string): z.ZodType
   return z.object(shape).strict();
 }
 
-function snake(operationId: string): string {
-  return operationId
+function snake(operation: string): string {
+  return operation
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .toLowerCase();
-}
-
-function methodName(operationId: string): string {
-  return operationId
-    .split("_")
-    .map((part, index) => {
-      const head = part.charAt(0);
-      return (index === 0 ? head.toLowerCase() : head.toUpperCase()) + part.slice(1);
-    })
-    .join("");
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -147,7 +133,7 @@ function errorResult(error: unknown): McpToolResult {
 function defineTool(client: OrchidClient, method: string, path: string, operationId: string): McpTool {
   const schema = schemaFor(method, path, operationId);
   const registry = client as unknown as Record<string, Call | undefined>;
-  const call = registry[methodName(operationId)];
+  const call = registry[operationId];
   return {
     name: snake(operationId),
     description: `${operationId}: ${method} ${path}`,
