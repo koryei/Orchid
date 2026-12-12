@@ -2,7 +2,9 @@
  * Single-flight token provider for bearer/OAuth style credentials.
  *
  * Concurrent callers share one in-flight refresh, so a burst of requests can
- * never start a refresh storm or hand out a half-refreshed token. Failures are
+ * never start a refresh storm or hand out a half-refreshed token. A refresh
+ * that was invalidated while it was in flight is returned to its callers but
+ * never cached, so a revoked token cannot come back to life. Failures are
  * reported without the token or the refresh response, so credentials cannot
  * leak into error messages or logs.
  */
@@ -16,6 +18,7 @@ export class TokenProvider {
   private token: string | undefined;
   private inflight: Promise<string> | null = null;
   private refreshes = 0;
+  private generation = 0;
 
   constructor(refresh: RefreshFn, initialToken?: string) {
     this.refresh = refresh;
@@ -34,6 +37,7 @@ export class TokenProvider {
 
   /** Drops the cached token so the next caller refreshes. */
   invalidate(): void {
+    this.generation += 1;
     this.token = undefined;
   }
 
@@ -56,16 +60,20 @@ export class TokenProvider {
   }
 
   private async run(): Promise<string> {
+    const generation = this.generation;
     this.refreshes += 1;
+    let next: string;
     try {
-      const next = await this.refresh(this.token);
-      if (typeof next !== "string" || next.length === 0) {
-        throw new Error("empty token");
-      }
-      this.token = next;
-      return next;
+      next = await this.refresh(this.token);
     } catch {
       throw new Error("Token refresh failed");
     }
+    if (typeof next !== "string" || next.length === 0) {
+      throw new Error("Token refresh failed");
+    }
+    if (generation === this.generation) {
+      this.token = next;
+    }
+    return next;
   }
 }

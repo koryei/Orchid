@@ -29,7 +29,10 @@ export interface TemplateParts {
 const MAX_ENCODING_LAYERS = 3;
 const ENCODED_SEPARATOR = /%(?:2f|5c|00)/i;
 const TRAVERSAL_SEGMENT = /(^|[/\\])\.\.?([/\\]|$)/;
-const UNSAFE_PATH_CHARS = /[\r\n\t\\\u0000]/;
+const UNSAFE_PATH_CHARS = /[\r\n\t\\\u0000-\u001f\u007f]/;
+const UNSAFE_QUERY_CHARS = /[\u0000-\u001f\u007f]/;
+const SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const MAX_QUERY_VALUE_LENGTH = 8192;
 
 function decodeOnce(value: string): string {
   try {
@@ -134,14 +137,35 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
     throw new Error("Base URL must use http or https");
   }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (
+    relative.startsWith("//") ||
+    relative.includes("\\") ||
+    SCHEME_PREFIX.test(relative.slice(1))
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   return url.toString();
+}
+
+/**
+ * Rejects a query value that would smuggle control characters (CRLF request
+ * splitting, NUL) or an unbounded payload into the URL. The message never
+ * repeats the rejected value.
+ */
+function assertSafeQueryValue(value: string): void {
+  if (value.length > MAX_QUERY_VALUE_LENGTH) {
+    throw new Error("Query parameter value is too long");
+  }
+  if (UNSAFE_QUERY_CHARS.test(value)) {
+    throw new Error("Query parameter value contains control characters");
+  }
 }
 
 /**
@@ -149,7 +173,8 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
  * fragment. `undefined`, `null` and empty string values are dropped; array
  * values are appended once per element.
  *
- * @throws Error when a parameter name would pollute an object prototype.
+ * @throws Error when a parameter name would pollute an object prototype or a
+ *   value carries control characters.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
@@ -162,11 +187,15 @@ export function appendQuery(path: string, params: QueryParams): string {
     }
     if (Array.isArray(value)) {
       for (const item of value) {
-        search.append(key, String(item));
+        const text = String(item);
+        assertSafeQueryValue(text);
+        search.append(key, text);
       }
       continue;
     }
-    search.append(key, String(value));
+    const text = String(value);
+    assertSafeQueryValue(text);
+    search.append(key, text);
   }
   const qs = search.toString();
   if (qs.length === 0) {

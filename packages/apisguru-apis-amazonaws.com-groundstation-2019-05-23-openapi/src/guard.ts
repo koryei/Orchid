@@ -14,16 +14,46 @@ export const MAX_JSON_DEPTH = 10;
 /** Maximum number of values accepted for a free-form JSON payload. */
 export const MAX_JSON_NODES = 2000;
 
+/** Maximum length of one string inside a free-form JSON payload. */
+export const MAX_STRING_LENGTH = 1_000_000;
+
 /** Maximum serialized request body size, in bytes. */
 export const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
-const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const HEADER_VALUE_FORBIDDEN = /[\r\n\u0000]/;
+/** Maximum length of one header value. */
+export const MAX_HEADER_VALUE_LENGTH = 8192;
+
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/;
+const HEADER_VALUE_FORBIDDEN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const FORBIDDEN_KEY = "Payload contains a forbidden object key";
+const OVERSIZED_STRING = "Payload contains an oversized string";
+
+/**
+ * Connection-level header names a caller must never be able to set: they
+ * describe the transport itself and overriding them enables request
+ * smuggling or origin (Host) spoofing.
+ */
+const RESERVED_HEADERS: ReadonlySet<string> = new Set([
+  "connection",
+  "content-length",
+  "expect",
+  "host",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
 
 /** Whether `key` is a prototype-mutating object key. */
 export function isPollutionKey(key: string): boolean {
   return POLLUTION_KEYS.has(key);
+}
+
+/** Whether `name` is a connection-level header owned by the transport. */
+export function isReservedHeader(name: string): boolean {
+  return RESERVED_HEADERS.has(name.toLowerCase());
 }
 
 /**
@@ -38,13 +68,15 @@ function hasPlainPrototype(value: object): boolean {
 
 /**
  * Describes the first structural problem found in `value` (prototype-mutating
- * key, swapped prototype, excessive depth or excessive node count), or `null`
- * when it is clean. The returned message never contains the inspected data.
+ * key, swapped prototype, excessive depth, excessive node count or an
+ * oversized string), or `null` when it is clean. The returned message never
+ * contains the inspected data.
  */
 export function structuralProblem(
   value: unknown,
   maxDepth: number = MAX_JSON_DEPTH,
-  maxNodes: number = MAX_JSON_NODES
+  maxNodes: number = MAX_JSON_NODES,
+  maxStringLength: number = MAX_STRING_LENGTH
 ): string | null {
   let nodes = 0;
   const walk = (current: unknown, depth: number): string | null => {
@@ -54,6 +86,9 @@ export function structuralProblem(
     }
     if (depth > maxDepth) {
       return "Payload is nested too deeply";
+    }
+    if (typeof current === "string") {
+      return current.length > maxStringLength ? OVERSIZED_STRING : null;
     }
     if (current === null || typeof current !== "object") {
       return null;
@@ -87,7 +122,7 @@ export function structuralProblem(
 
 /**
  * Throws when `value` carries a prototype-mutating key, a swapped prototype or
- * exceeds the depth and node budget.
+ * exceeds the depth, node and string budget.
  */
 export function assertPlainJson(value: unknown): void {
   const problem = structuralProblem(value);
@@ -118,14 +153,23 @@ export function dropPollutionKeys(value: unknown): void {
 }
 
 /**
- * Rejects header names and values that would smuggle extra header lines or NUL
- * bytes into the request. The message never repeats the rejected value.
+ * Rejects header names and values that would smuggle extra header lines, NUL
+ * or other control bytes into the request, or that would override a
+ * connection-level header such as `Host`. The message never repeats the
+ * rejected value.
  */
 export function assertSafeHeader(name: string, value: string): void {
   if (!HEADER_NAME.test(name)) {
     throw new Error("Invalid header name");
   }
-  if (HEADER_VALUE_FORBIDDEN.test(value)) {
+  if (isReservedHeader(name)) {
+    throw new Error(`Reserved header name: ${name.toLowerCase()}`);
+  }
+  if (
+    typeof value !== "string" ||
+    value.length > MAX_HEADER_VALUE_LENGTH ||
+    HEADER_VALUE_FORBIDDEN.test(value)
+  ) {
     throw new Error(`Invalid header value for ${name}`);
   }
 }
