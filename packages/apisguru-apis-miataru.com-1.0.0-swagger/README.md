@@ -3,7 +3,9 @@
 Zero-dependency TypeScript SDK and semantic MCP server generated from the
 Miataru 1.0.0 Swagger document (`specs/valid/apisguru-apis-miataru.com-1.0.0-swagger.json`).
 
-## Endpoints (100% OpenAPI parity)
+The API has 5 operations, and all 5 are covered here: 5 SDK methods and 5 MCP tools.
+
+## Endpoints (5 operations, 100% OpenAPI parity)
 
 | Method | Path                              | Operation            | SDK method            | MCP tool                |
 | ------ | --------------------------------- | -------------------- | --------------------- | ----------------------- |
