@@ -10,6 +10,14 @@ export {
   getOperation,
 } from "./client";
 
+export type {
+  EndpointSpec,
+  JsonObject,
+  NetworkFirewallClientConfig,
+  NetworkFirewallMethods,
+  RequestOptions,
+} from "./client";
+
 export {
   MAX_PAYLOAD_DEPTH,
   MAX_PAYLOAD_NODES,
@@ -26,6 +34,7 @@ export {
 export { appendQuery, resolveSameOrigin } from "./url";
 
 export { RefreshingAuth, createAuth } from "./auth";
+export type { AuthHeaders, RefreshingAuthConfig } from "./auth";
 
 export {
   DEFAULT_BACKOFF_MS,
@@ -46,7 +55,6 @@ export type {
   Dimension,
   EncryptionConfiguration,
   EncryptionType,
-  EndpointSpec,
   Firewall,
   FirewallMetadata,
   FirewallPolicy,
@@ -56,13 +64,11 @@ export type {
   FirewallStatusValue,
   Header,
   IPAddressType,
-  JsonObject,
   LogDestinationConfig,
   LogDestinationType,
   LogType,
   LoggingConfiguration,
   MatchAttributes,
-  NetworkFirewallClientConfig,
   Operation,
   OperationParameter,
   OverrideAction,
@@ -70,7 +76,6 @@ export type {
   PerObjectSyncStatus,
   PolicyVariables,
   PortRange,
-  RequestOptions,
   ResourceArn,
   ResourceId,
   ResourceManagedStatus,
@@ -111,10 +116,8 @@ export type {
   TlsCertificateData,
   UpdateToken,
   VpcId,
-} from "./client";
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-network-firewall-2020-11-12-openapi/types";
 
-export type { AuthHeaders, RefreshingAuthConfig } from "./auth";
-
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { MCP_TOOLS, callTool, findTool, getShared, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
