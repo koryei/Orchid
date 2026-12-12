@@ -1,0 +1,51 @@
+---
+name: apisguru-apis-azure-com-iothub-2019-07-01-preview-swagger
+description: Call the iotHubClient API (version 2019-07-01-preview, 32 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger. Use when a task mentions iotHubClient or operations such as OperationsList, IotHubResourceListBySubscription, IotHubResourceCheckNameAvailability.
+---
+
+# iotHubClient
+
+<!-- orchid-docs: baseline -->
+
+## When to use this
+
+Use it when you need to talk to the iotHubClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## How to use it
+
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+3. Base URL: `https://management.azure.com`.
+4. Authentication: OAuth 2.0 (`azureauth`).
+
+## Operations (25 of 32 shown)
+
+- `OperationsList` — `GET /providers/Microsoft.Devices/operations`: Lists all of the available IoT Hub REST API operations.
+- `IotHubResourceListBySubscription` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs`: Get all the IoT hubs in a subscription
+- `IotHubResourceCheckNameAvailability` — `POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability`: Check if an IoT hub name is available
+- `ResourceProviderCommonGetSubscriptionQuota` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages`: Get the number of iot hubs in the subscription
+- `IotHubResourceListByResourceGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs`: Get all the IoT hubs in a resource group
+- `IotHubManualFailover` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/failover`: Manual Failover Fail over
+- `IotHubResourceTestAllRoutes` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testall`: Test all routes
+- `IotHubResourceTestRoute` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testnew`: Test the new route
+- `IotHubResourceGetEndpointHealth` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routingEndpointsHealth`: Get the health for routing endpoints
+- `IotHubResourceGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}`: Get the non-security related metadata of an IoT hub
+- `IotHubResourceCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}`: Create or update the metadata of an IoT hub.
+- `IotHubResourceDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}`: Delete an IoT hub
+- `IotHubResourceUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}`: Update an existing IoT Hubs tags.
+- `IotHubResourceGetKeysForKeyName` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys`: Get a shared access policy by name from an IoT hub. For more information, see…
+- `IotHubResourceGetStats` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubStats`: Get the statistics from an IoT hub
+- `CertificatesListByIotHub` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates`: Get the certificate list.
+- `CertificatesGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}`: Get the certificate.
+- `CertificatesCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}`: Upload the certificate to the IoT hub.
+- `CertificatesDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}`: Delete an X509 certificate.
+- `CertificatesGenerateVerificationCode` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/generateVerificationCode`: Generate verification code for proof of possession flow.
+- `CertificatesVerify` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/verify`: Verify certificate's private key possession.
+- `IotHubResourceListEventHubConsumerGroups` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups`: Get a list of the consumer groups in the Event Hub-compatible device-to-cloud endpoint in an IoT hub
+- `IotHubResourceGetEventHubConsumerGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`: Get a consumer group from the Event Hub-compatible device-to-cloud endpoint for an IoT hub
+- `IotHubResourceCreateEventHubConsumerGroup` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`: Add a consumer group to an Event Hub-compatible endpoint in an IoT hub
+- `IotHubResourceDeleteEventHubConsumerGroup` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`: Delete a consumer group from an Event Hub-compatible endpoint in an IoT hub
+
+## Verify
+
+Run `bun test` inside `packages/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger/`.
