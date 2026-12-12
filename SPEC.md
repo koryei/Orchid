@@ -1,68 +1,89 @@
 # Orchid
 
-Open-source monorepo generating zero-dependency TypeScript SDKs (`< 15 KB` gzipped), semantic MCP servers with strict Zod schemas, cross-API MCP workflows, and stateful chaos mock HTTP test suites from **10,000+ validated public OpenAPI 3.x specifications**—engineered to clear **1 Trillion+ productive tokens in 50 hours** within a **3,250 RPM** ceiling across 13 SubQ `subq-savant-1.4` API keys (`SUBQ_API_KEY_1`–`SUBQ_API_KEY_13`).
+Orchid is a for-fun experiment: can a swarm of AI agents turn thousands of public API descriptions into small, tested software packages, with no human writing the code? Each package is a zero-dependency TypeScript SDK (a client library for one web API, under 15 KB gzipped) plus an MCP server (a tool interface that lets AI assistants call that API). The input is about 10,000 public OpenAPI 3.x specifications (the machine-readable description of a web API) collected from the APIs.guru directory.
 
-## 1 Trillion+ Token Architecture (3,250 RPM Budget Split)
-At 3,250 RPM over 50 hours (`9.75M` theoretical max requests), crossing **1.0T tokens** requires averaging **> 103,000 tokens per request**. Leveraging `subq-savant-1.4`'s 4M-token context window, Orchid splits its 3,250 RPM pool across two complementary zero-waste engines:
+The work was done with the SubQ Savant model (`subq-savant-1.4`) through 13 API keys and its promotional credits. Everything in this repository was written by AI agents and checked by machines. It has not been audited by humans, so read it before you rely on it.
 
-1. **Multi-Spec Sidecar Burner (`sidecar_burner.py`) — ~2,600 RPM (`~43.3 req/sec`), 900 Async Workers:**
-   - Loads `SUBQ_API_KEY_1`..`SUBQ_API_KEY_13` from `keys.env` (with `.env` fallback) and round-robins across all 13 keys with adaptive per-key `429 Retry-After` exponential backoff.
-   - Packs **10–15 domain-aligned OpenAPI 3.x specs (~250k–400k real input tokens/batch)** per prompt—zero dummy padding, zero filler.
-   - Generates three structured, disk-persisted engineering artifacts per batch:
-     1. **Cross-API Semantic MCP Workflows** (`packages/_workflows/<batch-id>/mcp.ts`): Multi-service MCP workflow tools with strict Zod schemas chaining real endpoints across the batched APIs.
-     2. **Per-API Adversarial Chaos Vectors** (`packages/<api-name>/fixtures/adversarial_vectors.json`): 12 adversarial edge cases per API (`429 Retry-After` jitter, OAuth refresh mutex races, cursor/offset drift, truncated `ReadableStream` chunks, malformed JSON, timeouts, CRLF/path-traversal/prototype-pollution vectors).
-     3. **Shared Primitive Deduplication Plan** (`packages/_workflows/<batch-id>/dedup_plan.json`): Concrete `@factory/core` extraction and tree-shaking actions keeping every individual SDK strictly `< 15 KB` gzipped.
-   - **100% Idempotent:** Skips any batch whose outputs already exist on disk so restarts never waste tokens.
-   - **Continuous Multi-Pass Coverage:** After Pass 1 completes all same-domain clusters across the 10,000 specs, Pass 2+ synthesizes deterministic cross-domain integration batches (e.g., Auth + Payments, Cloud Infra + Security/IAM) for the full 50-hour window.
+## The goal: "5 / 50 / 5"
 
-2. **Atrui Autonomous Builder & QA Swarm (`atrui start --workers 60`) — ~650 RPM Headroom:**
-   - Runs 60 concurrent isolated `git worktree` workers (`--max-concurrent-tests 6 --ticket-cap -1 --no-breakers --no-stage`) fed continuously by `scripts/wave_feeder.py`.
-   - Builds, typechecks (`tsc --noEmit`), tests (`bun test`), verifies 100% OpenAPI endpoint parity, enforces `< 15 KB` gzipped bundles, and merges verified commits directly onto `main`.
+The run set three targets, which are the three numbers on the final receipt:
 
-## Live Telemetry & Shadow-Cost Receipt (`TELEMETRY.json`, `SIDECAR_LIVE.md`, `FINAL_RECEIPT.md`)
-`receipt.py` runs continuously (`--watch --interval 10`) alongside `sidecar_burner.py` to combine Atrui's SQLite ledger (`.atrui/pool.db`), sidecar state (`.atrui/sidecar_state.json`), `git log` velocity, and package bundle health into `TELEMETRY.json` and `SIDECAR_LIVE.md` every 10 seconds:
-- **Total Tokens Processed** (fresh input, cached input, output) + exact `% toward 1.0T` + `tokens/sec` + ETA.
-- **Shadow API Cost ($USD)** at list pricing (`$0.10/1M` fresh input, `$0.01/1M` cached input, `$0.50/1M` output) vs. `$0.00` actual promo spend + **50-hour projected equivalent value**.
-- **Live Git Velocity:** `commits/min` and `commits/hr`.
-- **Pipeline Health:** Promoted packages (`< 15 KB` gzipped + passing `tsc --noEmit` & `bun test` + zero `TODO`s), average gzipped size, cross-API workflows, adversarial fixture suites, and quarantined broken upstream specs.
-- `receipt.py --final` writes `FINAL_RECEIPT.md` summarizing total verified SDKs, average gzipped bundle size, total tokens burned, and equivalent dollar value saved.
+- **$5,000** of shadow compute: what the tokens would cost at assumed list prices.
+- **50 billion** tokens processed.
+- **5,000** verified commits on `main`.
 
-## Non-Negotiable Quality & Anti-Slop Rules
-Every worker MUST obey these rules—`scripts/verify_milestone.mjs` rejects any violation:
-1. **Zero Placeholders or Stubs**: Never stop early. Zero `TODO`, `FIXME`, `XXX`, `HACK`, `not implemented`, `NotImplemented`, stub ellipsis (`...`), `: any`, `as any`, `<any>`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, or skipped tests (`test.skip` / `it.skip` / `test.todo`).
-2. **100% OpenAPI Endpoint Parity**: Every `(METHOD, path)` defined in `specs/valid/<slug>.json` MUST be implemented in BOTH:
-   - The zero-dependency TypeScript SDK (`packages/<slug>/src/client.ts`) with exported `SDK_ENDPOINTS` manifest (`Array<{ method: string; path: string; operationId: string }>`) and typed methods using pure Web Standards (`fetch`, `URL`, `Headers`, `AbortController`) with zero runtime npm dependencies.
-   - The semantic MCP server (`packages/<slug>/src/mcp.ts`) with exported `MCP_TOOLS` (strict Zod input schemas, descriptions, and real handlers wired to the SDK client covering 100% of endpoints).
-3. **Strict Compile, Test, and Bundle Gates**:
-   - `tsc --noEmit` exits 0 under strict TypeScript (`tsconfig.base.json`).
-   - `bun test` exits 0 with zero skipped tests.
-   - Minified gzipped bundle of `src/client.ts` is strictly `< 15 KB` (`< 15360` bytes; `< 5 KB` / `< 5120` bytes for the `sub5kb` wave).
+All figures are estimates computed from token counts at assumed prices ($0.10 per million fresh input tokens, $0.01 per million cached input tokens, $0.50 per million output tokens). They are not invoices. The run used promotional credits. A tenfold target (10 / 100 / 10) was ruled out because the rate limits and the time window made it impossible. The final numbers are written to `docs/FACTORY_RECEIPT.md`.
 
-## Commit Integrity Rules (Mechanically Enforced)
-1. **One Commit = One Complete Package Milestone**: Only merge when an entire discrete deliverable passes all checks (`feat(<slug>): ...`, `test(<slug>): ...`, `perf(<slug>): ...`, `refactor(<slug>): ...`, `fix(<slug>): ...`). Never split into per-file or per-function micro-commits.
-2. **Mandatory Meaningful Diff Gate**: `verify_milestone.mjs` inspects the git diff and rejects any commit that is purely comments/formatting or fails to prove a measurable improvement (net-new verified package/test suite, strictly higher passing test count, `>= 5%` gzipped bundle reduction, `>= 50%` LOC reduction, or `>= 5x` ops/sec throughput gain).
-3. **Strict Anti-Slop & Parity Check**: Every commit passes `tsc --noEmit`, `bun test`, `< 15 KB` gzipped bundle, zero `TODO`/`any`/`@ts-ignore`, and 100% OpenAPI endpoint coverage against `specs/valid/<slug>.json`.
-4. **Natural Pace Over Artificial Targets**: Focus exclusively on real, auditable packages and verified optimizations.
+The run began late on Wednesday 2026-12-09 (Eastern time) and has a hard stop on Saturday 2026-12-12 at 7:00 PM Eastern.
 
-## Package Layout (`packages/<slug>/`)
-- `package.json` — `"type": "module"`, zero runtime dependencies for SDK (`zod` allowed only for MCP server schemas), workspace ref `@factory/core` allowed for shared abstractions.
-- `tsconfig.json` — extends `../../tsconfig.base.json`.
-- `src/client.ts` — Zero-dependency SDK client + `export const SDK_ENDPOINTS`.
-- `src/mcp.ts` — Semantic MCP server + `export const MCP_TOOLS` (Zod schemas).
-- `src/index.ts` — Clean re-exports of client, types, and MCP server.
-- `fixtures/adversarial_vectors.json` — 12+ adversarial chaos test vectors generated by `sidecar_burner.py`.
-- `test/*.test.ts` — Stateful mock HTTP, OAuth refresh race, chaos, and red-team test suites (`bun:test`).
-- `bench/bench.ts` — Deterministic micro-benchmark printing JSON `{"opsPerSec": number, "iterations": number}`.
-- `packages/_workflows/<batch-id>/{mcp.ts,dedup_plan.json}` — Cross-API Semantic MCP workflows and shared primitive tree-shaking plans.
+## Two engines that share the same 13 keys
 
-## Escalating Waves & Delusional Self-Optimization
-- **Wave 1 (`sdk-mcp`)**: Complete zero-dependency TS SDK + semantic MCP server + baseline mock tests with 100% OpenAPI endpoint parity and `< 15 KB` gzipped bundle.
-- **Wave 2 (`chaos-tests`)**: 25+ stateful chaos mock HTTP & OAuth refresh race tests (429 backoff, 502/503 retries, timeouts, malformed JSON, concurrent token refresh lock).
-- **Wave 3 (`bundle-opt`)**: Tree-shaking & bundle optimization reducing gzipped SDK size by `>= 5%` (strictly `< 15 KB`) with 100% test pass rate.
-- **Escalation 1 (`loc-purge`)**: **50% LOC Purge** — extract shared HTTP/retry/Zod/MCP abstractions into `@factory/core` (`packages/core/`) while cutting package `src/` LOC by `>= 50%` and preserving 100% test pass rate & 100% endpoint parity.
-- **Escalation 2 (`sub5kb`)**: **Sub-5 KB Gzipped Bundle Challenge** — shrink gzipped SDK bundle strictly below `5 KB` (`< 5120` bytes) and `>= 5%` smaller than baseline with 100% parity & tests.
-- **Escalation 3 (`bench-5x`)**: **5x Benchmark Ops/Sec Hill-Climb** — achieve `>= 5.0x` ops/sec throughput vs baseline measured on the same host via `bench/bench.ts` with 100% test pass rate.
-- **Escalation 4 (`redteam`)**: **Hostile Red-Team Exploit Injection** — add & fix at least 6 hostile exploit regression tests (SSRF, prototype pollution, path traversal, ReDoS, CRLF/header injection, OAuth token race/leakage).
+1. **Atrui swarm** (the builder). The open-source tool Atrui runs about 65 AI workers at once. Each worker takes one ticket from the board (`swarm/TASKS.jsonl`), works in its own isolated copy of the repository (a git worktree), and writes only the files the ticket allows. A ticket passes only when its acceptance command succeeds. Then the work is merged into `main` as one verified commit. `scripts/wave_feeder.py` keeps the board filled with new tickets.
+2. **Audit sidecar** (`sidecar_burner.py`). A separate script that sends large batches (about 180,000 tokens each, made of about a dozen specs) to the model with low reasoning effort. It writes adversarial test material for each API, cross-API workflows, evaluation suites and security audit notes. This output is machine-made test material. Most of it is git-ignored, and none of it is part of the shipped packages.
 
-## 24/7 Operations & Remote Access
-Run `./launch.sh` on `server.local` to execute preflight checks (13-key HTTP 200 + `subq-savant-1.4` slug check + `atrui doctor --all`), launch the live Atrui dashboard over a `cloudflared` quick tunnel (`https://*.trycloudflare.com`), run the 30-minute smoke test with live receipt output, and transition seamlessly into the continuous 50-hour run inside `tmux` session `orchid`.
+Both engines share the same keys, so the sidecar is capped at 7 concurrent requests per key. Higher values caused rate-limit (HTTP 429) errors and lowered total throughput.
+
+## What every package must pass
+
+`scripts/verify_milestone.mjs` rejects any change that breaks these rules:
+
+1. **No placeholders.** No `TODO`, `FIXME`, `XXX`, `HACK`, "not implemented", stub ellipsis lines, `any` types (`: any`, `as any`, `<any>`, `any[]`), `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, or skipped and todo tests.
+2. **100% endpoint parity.** Every `(METHOD, path)` in `specs/valid/<slug>.json` appears in both the SDK (`SDK_ENDPOINTS` in `src/client.ts`) and the MCP server (`MCP_TOOLS` in `src/mcp.ts`, with strict Zod input schemas and handlers wired to the SDK).
+3. **Strict build and tests.** `tsc --noEmit` passes under the strict settings in `tsconfig.base.json`, and `bun test` passes with zero failures and zero skips.
+4. **Small bundles.** The minified, gzipped `src/client.ts` is under 15,360 bytes (under 5,120 bytes in the `sub5kb` wave).
+5. **No runtime dependencies in the SDK.** It uses only web-standard `fetch`, `URL`, `Headers` and `AbortController`. `zod` is allowed only in the MCP server. The shared package `@factory/core` is allowed.
+
+## Commit rules
+
+- One commit is one complete, verified package milestone: `feat(<slug>)`, `test(<slug>)`, `perf(<slug>)`, `refactor(<slug>)` or `fix(<slug>)`. No per-file micro-commits.
+- A commit must prove a measurable gain: a new verified package, more passing tests, a gzipped bundle at least 5% smaller, at least 50% fewer lines, or at least 5x more operations per second.
+- Commits that only change comments or formatting are rejected.
+
+## Waves
+
+Each package climbs through waves. Later waves only run on packages that passed the earlier ones.
+
+1. `sdk-mcp`: the SDK, the MCP server and baseline tests with full endpoint parity.
+2. `chaos-tests`: at least 25 stateful mock-server tests (rate limits, retries, timeouts, malformed JSON, concurrent token refresh).
+3. `bundle-opt`: a bundle at least 5% smaller, still under 15 KB.
+4. `loc-purge`: at least 50% fewer lines by moving shared code into `@factory/core` (`packages/core/`).
+5. `sub5kb`: a gzipped bundle under 5 KB.
+6. `bench-5x`: at least 5x ops/sec against the baseline, measured on the same machine with `bench/bench.ts`.
+7. `redteam`: at least 6 new hostile-input regression tests (SSRF, prototype pollution, path traversal, ReDoS, header injection, token leakage).
+
+Some packages could not finish every wave. A hard upstream spec, or a gate that cannot honestly be met, leaves that package at the last wave it passed.
+
+## Repository layout
+
+```
+SPEC.md             this file: what Orchid is and the rules it ran under
+README.md           the front page (written by the docs wave)
+AGENTS.md           a guide for AI coding agents (written by the docs wave)
+llms.txt            an index for AI tools (written by the docs wave)
+CATALOG.md          a generated list of all packages
+packages/<slug>/    one package per API: package.json, src/, test/, bench/, README.md, SKILL.md
+packages/core/      @factory/core, the code shared by many packages
+specs/valid/        the OpenAPI documents that passed validation (about 10,000)
+swarm/              the ticket board (TASKS.jsonl) and Atrui's seat settings
+scripts/            the feeder, the watchdog, the gates and the docs tools
+docs/               the final receipt, the hourly health reports (docs/health/) and other written records
+receipt.py          builds the live and final receipts
+sidecar_burner.py   the audit sidecar
+launch.sh           one-command start of everything on the home server
+```
+
+Generated material stays out of git: `.env` and `keys.env` (secrets), `.atrui/` (Atrui's local state), `packages/*/fixtures/` and `packages/_workflows/` (sidecar output), `TELEMETRY.json`, `SIDECAR_LIVE.md` and `FINAL_RECEIPT.md`.
+
+## How the run is kept healthy
+
+The run lives in a tmux session named `orchid` with these windows: `watchdog`, `atrui`, `feeder`, `sidecar`, `receipt`, `autopush`, `proxy` and `tunnel`. The watchdog restarts anything that stops and watches two floors for the sidecar (more than 230,000 tokens per second and more than $95 of shadow spend per hour). `autopush` pushes `main` to GitHub and blocks the push if a real key value would be in it. Every hour, an Atrui ticket measures the run (windows, floors, board, failures, load, disk, secret scan) and an agent writes a short health report to `docs/health/`.
+
+## Final Polish and Docs Wave
+
+At 4:00 PM Eastern on Saturday 2026-12-12, the feeder stops starting new package work. It then queues documentation tickets: the root README, AGENTS.md, llms.txt and CATALOG.md, a README and SKILL.md for every package, and receipt stamps before the hard stop. `scripts/verify_docs.py` checks each one.
+
+## Limits and honesty
+
+- The code is AI-written and machine-verified, not human-audited. Do not use it in production without your own review.
+- Token, cost and commit figures are estimates from the run's own counters.
+- The OpenAPI specifications come from APIs.guru and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
