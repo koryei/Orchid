@@ -928,6 +928,9 @@ export class OrchidClient {
     let refreshed = false;
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${url.pathname}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -992,9 +995,10 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After") ?? "";
+    const seconds = /^\d+$/.test(header.trim()) ? Number(header) : 0;
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
   }
