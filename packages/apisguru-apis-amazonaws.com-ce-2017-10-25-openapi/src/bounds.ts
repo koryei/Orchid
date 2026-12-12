@@ -1,13 +1,17 @@
-import { UnsafeInputError } from "./security";
+/**
+ * Payload bounds for the MCP surface.
+ *
+ * The numeric limits come from @factory/core/guarded-input so every package in
+ * the factory bounds hostile input identically; the walk here additionally
+ * detects cycles and names the limit that was hit.
+ */
+import {
+  MAX_INPUT_DEPTH as MAX_PAYLOAD_DEPTH,
+  MAX_INPUT_NODES as MAX_PAYLOAD_NODES,
+  MAX_INPUT_STRING as MAX_STRING_LENGTH,
+} from "@factory/core/guarded-input";
 
-/** Maximum accepted nesting depth of a structured payload. */
-export const MAX_PAYLOAD_DEPTH = 32;
-
-/** Maximum accepted number of nodes in a structured payload. */
-export const MAX_PAYLOAD_NODES = 20_000;
-
-/** Maximum accepted length of any single string in a structured payload. */
-export const MAX_STRING_LENGTH = 65_536;
+export { MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_NODES, MAX_STRING_LENGTH };
 
 /** Keys that must never be copied from untrusted input. */
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
@@ -23,7 +27,7 @@ export function isForbiddenKey(key: string): boolean {
  * Iterative on purpose: a recursive walk would itself overflow the stack on the
  * hostile input it is meant to reject.
  *
- * @throws UnsafeInputError when a limit is exceeded or a cycle is found.
+ * @throws Error when a limit is exceeded or a cycle is found.
  */
 export function assertBoundedPayload(value: unknown): void {
   const ancestors = new Set<object>();
@@ -44,15 +48,15 @@ export function assertBoundedPayload(value: unknown): void {
       continue;
     }
     if (frame.depth > MAX_PAYLOAD_DEPTH) {
-      throw new UnsafeInputError(`Payload nesting exceeds ${MAX_PAYLOAD_DEPTH} levels`);
+      throw new Error(`Payload nesting exceeds ${MAX_PAYLOAD_DEPTH} levels`);
     }
     nodes += 1;
     if (nodes > MAX_PAYLOAD_NODES) {
-      throw new UnsafeInputError(`Payload exceeds ${MAX_PAYLOAD_NODES} nodes`);
+      throw new Error(`Payload exceeds ${MAX_PAYLOAD_NODES} nodes`);
     }
     if (typeof node === "string") {
       if (node.length > MAX_STRING_LENGTH) {
-        throw new UnsafeInputError(`Payload contains a string longer than ${MAX_STRING_LENGTH}`);
+        throw new Error(`Payload contains a string longer than ${MAX_STRING_LENGTH}`);
       }
       continue;
     }
@@ -60,7 +64,7 @@ export function assertBoundedPayload(value: unknown): void {
       continue;
     }
     if (ancestors.has(node)) {
-      throw new UnsafeInputError("Payload contains a cyclic reference");
+      throw new Error("Payload contains a cyclic reference");
     }
     ancestors.add(node);
     stack.push({ node, depth: frame.depth, leaving: true });
