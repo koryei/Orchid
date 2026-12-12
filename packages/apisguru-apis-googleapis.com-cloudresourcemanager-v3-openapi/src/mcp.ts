@@ -15,6 +15,7 @@ import {
   type TestIamPermissionsRequest,
   type UndeleteProjectRequest,
 } from "./client";
+import { assertSafeInput, redactCredentials } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -51,23 +52,37 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-cloudresourcemanager-v3-openapi";
 const SERVER_VERSION = "0.0.1";
 
+/** Upper bounds that keep hostile input from exhausting memory or the stack. */
+const MAX_ID = 1_024;
+const MAX_TEXT = 8_192;
+const MAX_ITEMS = 256;
+const MAX_INPUT_CHARS = 1_000_000;
+
+/** A resource identifier such as `tagValues/456`. */
+const id = (description: string): z.ZodString =>
+  z.string().min(1).max(MAX_ID).describe(description);
+
+/** Free-form but bounded text parameter. */
+const text = (description: string): z.ZodString =>
+  z.string().min(1).max(MAX_TEXT).describe(description);
+
 const commonShape = {
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format"),
-  accessToken: z.string().min(1).optional().describe("OAuth access token query parameter"),
+  accessToken: text("OAuth access token query parameter").optional(),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for response"),
-  callback: z.string().min(1).optional().describe("JSONP callback"),
-  fields: z.string().min(1).optional().describe("Partial response field selector"),
-  key: z.string().min(1).optional().describe("API key"),
-  oauthToken: z.string().min(1).optional().describe("OAuth 2.0 token for the current user"),
+  callback: text("JSONP callback").optional(),
+  fields: text("Partial response field selector").optional(),
+  key: text("API key").optional(),
+  oauthToken: text("OAuth 2.0 token for the current user").optional(),
   prettyPrint: z.boolean().optional().describe("Indent the response"),
-  quotaUser: z.string().min(1).optional().describe("Quota user identifier"),
-  uploadType: z.string().min(1).optional().describe("Legacy upload protocol"),
-  uploadProtocol: z.string().min(1).optional().describe("Upload protocol"),
+  quotaUser: text("Quota user identifier").optional(),
+  uploadType: text("Legacy upload protocol").optional(),
+  uploadProtocol: text("Upload protocol").optional(),
 };
 
 const pagingShape = {
-  pageSize: z.number().int().min(0).optional().describe("Maximum number of items to return"),
-  pageToken: z.string().min(1).optional().describe("Token from a previous list call"),
+  pageSize: z.number().int().min(0).max(1_000).optional().describe("Maximum number of items to return"),
+  pageToken: text("Token from a previous list call").optional(),
 };
 
 const validateOnlyShape = {
@@ -76,85 +91,81 @@ const validateOnlyShape = {
 
 const folderBody = z
   .object({
-    displayName: z.string().min(1).optional().describe("Folder display name"),
-    parent: z.string().min(1).optional().describe("Resource name of the folder's parent"),
+    displayName: text("Folder display name").optional(),
+    parent: id("Resource name of the folder's parent").optional(),
   })
   .strict();
 
 const lienBody = z
   .object({
-    name: z.string().min(1).optional().describe("Identifier of the Lien, e.g. liens/1234abcd"),
-    origin: z.string().min(1).optional().describe("Origin of the Lien"),
-    parent: z.string().min(1).optional().describe("Resource the Lien is attached to"),
-    reason: z.string().min(1).optional().describe("Why the action cannot be performed"),
-    restrictions: z.array(z.string().min(1)).optional().describe("IAM permissions blocked"),
+    name: id("Identifier of the Lien, e.g. liens/1234abcd").optional(),
+    origin: text("Origin of the Lien").optional(),
+    parent: id("Resource the Lien is attached to").optional(),
+    reason: text("Why the action cannot be performed").optional(),
+    restrictions: z.array(id("IAM permission blocked")).max(MAX_ITEMS).optional(),
   })
   .strict();
 
 const projectBody = z
   .object({
-    projectId: z.string().min(1).optional().describe("User-assigned project id"),
-    displayName: z.string().min(1).optional().describe("User-assigned display name"),
-    parent: z.string().min(1).optional().describe("Parent resource, e.g. folders/876"),
-    labels: z.record(z.string(), z.string()).optional().describe("Project labels"),
+    projectId: id("User-assigned project id").optional(),
+    displayName: text("User-assigned display name").optional(),
+    parent: id("Parent resource, e.g. folders/876").optional(),
+    labels: z.record(id("Label key"), text("Label value")).optional(),
   })
   .strict();
 
 const tagBindingBody = z
   .object({
-    name: z.string().min(1).optional().describe("TagBinding resource name"),
-    parent: z.string().min(1).optional().describe("Full resource name of the bound resource"),
-    tagValue: z.string().min(1).optional().describe("TagValue, e.g. tagValues/456"),
-    tagValueNamespacedName: z
-      .string()
-      .min(1)
-      .optional()
-      .describe("Namespaced TagValue name {parent_id}/{key}/{value}"),
+    name: id("TagBinding resource name").optional(),
+    parent: id("Full resource name of the bound resource").optional(),
+    tagValue: id("TagValue, e.g. tagValues/456").optional(),
+    tagValueNamespacedName: id("Namespaced TagValue name {parent_id}/{key}/{value}").optional(),
   })
   .strict();
 
 const tagKeyBody = z
   .object({
-    name: z.string().min(1).optional().describe("Resource name tagKeys/{id}"),
-    parent: z.string().min(1).optional().describe("Parent organization or project"),
-    shortName: z.string().min(1).optional().describe("User friendly short name"),
-    description: z.string().optional().describe("Description of the TagKey"),
-    etag: z.string().optional().describe("Entity tag for optimistic concurrency"),
+    name: id("Resource name tagKeys/{id}").optional(),
+    parent: id("Parent organization or project").optional(),
+    shortName: text("User friendly short name").optional(),
+    description: text("Description of the TagKey").optional(),
+    etag: text("Entity tag for optimistic concurrency").optional(),
     purpose: z
       .enum(["PURPOSE_UNSPECIFIED", "GCE_FIREWALL", "DATA_GOVERNANCE"])
       .optional()
       .describe("Purpose of the TagKey"),
-    purposeData: z.record(z.string(), z.string()).optional().describe("Purpose specific data"),
+    purposeData: z.record(id("Purpose data key"), text("Purpose data value")).optional(),
   })
   .strict();
 
 const tagValueBody = z
   .object({
-    name: z.string().min(1).optional().describe("Resource name tagValues/{id}"),
-    parent: z.string().min(1).optional().describe("Parent TagKey, e.g. tagKeys/123"),
-    shortName: z.string().min(1).optional().describe("User assigned short name"),
-    description: z.string().optional().describe("Description of the TagValue"),
-    etag: z.string().optional().describe("Entity tag for optimistic concurrency"),
+    name: id("Resource name tagValues/{id}").optional(),
+    parent: id("Parent TagKey, e.g. tagKeys/123").optional(),
+    shortName: text("User assigned short name").optional(),
+    description: text("Description of the TagValue").optional(),
+    etag: text("Entity tag for optimistic concurrency").optional(),
   })
   .strict();
 
 const tagHoldBody = z
   .object({
-    holder: z.string().min(1).optional().describe("Resource where the TagValue is used"),
-    origin: z.string().min(1).optional().describe("Human readable origin of the request"),
-    helpLink: z.string().min(1).optional().describe("URL explaining how to remove the hold"),
+    holder: id("Resource where the TagValue is used").optional(),
+    origin: text("Human readable origin of the request").optional(),
+    helpLink: text("URL explaining how to remove the hold").optional(),
   })
   .strict();
 
 const moveProjectBody = z
   .object({
-    destinationParent: z.string().min(1).optional().describe("New parent of the project"),
+    destinationParent: id("New parent of the project").optional(),
   })
   .strict();
 
 const undeleteProjectBody = z
   .object({
-    name: z.string().min(1).optional().describe("Resource name of the project"),
+    name: id("Resource name of the project").optional(),
   })
   .strict();
 
@@ -162,7 +173,7 @@ const getIamPolicyBody = z
   .object({
     options: z
       .object({
-        requestedPolicyVersion: z.number().int().min(0).optional().describe("Policy version"),
+        requestedPolicyVersion: z.number().int().min(0).max(100).optional(),
       })
       .strict()
       .optional()
@@ -172,23 +183,23 @@ const getIamPolicyBody = z
 
 const policyBody = z
   .object({
-    auditConfigs: z.array(z.unknown()).optional().describe("Cloud audit logging configuration"),
-    bindings: z.array(z.unknown()).optional().describe("Role to principal bindings"),
-    etag: z.string().optional().describe("Optimistic concurrency token"),
-    version: z.number().int().min(0).optional().describe("Policy format version"),
+    auditConfigs: z.array(z.unknown()).max(MAX_ITEMS).optional(),
+    bindings: z.array(z.unknown()).max(MAX_ITEMS).optional(),
+    etag: text("Optimistic concurrency token").optional(),
+    version: z.number().int().min(0).max(100).optional(),
   })
   .strict();
 
 const setIamPolicyBody = z
   .object({
     policy: policyBody.optional().describe("Complete policy to be applied"),
-    updateMask: z.string().optional().describe("Fields of the policy to modify"),
+    updateMask: text("Fields of the policy to modify").optional(),
   })
   .strict();
 
 const testIamPermissionsBody = z
   .object({
-    permissions: z.array(z.string().min(1)).optional().describe("Permissions to check"),
+    permissions: z.array(id("Permission to check")).max(MAX_ITEMS).optional(),
   })
   .strict();
 
@@ -198,12 +209,26 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactCredentials(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
+}
+
+/** Refuse oversized input before a schema ever inspects it. */
+function assertBounded(input: unknown): void {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    throw new Error("Input is not serializable");
+  }
+  if (serialized.length > MAX_INPUT_CHARS) {
+    throw new Error("Input too large");
+  }
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -213,7 +238,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input ?? {});
+    const candidate: unknown = input ?? {};
+    assertSafeInput(candidate);
+    assertBounded(candidate);
+    parsed = schema.parse(candidate);
   } catch (error) {
     return errorResult(error);
   }
@@ -228,7 +256,7 @@ const effectiveTagsListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Full resource name, e.g. //cloudresourcemanager.googleapis.com/projects/123"),
+    parent: id("Full resource name, e.g. //cloudresourcemanager.googleapis.com/projects/123").optional(),
   })
   .strict();
 
@@ -236,7 +264,7 @@ const foldersListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Parent resource, e.g. organizations/123"),
+    parent: id("Parent resource, e.g. organizations/123").optional(),
     showDeleted: z.boolean().optional().describe("Include DELETE_REQUESTED folders"),
   })
   .strict();
@@ -247,7 +275,7 @@ const foldersSearchSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    query: z.string().min(1).optional().describe("Search expression, e.g. displayName=Test*"),
+    query: text("Search expression, e.g. displayName=Test*").optional(),
   })
   .strict();
 
@@ -255,7 +283,7 @@ const liensListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Resource the Liens are attached to, e.g. projects/1234"),
+    parent: id("Resource the Liens are attached to, e.g. projects/1234").optional(),
   })
   .strict();
 
@@ -265,7 +293,7 @@ const organizationsSearchSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    query: z.string().min(1).optional().describe("Search expression, e.g. domain:google.com"),
+    query: text("Search expression, e.g. domain:google.com").optional(),
   })
   .strict();
 
@@ -273,7 +301,7 @@ const projectsListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Parent resource, e.g. folders/123"),
+    parent: id("Parent resource, e.g. folders/123").optional(),
     showDeleted: z.boolean().optional().describe("Include DELETE_REQUESTED projects"),
   })
   .strict();
@@ -284,7 +312,7 @@ const projectsSearchSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    query: z.string().min(1).optional().describe("Search expression, e.g. name:how*"),
+    query: text("Search expression, e.g. name:how*").optional(),
   })
   .strict();
 
@@ -292,7 +320,7 @@ const tagBindingsListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Full resource name of the resource"),
+    parent: id("Full resource name of the resource").optional(),
   })
   .strict();
 
@@ -304,7 +332,7 @@ const tagKeysListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Parent of the TagKeys, e.g. organizations/123"),
+    parent: id("Parent of the TagKeys, e.g. organizations/123").optional(),
   })
   .strict();
 
@@ -315,7 +343,7 @@ const tagKeysCreateSchema = z
 const tagKeysGetNamespacedSchema = z
   .object({
     ...commonShape,
-    name: z.string().min(1).optional().describe("Namespaced key name {parentId}/{keyShort}"),
+    name: id("Namespaced key name {parentId}/{keyShort}").optional(),
   })
   .strict();
 
@@ -323,7 +351,7 @@ const tagValuesListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).optional().describe("Parent TagKey or TagValue, e.g. tagKeys/123"),
+    parent: id("Parent TagKey or TagValue, e.g. tagKeys/123").optional(),
   })
   .strict();
 
@@ -334,7 +362,7 @@ const tagValuesCreateSchema = z
 const tagValuesGetNamespacedSchema = z
   .object({
     ...commonShape,
-    name: z.string().min(1).optional().describe("Namespaced value name {parentId}/{key}/{value}"),
+    name: id("Namespaced value name {parentId}/{key}/{value}").optional(),
   })
   .strict();
 
@@ -342,14 +370,14 @@ const tagHoldsDeleteSchema = z
   .object({
     ...commonShape,
     ...validateOnlyShape,
-    name: z.string().min(1).describe("TagHold name tagValues/{id}/tagHolds/{id}"),
+    name: id("TagHold name tagValues/{id}/tagHolds/{id}"),
   })
   .strict();
 
 const tagValuesGetSchema = z
   .object({
     ...commonShape,
-    name: z.string().min(1).describe("TagValue name, e.g. tagValues/456"),
+    name: id("TagValue name, e.g. tagValues/456"),
   })
   .strict();
 
@@ -357,8 +385,8 @@ const tagValuesPatchSchema = z
   .object({
     ...commonShape,
     ...validateOnlyShape,
-    name: z.string().min(1).describe("TagValue name, e.g. tagValues/456"),
-    updateMask: z.string().min(1).optional().describe("Fields to update"),
+    name: id("TagValue name, e.g. tagValues/456"),
+    updateMask: text("Fields to update").optional(),
     body: tagValueBody,
   })
   .strict();
@@ -366,7 +394,7 @@ const tagValuesPatchSchema = z
 const projectsMoveSchema = z
   .object({
     ...commonShape,
-    name: z.string().min(1).describe("Project name, e.g. projects/415104041262"),
+    name: id("Project name, e.g. projects/415104041262"),
     body: moveProjectBody,
   })
   .strict();
@@ -374,7 +402,7 @@ const projectsMoveSchema = z
 const projectsUndeleteSchema = z
   .object({
     ...commonShape,
-    name: z.string().min(1).describe("Project name, e.g. projects/415104041262"),
+    name: id("Project name, e.g. projects/415104041262"),
     body: undeleteProjectBody.optional(),
   })
   .strict();
@@ -383,8 +411,8 @@ const tagHoldsListSchema = z
   .object({
     ...commonShape,
     ...pagingShape,
-    parent: z.string().min(1).describe("Parent TagValue, e.g. tagValues/123"),
-    filter: z.string().min(1).optional().describe("AIP-160 filter expression"),
+    parent: id("Parent TagValue, e.g. tagValues/123"),
+    filter: text("AIP-160 filter expression").optional(),
   })
   .strict();
 
@@ -392,7 +420,7 @@ const tagHoldsCreateSchema = z
   .object({
     ...commonShape,
     ...validateOnlyShape,
-    parent: z.string().min(1).describe("Parent TagValue, e.g. tagValues/123"),
+    parent: id("Parent TagValue, e.g. tagValues/123"),
     body: tagHoldBody,
   })
   .strict();
@@ -400,7 +428,7 @@ const tagHoldsCreateSchema = z
 const tagValuesGetIamPolicySchema = z
   .object({
     ...commonShape,
-    resource: z.string().min(1).describe("Resource name, e.g. tagValues/1234"),
+    resource: id("Resource name, e.g. tagValues/1234"),
     body: getIamPolicyBody.optional(),
   })
   .strict();
@@ -408,7 +436,7 @@ const tagValuesGetIamPolicySchema = z
 const tagValuesSetIamPolicySchema = z
   .object({
     ...commonShape,
-    resource: z.string().min(1).describe("Resource name, e.g. tagValues/1234"),
+    resource: id("Resource name, e.g. tagValues/1234"),
     body: setIamPolicyBody,
   })
   .strict();
@@ -416,7 +444,7 @@ const tagValuesSetIamPolicySchema = z
 const tagValuesTestIamPermissionsSchema = z
   .object({
     ...commonShape,
-    resource: z.string().min(1).describe("Resource name, e.g. tagValues/1234"),
+    resource: id("Resource name, e.g. tagValues/1234"),
     body: testIamPermissionsBody,
   })
   .strict();

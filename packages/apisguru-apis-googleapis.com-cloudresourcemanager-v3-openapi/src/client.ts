@@ -5,6 +5,15 @@
  */
 
 import { CALL_FIELDS } from "./_fields";
+import {
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathValue,
+  isDangerousKey,
+  parseUntrustedJson,
+  redactSecret,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -371,13 +380,6 @@ function isRetryable(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -389,7 +391,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return parseUntrustedJson(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -398,16 +400,20 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function encodePathValue(value: string): string {
+function encodePathValue(value: string, label: string): string {
+  assertSafePathValue(value, label);
   return value
     .split("/")
-    .map((segment) => {
-      if (segment === "." || segment === "..") {
-        throw new Error("Invalid path segment");
-      }
-      return encodeURIComponent(segment);
-    })
+    .map((segment) => encodeURIComponent(segment))
     .join("/");
+}
+
+function safeQueryValue(value: QueryValue): string {
+  const text = String(value);
+  if (/[\r\n\0]/.test(text)) {
+    throw new Error("Invalid control character in query parameter");
+  }
+  return text;
 }
 
 /** Parameters of `GET /v3/effectiveTags`. */
@@ -564,6 +570,9 @@ export interface TagValuesTestIamPermissionsParams extends GoogleCommonParams {
   resource: string;
 }
 
+const hasOwn = (target: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(target, key);
+
 /**
  * Typed client for the Cloud Resource Manager API (v3).
  *
@@ -597,25 +606,31 @@ export class OrchidClient {
     query?: Record<string, QueryValue>
   ): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseOrigin = assertSafeBaseUrl(base);
     const expanded = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      if (isDangerousKey(key) || !hasOwn(pathParams, key)) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodePathValue(value);
+      return encodePathValue(value, key);
     });
     const relative = expanded.startsWith("/") ? expanded : `/${expanded}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isDangerousKey(key)) {
+        throw new Error(`Forbidden query parameter: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryValue(value));
       }
     }
     return url;
@@ -858,6 +873,11 @@ export class OrchidClient {
     return this.send("POST", TEST_IAM_PERMISSIONS, params, body, options);
   }
 
+  /** Redact the bearer token from any message before it leaves the SDK. */
+  private redact(message: string): string {
+    return redactSecret(message, this.token);
+  }
+
   /**
    * Execute one operation.
    *
@@ -876,6 +896,9 @@ export class OrchidClient {
     const query: Record<string, QueryValue> = {};
 
     for (const [key, value] of Object.entries(params as Record<string, QueryValue>)) {
+      if (isDangerousKey(key)) {
+        throw new Error(`Forbidden parameter name: ${key}`);
+      }
       if (path.includes(`{${key}}`)) {
         if (value !== undefined) {
           pathParams[key] = String(value);
@@ -896,11 +919,12 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          assertSafeHeaderName(key);
+          headers.set(key, assertSafeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${assertSafeHeaderValue(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -919,7 +943,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -929,6 +957,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -937,7 +968,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
