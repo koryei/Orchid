@@ -82,6 +82,7 @@ export {
   type StringInput,
   type StringToFileInput,
   type TextToSpeechInput,
+  type TokenProvider,
   type TranslateStringInput,
   type TrimStringInput,
   type VerifyHashInput,
