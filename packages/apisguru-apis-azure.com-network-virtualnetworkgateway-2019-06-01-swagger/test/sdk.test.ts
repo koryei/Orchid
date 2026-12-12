@@ -8,7 +8,7 @@ import {
   fillPath,
   type FetchLike,
 } from "../src/client";
-import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
+import { MCP_TOOLS, createMcpServer, createMcpTools, toolName } from "../src/mcp";
 
 interface Recorded {
   url: string;
@@ -23,11 +23,10 @@ function mockFetch(
   const calls: Recorded[] = [];
   const fetchImpl: FetchLike = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const headers = new Headers(init?.headers);
     calls.push({
       url: url.toString(),
       method: init?.method ?? "GET",
-      headers,
+      headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? init.body : undefined,
     });
     return handler(url, init, calls.length);
@@ -46,6 +45,8 @@ const SUB = "00000000-0000-0000-0000-000000000000";
 const RG = "rg1";
 const GATEWAY = "vpngw";
 const CONNECTION = "connS2S";
+const GATEWAY_PATH =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}";
 
 describe("SDK endpoint manifest", () => {
   test("covers all 32 OpenAPI operations with unique operationIds", () => {
@@ -54,17 +55,18 @@ describe("SDK endpoint manifest", () => {
     expect(ids.size).toBe(32);
     expect(SDK_ENDPOINTS.some((endpoint) => endpoint.operationId === "VirtualNetworkGateways_Reset")).toBe(true);
     expect(
-      SDK_ENDPOINTS.filter(
-        (endpoint) =>
-          endpoint.path ===
-          "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}"
-      ).map((endpoint) => endpoint.method)
+      SDK_ENDPOINTS.filter((endpoint) => endpoint.path === GATEWAY_PATH).map((endpoint) => endpoint.method)
     ).toEqual(["DELETE", "GET", "PATCH", "PUT"]);
   });
 
   test("fillPath substitutes and encodes path variables", () => {
     expect(fillPath("/a/{id}/b", { id: "x y" })).toBe("/a/x%20y/b");
     expect(() => fillPath("/a/{id}", {})).toThrow('Missing path parameter "id"');
+  });
+
+  test("tool names follow the snake_case convention", () => {
+    expect(toolName("VirtualNetworkGateways_GetBgpPeerStatus")).toBe("virtual_network_gateways_get_bgp_peer_status");
+    expect(toolName("VirtualNetworkGatewayConnections_List")).toBe("virtual_network_gateway_connections_list");
   });
 });
 
@@ -73,29 +75,28 @@ describe("AzureClient", () => {
     const payload = { value: [{ name: "conn1" }], nextLink: "next" };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = new AzureClient({ fetch, subscriptionId: SUB, token: "secret-token" });
-    const result = await client.listVirtualNetworkGatewayConnections({ resourceGroupName: RG });
+    const result = await client.invoke("VirtualNetworkGatewayConnections_List", { resourceGroupName: RG });
 
     expect(result).toEqual(payload);
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.origin).toBe("https://management.azure.com");
-    expect(url.pathname).toBe(
-      `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/connections`
-    );
+    expect(url.pathname).toBe(`/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/connections`);
     expect(url.searchParams.get("api-version")).toBe(DEFAULT_API_VERSION);
     expect(calls[0]?.method).toBe("GET");
     expect(calls[0]?.headers.get("Authorization")).toBe("Bearer secret-token");
     expect(calls[0]?.headers.get("Accept")).toBe("application/json");
   });
 
-  test("createOrUpdateVirtualNetworkGateway sends a JSON PUT body", async () => {
+  test("createOrUpdate sends a JSON PUT body", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: GATEWAY }, 201));
     const client = createClient({ fetch, subscriptionId: SUB });
     const body = { location: "centralus", properties: { gatewayType: "Vpn" } };
-    const created = await client.createOrUpdateVirtualNetworkGateway(
-      { resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY },
-      body
-    );
+    const created = await client.invoke<{ name?: string }>("VirtualNetworkGateways_CreateOrUpdate", {
+      resourceGroupName: RG,
+      virtualNetworkGatewayName: GATEWAY,
+      body,
+    });
 
     expect(created.name).toBe(GATEWAY);
     expect(calls[0]?.method).toBe("PUT");
@@ -107,11 +108,10 @@ describe("AzureClient", () => {
   test("getAdvertisedRoutes passes the peer query parameter", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [{ network: "10.0.0.0/16" }] }));
     const client = new AzureClient({ fetch, subscriptionId: SUB });
-    const routes = await client.getAdvertisedRoutes({
-      resourceGroupName: RG,
-      virtualNetworkGatewayName: GATEWAY,
-      peer: "10.1.2.3",
-    });
+    const routes = await client.invoke<{ value?: { network?: string }[] }>(
+      "VirtualNetworkGateways_GetAdvertisedRoutes",
+      { resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY, peer: "10.1.2.3" }
+    );
 
     expect(routes.value?.[0]?.network).toBe("10.0.0.0/16");
     expect(calls[0]?.method).toBe("POST");
@@ -120,11 +120,22 @@ describe("AzureClient", () => {
     expect(url.pathname.endsWith("/getAdvertisedRoutes")).toBe(true);
   });
 
+  test("optional query parameters are dropped when absent", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const client = new AzureClient({ fetch, subscriptionId: SUB });
+    await client.invoke("VirtualNetworkGateways_GetBgpPeerStatus", {
+      resourceGroupName: RG,
+      virtualNetworkGatewayName: GATEWAY,
+    });
+    expect(new URL(calls[0]?.url ?? "").searchParams.has("peer")).toBe(false);
+    expect(calls[0]?.method).toBe("POST");
+  });
+
   test("text responses are returned verbatim for supportedVpnDevices", async () => {
-    const xml = "<RpVpnDeviceList version=\"1.0\"></RpVpnDeviceList>";
+    const xml = '<RpVpnDeviceList version="1.0"></RpVpnDeviceList>';
     const { fetch } = mockFetch(() => new Response(xml, { status: 200 }));
     const client = new AzureClient({ fetch, subscriptionId: SUB });
-    const result = await client.supportedVpnDevices({
+    const result = await client.invoke<string>("VirtualNetworkGateways_SupportedVpnDevices", {
       resourceGroupName: RG,
       virtualNetworkGatewayName: GATEWAY,
     });
@@ -135,7 +146,7 @@ describe("AzureClient", () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new AzureClient({ fetch, subscriptionId: SUB });
     await expect(
-      client.deleteVirtualNetworkGatewayConnection({
+      client.invoke("VirtualNetworkGatewayConnections_Delete", {
         resourceGroupName: RG,
         virtualNetworkGatewayConnectionName: CONNECTION,
       })
@@ -148,7 +159,7 @@ describe("AzureClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ value: "key" })
     );
     const client = new AzureClient({ fetch, subscriptionId: SUB, baseDelayMs: 1, maxRetries: 2 });
-    const key = await client.getVirtualNetworkGatewayConnectionSharedKey({
+    const key = await client.invoke<{ value?: string }>("VirtualNetworkGatewayConnections_GetSharedKey", {
       resourceGroupName: RG,
       virtualNetworkGatewayConnectionName: CONNECTION,
     });
@@ -160,7 +171,10 @@ describe("AzureClient", () => {
     const { fetch, calls } = mockFetch(() => json({ message: "unavailable" }, 503));
     const client = new AzureClient({ fetch, subscriptionId: SUB, baseDelayMs: 1, maxRetries: 1 });
     const error = await client
-      .resetVpnClientSharedKey({ resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY })
+      .invoke("VirtualNetworkGateways_ResetVpnClientSharedKey", {
+        resourceGroupName: RG,
+        virtualNetworkGatewayName: GATEWAY,
+      })
       .catch((err: unknown) => err);
 
     expect(error instanceof ApiError).toBe(true);
@@ -175,7 +189,7 @@ describe("AzureClient", () => {
     const { fetch, calls } = mockFetch(() => json({ message: "missing" }, 404));
     const client = new AzureClient({ fetch, subscriptionId: SUB, maxRetries: 3 });
     await expect(
-      client.getLocalNetworkGateway({ resourceGroupName: RG, localNetworkGatewayName: "lgw" })
+      client.invoke("LocalNetworkGateways_Get", { resourceGroupName: RG, localNetworkGatewayName: "lgw" })
     ).rejects.toThrow("HTTP 404");
     expect(calls).toHaveLength(1);
   });
@@ -184,7 +198,7 @@ describe("AzureClient", () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new AzureClient({ fetch, subscriptionId: SUB, maxRetries: 0 });
     await expect(
-      client.getVirtualNetworkGateway({ resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY })
+      client.invoke("VirtualNetworkGateways_Get", { resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY })
     ).rejects.toThrow("Malformed JSON response");
   });
 
@@ -193,16 +207,22 @@ describe("AzureClient", () => {
     expect(() => client.buildUrl("/subscriptions")).toThrow("Unsupported protocol");
 
     const noSub = new AzureClient({ fetch: mockFetch(() => json({})).fetch });
-    return expect(noSub.listVirtualNetworkGateways({ resourceGroupName: RG })).rejects.toThrow(
+    return expect(noSub.invoke("VirtualNetworkGateways_List", { resourceGroupName: RG })).rejects.toThrow(
       'Missing path parameter "subscriptionId"'
     );
+  });
+
+  test("rejects an unknown operation id", async () => {
+    const { fetch } = mockFetch(() => json({}));
+    const client = new AzureClient({ fetch, subscriptionId: SUB });
+    await expect(client.invoke("VirtualNetworkGateways_Nope", {})).rejects.toThrow("Unknown operation");
   });
 
   test("rejects CRLF header injection", async () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new AzureClient({ fetch, subscriptionId: SUB, token: "abc\r\nX-Evil: 1" });
     await expect(
-      client.getVirtualNetworkGateway({ resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY })
+      client.invoke("VirtualNetworkGateways_Get", { resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY })
     ).rejects.toThrow("Invalid CRLF sequence in header value");
   });
 
@@ -215,7 +235,8 @@ describe("AzureClient", () => {
       });
     const client = new AzureClient({ fetch: fetchImpl, subscriptionId: SUB, maxRetries: 0 });
     await expect(
-      client.getVirtualNetworkGateway(
+      client.invoke(
+        "VirtualNetworkGateways_Get",
         { resourceGroupName: RG, virtualNetworkGatewayName: GATEWAY },
         { signal: controller.signal }
       )
@@ -236,12 +257,12 @@ describe("MCP server", () => {
     }
   });
 
-  test("connection_get handler executes the SDK call", async () => {
+  test("connection get handler executes the SDK call", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: CONNECTION }));
     const tools = createMcpTools(new AzureClient({ fetch, subscriptionId: SUB }));
-    const tool = tools.find((entry) => entry.name === "connection_get");
+    const tool = tools.find((entry) => entry.name === "virtual_network_gateway_connections_get");
     if (!tool) {
-      throw new Error("connection_get tool missing");
+      throw new Error("connection get tool missing");
     }
     const result = await tool.handler({ resourceGroupName: RG, virtualNetworkGatewayConnectionName: CONNECTION });
     expect(result.isError).toBeUndefined();
@@ -249,11 +270,12 @@ describe("MCP server", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("connection_reset_shared_key validates input before calling the API", async () => {
+  test("shared key reset validates input before calling the API", async () => {
     const { fetch, calls } = mockFetch(() => json({ keyLength: 128 }));
     const server = createMcpServer(new AzureClient({ fetch, subscriptionId: SUB }));
+    const name = "virtual_network_gateway_connections_reset_shared_key";
 
-    const invalid = await server.callTool("connection_reset_shared_key", {
+    const invalid = await server.callTool(name, {
       resourceGroupName: RG,
       virtualNetworkGatewayConnectionName: CONNECTION,
       body: { keyLength: 999 },
@@ -261,7 +283,7 @@ describe("MCP server", () => {
     expect(invalid.isError).toBe(true);
     expect(calls).toHaveLength(0);
 
-    const valid = await server.callTool("connection_reset_shared_key", {
+    const valid = await server.callTool(name, {
       resourceGroupName: RG,
       virtualNetworkGatewayConnectionName: CONNECTION,
       body: { keyLength: 128 },
@@ -276,7 +298,7 @@ describe("MCP server", () => {
   test("HTTP failures are reported as tool errors with status prefix", async () => {
     const { fetch } = mockFetch(() => json({ message: "unauthorized" }, 401));
     const server = createMcpServer(new AzureClient({ fetch, subscriptionId: SUB, maxRetries: 0 }));
-    const failure = await server.callTool("virtual_network_gateway_get", {
+    const failure = await server.callTool("virtual_network_gateways_get", {
       resourceGroupName: RG,
       virtualNetworkGatewayName: GATEWAY,
     });
@@ -291,5 +313,17 @@ describe("MCP server", () => {
     expect(result.isError).toBe(true);
     expect(server.listTools()).toHaveLength(32);
     expect(server.name).toBe("apisguru-apis-azure.com-network-virtualnetworkgateway-2019-06-01-swagger");
+  });
+
+  test("query parameters reach the request URL through a tool", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const server = createMcpServer(new AzureClient({ fetch, subscriptionId: SUB }));
+    const result = await server.callTool("virtual_network_gateways_reset", {
+      resourceGroupName: RG,
+      virtualNetworkGatewayName: GATEWAY,
+      gatewayVip: "10.0.0.1",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("gatewayVip")).toBe("10.0.0.1");
   });
 });
