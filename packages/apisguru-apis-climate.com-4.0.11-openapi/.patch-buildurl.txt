@@ -1,1 +1,1 @@
-See SECURITY.md for the hostile-input hardening notes.
+scratch notes: buildUrl fast path + cached tool listing

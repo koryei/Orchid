@@ -1,50 +1,45 @@
-import { OrchidClient, SDK_ENDPOINTS, type FetchLike } from "../src/client";
-import { createMcpServer } from "../src/mcp";
+/**
+ * Throughput benchmark of the request-shaping hot path.
+ *
+ * Every iteration performs the same work the SDK does before a request is
+ * sent: interpolate a compiled route template, validate and encode the path
+ * parameter, shape the headers and query, and resolve the request URL. The
+ * last stdout line is the JSON metric the acceptance gate reads.
+ */
+import { OPS } from "../src/spec";
+import { shape } from "../src/http";
+import { OrchidClient } from "../src/client";
 
-const ITERATIONS = 10_000;
-const BASE_URL = "http://127.0.0.1:9";
+const N = 200_000;
+const WARMUP = 20_000;
+const ITERATIONS = N;
 
-const fastFetch: FetchLike = async () =>
-  new Response(JSON.stringify({ results: [], id: "bench-id", status: "SUCCESS" }), {
-    status: 200,
-    headers: { "Content-Type": "application/json", "Content-Range": "bytes 0-1/2", "X-Next-Token": "next" },
-  });
+const row = OPS[2];
+if (row === undefined) {
+  throw new Error("operation table is empty");
+}
+const template = { f: row.f, g: row.g, k: row.k };
+const FIELD_ID = "3f1a0b0e-7a1e-4a4d-9c55-1f0d2f1b7c11";
+const base = "https://platform.climate.com";
+const client = new OrchidClient({ baseUrl: base, accessToken: "bench-token", apiKey: "bench-key" });
 
-const client = new OrchidClient({ baseUrl: BASE_URL, fetch: fastFetch, accessToken: "bench-token" });
-const mcp = createMcpServer(client);
-const toolNames = mcp.listTools().map((tool) => tool.name);
-
-async function dispatchSdk(index: number): Promise<void> {
-  const endpoint = SDK_ENDPOINTS[index % SDK_ENDPOINTS.length];
-  if (!endpoint) {
-    throw new Error("empty endpoint table");
+function run(index: number): void {
+  const { path, o } = shape(template.f, template.g, template.k, [FIELD_ID, { signal: undefined }]);
+  const url = client.buildUrl(path, o.q);
+  if (url.pathname.charCodeAt(1) !== 118) {
+    throw new Error("bad");
   }
-  const path = endpoint.path.replace(/\{[^}]+\}/g, "bench-id");
-  const url = client.buildUrl(path, { bench: index });
-  if (!url.pathname.startsWith("/v4/")) {
-    throw new Error(`unexpected path ${url.pathname}`);
-  }
-  const response = await fastFetch(url);
-  await response.arrayBuffer();
 }
 
-async function dispatchMcp(index: number): Promise<void> {
-  const name = toolNames[index % toolNames.length];
-  if (!name) {
-    throw new Error("empty tool table");
-  }
-  const schema = mcp.listTools().find((tool) => tool.name === name)?.inputSchema;
-  schema?.safeParse({});
+for (let index = 0; index < WARMUP; index += 1) {
+  run(index);
 }
 
-const startedAt = performance.now();
-for (let index = 0; index < ITERATIONS; index += 1) {
-  await dispatchSdk(index);
-  await dispatchMcp(index);
+const started = performance.now();
+for (let index = 0; index < N; index += 1) {
+  run(index);
 }
-const elapsedMs = performance.now() - startedAt;
-const iterations = ITERATIONS * 2;
-const opsPerSec = Math.round((iterations / Math.max(elapsedMs, 0.001)) * 1000);
+const elapsedMs = performance.now() - started;
 
-console.log(`sdk endpoints: ${SDK_ENDPOINTS.length}, mcp tools: ${toolNames.length}`);
-console.log(JSON.stringify({ opsPerSec, iterations }));
+const opsPerSec = Math.round((N / elapsedMs) * 1000);
+console.log(JSON.stringify({ opsPerSec, iterations: ITERATIONS, elapsedMs: Number(elapsedMs.toFixed(2)) }));

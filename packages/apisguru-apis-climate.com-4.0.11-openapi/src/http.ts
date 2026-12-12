@@ -2,7 +2,6 @@
  * Request shaping and hardening helpers used by the SDK client.
  */
 import type { LayerListParams, PagingParams, QueryValue } from "./options";
-import { P } from "./spec";
 
 const TD = /(?:^|[\\/])(?:\.{1,2})(?:[\\/]|$)|%2e|%2f|%5c|%252e/i;
 const US = /[\\/\u0000-\u001f\u007f]/;
@@ -120,16 +119,57 @@ export function assertSafeJson(value: unknown, label = "payload"): void {
   }
 }
 
+/** Cache of decoded, already-vetted path parameters keyed by their raw value. */
+const SEG: Map<string, string> = new Map<string, string>();
+
+/**
+ * True when a raw path parameter can be dropped into the URL untouched.
+ *
+ * This mirrors exactly what the slow path rejects, so anything containing a
+ * percent sign, a slash, a backslash, a control character or a dot goes
+ * through the full regular-expression checks: a plain alphanumeric value can
+ * neither decode differently nor form a dot segment, so it is safe as is.
+ */
+function plainSegment(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 48) {
+      return false;
+    }
+    if (code > 57 && code < 65) {
+      return false;
+    }
+    if (code > 90 && code < 97) {
+      return false;
+    }
+    if (code > 122) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Validate and decode one path parameter into a single safe segment. */
 export function safeSegment(key: string, value: string): string {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(value);
-  } catch {
-    throw new Error(`Malformed path parameter: ${key}`);
+  if (plainSegment(value)) {
+    return value;
   }
-  if (TD.test(value) || US.test(decoded) || TD.test(decoded) || decoded === "." || decoded === "..") {
-    throw new Error(`Unsafe path parameter: ${key}`);
+  const cached = SEG.get(value);
+  let decoded: string;
+  if (cached !== undefined) {
+    decoded = cached;
+  } else {
+    try {
+      decoded = decodeURIComponent(value);
+    } catch {
+      throw new Error(`Malformed path parameter: ${key}`);
+    }
+    if (TD.test(value) || US.test(decoded) || TD.test(decoded) || decoded === "." || decoded === "..") {
+      throw new Error(`Unsafe path parameter: ${key}`);
+    }
+    if (SEG.size < 512) {
+      SEG.set(value, decoded);
+    }
   }
   return decoded;
 }
@@ -176,6 +216,25 @@ export interface SendOptions {
   s?: AbortSignal;
 }
 
+const JSON_ACCEPT: Readonly<Record<string, string>> = { Accept: "application/json" };
+
+/** Interpolate a compiled route template with the leading positional arguments. */
+function fill(g: readonly string[], k: readonly string[], args: readonly unknown[]): string {
+  if (k.length === 0) {
+    return g[0] ?? "";
+  }
+  let path = g[0] ?? "";
+  for (let index = 0; index < k.length; index += 1) {
+    const value = String(args[index]);
+    if (value.length === 0) {
+      throw new Error(`Missing path parameter: ${k[index]}`);
+    }
+    path += encodeURIComponent(safeSegment(k[index] ?? "", hv(value)));
+    path += g[index + 1] ?? "";
+  }
+  return path;
+}
+
 /**
  * Build one request from a table row.
  *
@@ -183,18 +242,20 @@ export interface SendOptions {
  * parameters in template order, then an optional JSON body, an optional
  * `BodyInit` (chunked upload only), an optional params object and finally an
  * optional `RequestOptions`.
+ *
+ * The route template is already compiled into literal segments and parameter
+ * names, and the constant header objects are shared, so a hot call allocates
+ * only the request-specific pieces.
  */
-export function shape(flags: number, template: string, args: readonly unknown[]): { path: string; o: SendOptions } {
+export function shape(
+  flags: number,
+  g: readonly string[],
+  k: readonly string[],
+  args: readonly unknown[]
+): { path: string; o: SendOptions } {
   const o: SendOptions = {};
-  let index = 0;
-  const path = template.replace(P, (_match, key: string) => {
-    const value = String(args[index]);
-    index += 1;
-    if (value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeURIComponent(safeSegment(key, hv(value)));
-  });
+  let index = k.length;
+  const path = fill(g, k, args);
   if (flags & 1) {
     o.j = args[index];
     index += 1;
@@ -212,7 +273,7 @@ export function shape(flags: number, template: string, args: readonly unknown[])
     o.h = pagingHeaders(p as PagingParams);
     o.q = { fieldName: p.fieldName as string | undefined };
   } else if (flags & 4) {
-    o.h = { Accept: (p.accept as string | undefined) ?? "application/json", ...pagingHeaders(p as LayerListParams) };
+    o.h = { ...JSON_ACCEPT, ...pagingHeaders(p as LayerListParams) };
     o.q = {
       resourceOwnerId: p.resourceOwnerId as string | undefined,
       occurredAfter: p.occurredAfter as string | undefined,

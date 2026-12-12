@@ -18,10 +18,41 @@ export interface OperationRow {
   readonly m: string;
   readonly p: string;
   readonly f: number;
+  readonly g: readonly string[];
+  readonly k: readonly string[];
 }
 
-/** Matches one `{name}` path parameter of a route template. */
-export const P = /\{([^}]+)\}/g;
+/** One route template split into literal segments and parameter names. */
+export interface CompiledTemplate {
+  readonly g: readonly string[];
+  readonly k: readonly string[];
+}
+
+/**
+ * Split `/v4/uploads/{uploadId}/status` into the literal segments
+ * `["/v4/uploads/", "/status"]` and the parameter names `["uploadId"]`.
+ *
+ * The split happens once per route at module load, so a hot call only joins
+ * the pieces (no regular expression, no match array, no callback).
+ */
+export function compileTemplate(template: string): CompiledTemplate {
+  const g: string[] = [];
+  const k: string[] = [];
+  let start = 0;
+  let open = template.indexOf("{");
+  while (open >= 0) {
+    const close = template.indexOf("}", open + 1);
+    if (close < 0) {
+      break;
+    }
+    g.push(template.slice(start, open));
+    k.push(template.slice(open + 1, close));
+    start = close + 1;
+    open = template.indexOf("{", start);
+  }
+  g.push(template.slice(start));
+  return { g, k };
+}
 
 /**
  * Every operation of the OpenAPI document as one compact row:
@@ -67,10 +98,19 @@ const ROWS: readonly string[] = [
   "fetchUploadStatusById GET /uploads/{uploadId}/status 0",
 ];
 
-/** Parsed rows: name, method, path and flags. */
+/** Parsed rows: name, method, path, flags and the compiled route template. */
 export const OPS: readonly OperationRow[] = ROWS.map((row) => {
-  const [n, m, p, f] = row.split(" ");
-  return { n: n ?? "", m: m ?? "", p: `/v4${p ?? ""}`, f: Number(f ?? 0) };
+  const parts = row.split(" ");
+  const template = `/v4${parts[2] ?? ""}`;
+  const compiled = compileTemplate(template);
+  return {
+    n: parts[0] ?? "",
+    m: parts[1] ?? "",
+    p: template,
+    f: Number(parts[3] ?? 0),
+    g: compiled.g,
+    k: compiled.k,
+  };
 });
 
 /** 100% of the operations defined in the OpenAPI document. */

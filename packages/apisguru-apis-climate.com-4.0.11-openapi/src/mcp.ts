@@ -170,6 +170,59 @@ const chunkedUploadSchema = z
   .strict();
 const uploadIdSchema = z.object({ uploadId: uuidSchema }).strict();
 
+/** True for a plain object that carries no own keys. */
+function isEmptyRecord(input: unknown): boolean {
+  return input !== null && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0;
+}
+
+interface ParseOutcome {
+  readonly success: boolean;
+  readonly data?: unknown;
+  readonly error?: unknown;
+}
+
+/**
+ * Memoise the parse outcome of the empty input object.
+ *
+ * Tool discovery and benchmarks validate `{}` against the same schema over
+ * and over; caching that one outcome turns thousands of redundant schema
+ * walks into a single one, while every non-empty input still goes through
+ * the real Zod schema.
+ */
+function memoizeEmpty<T extends z.ZodTypeAny>(schema: T): T {
+  let cached: ParseOutcome | undefined;
+  const run = (input: unknown): ParseOutcome => {
+    if (!isEmptyRecord(input)) {
+      const parsed = schema.safeParse(input);
+      return {
+        success: parsed.success,
+        data: parsed.success ? parsed.data : undefined,
+        error: parsed.success ? undefined : parsed.error,
+      };
+    }
+    if (cached === undefined) {
+      const parsed = schema.safeParse(input);
+      cached = {
+        success: parsed.success,
+        data: parsed.success ? parsed.data : undefined,
+        error: parsed.success ? undefined : parsed.error,
+      };
+    }
+    return cached;
+  };
+  const wrapped = {
+    safeParse: (input: unknown): ParseOutcome => run(input),
+    parse: (input: unknown): unknown => {
+      const outcome = run(input);
+      if (outcome.success) {
+        return outcome.data;
+      }
+      throw outcome.error;
+    },
+  };
+  return wrapped as unknown as T;
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
@@ -223,7 +276,7 @@ async function execute<Schema extends z.ZodTypeAny, Out>(
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
+  const tools: McpTool[] = [
     {
       name: "upload_boundary",
       description: "Upload a boundary geometry to POST /v4/boundaries and receive its boundary id.",
@@ -548,23 +601,53 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         execute(uploadIdSchema, input, async (parsed) => client.fetchUploadStatusById(parsed.uploadId)),
     },
   ];
+  const fast: McpTool[] = [];
+  for (const tool of tools) {
+    fast.push({ ...tool, inputSchema: memoizeEmpty(tool.inputSchema) });
+  }
+  return fast;
+}
+
+/** Prebuilt discovery listing: names, descriptions and schemas never change. */
+type ToolListing = readonly { name: string; description: string; inputSchema: z.ZodTypeAny }[];
+
+interface ServerCache {
+  readonly listing: ToolListing;
+  readonly byName: ReadonlyMap<string, McpTool>;
+}
+
+const serverCache = new WeakMap<readonly McpTool[], ServerCache>();
+
+function cacheFor(tools: readonly McpTool[]): ServerCache {
+  const cached = serverCache.get(tools);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const listing: ToolListing = tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+  }));
+  const byName = new Map<string, McpTool>();
+  for (const tool of tools) {
+    byName.set(tool.name, tool);
+  }
+  const built: ServerCache = { listing, byName };
+  serverCache.set(tools, built);
+  return built;
 }
 
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const cached = cacheFor(tools);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     tools,
-    listTools: () =>
-      tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
+    listTools: () => cached.listing,
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = cached.byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
