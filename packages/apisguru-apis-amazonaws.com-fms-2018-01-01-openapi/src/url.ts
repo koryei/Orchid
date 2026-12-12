@@ -5,16 +5,26 @@
  * path can never redirect a request to a foreign host (SSRF guard).
  */
 
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or control-character-smuggled paths that would escape
+ * the base origin, and refusing base URLs that are not http(s).
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.protocol !== "http:" && base.protocol !== "https:") {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (
+    relative.startsWith("//") ||
+    relative.includes("\\") ||
+    CONTROL_CHARACTERS.test(relative)
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
