@@ -25,6 +25,7 @@ export class SecurityError extends Error {
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const CRLF = /[\r\n]/;
 const DOT_SEGMENT = /(^|\/)\.\.?(\/|$)/;
+const UNSAFE_SEGMENT_CHARS = /[^A-Za-z0-9\-._~]/;
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "constructor"]);
 
 /** Reject CRLF and other control characters in an HTTP header value. */
@@ -55,6 +56,9 @@ function decodeOnce(value: string): string {
 export function sanitizePathSegment(name: string, value: string): string {
   if (value.length === 0) {
     throw new SecurityError("PATH_EMPTY", `Empty path parameter ${name}`);
+  }
+  if (!UNSAFE_SEGMENT_CHARS.test(value) && !value.includes("..")) {
+    return value;
   }
   if (CONTROL_CHARS.test(value)) {
     throw new SecurityError("PATH_CONTROL", `Control characters in path parameter ${name}`);

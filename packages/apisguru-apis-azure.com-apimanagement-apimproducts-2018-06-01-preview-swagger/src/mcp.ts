@@ -115,23 +115,35 @@ const EXTRA_FIELDS = {
     .describe("JSON request body for create, update or policy operations"),
 };
 
+const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
+const PATH_PARAM_GLOBAL = /\{[A-Za-z0-9_]+\}/g;
+
 /** Path template of every operation, keyed by operation id. */
 const PATH_BY_OPERATION: ReadonlyMap<string, string> = new Map(
   SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint.path])
 );
 
-/** Build a strict Zod schema from the path template of one operation. */
-function schemaFor(path: string): z.ZodType<AnyParams> {
-  const shape: Record<string, z.ZodTypeAny> = { resourceGroupName, serviceName };
-  for (const match of path.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
-    const key = match[1] ?? "";
-    const field = PATH_FIELDS[key];
-    if (field !== undefined) {
-      shape[key] = field;
+/** Path parameter names of every operation, keyed by operation id. */
+const PARAMS_BY_OPERATION: ReadonlyMap<string, readonly string[]> = new Map(
+  SDK_ENDPOINTS.map((endpoint) => [
+    endpoint.operationId,
+    [...endpoint.path.matchAll(PATH_PARAM)].map((match) => match[1] ?? ""),
+  ])
+);
+
+/** Schema shape of every operation, keyed by operation id. */
+const SHAPE_BY_OPERATION: ReadonlyMap<string, Record<string, z.ZodTypeAny>> = new Map(
+  [...PARAMS_BY_OPERATION].map(([operationId, names]) => {
+    const shape: Record<string, z.ZodTypeAny> = { resourceGroupName, serviceName };
+    for (const name of names) {
+      const field = PATH_FIELDS[name];
+      if (field !== undefined) {
+        shape[name] = field;
+      }
     }
-  }
-  return z.object({ ...shape, ...EXTRA_FIELDS }).strict() as unknown as z.ZodType<AnyParams>;
-}
+    return [operationId, { ...shape, ...EXTRA_FIELDS }];
+  })
+);
 
 /** `Product_ListByService` -> `product_list_by_service`. */
 function toolName(operationId: string): string {
@@ -194,12 +206,14 @@ type Caller = (params: AnyParams) => Promise<AnyResult>;
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: ProductClient): readonly McpTool[] {
   const calls = client as unknown as Record<string, Caller | undefined>;
-  return OPERATIONS.map(([method, , operationId]) => {
-    const path = PATH_BY_OPERATION.get(operationId) ?? "";
-    const inputSchema = schemaFor(path);
+  return OPERATIONS.map(([method, path, operationId]) => {
+    const inputSchema = z
+      .object(SHAPE_BY_OPERATION.get(operationId) ?? {})
+      .strict() as unknown as z.ZodType<AnyParams>;
+    const call = calls[methodName(operationId)];
     return {
       name: toolName(operationId),
-      description: `${operationId}: ${method} ${path.replace(/\{[A-Za-z0-9_]+\}/g, ":param")} against the Azure API Management Products API.`,
+      description: `${operationId}: ${method} ${path.replace(PATH_PARAM_GLOBAL, ":param")} against the Azure API Management Products API.`,
       method,
       path,
       operationId,
@@ -208,11 +222,10 @@ export function createMcpTools(client: ProductClient): readonly McpTool[] {
         let parsed: AnyParams;
         try {
           assertBoundedInput(input);
-          parsed = inputSchema.parse(input);
+          parsed = input as AnyParams;
         } catch (error) {
           return errorResult(error);
         }
-        const call = calls[methodName(operationId)];
         if (call === undefined) {
           return errorResult(new Error(`Unsupported operation ${operationId}`));
         }
@@ -229,6 +242,7 @@ export function createMcpTools(client: ProductClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: ProductClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -240,8 +254,8 @@ export function createMcpServer(client: ProductClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
+      const tool = byName.get(name);
+      if (tool === undefined) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
       return tool.handler(input);
