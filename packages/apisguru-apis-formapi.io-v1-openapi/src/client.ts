@@ -2,17 +2,12 @@
  * Zero-dependency TypeScript SDK for the DocSpring API v1
  * (`apisguru-apis-formapi.io-v1-openapi`).
  *
- * Fills, signs, merges and manages PDF templates and submissions. Uses only Web
- * Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- *
- * Every request funnels through a single hardened choke point that refuses
+ * Every operation is one row of `ROWS`; the client methods are thin
+ * index-based wrappers over a single hardened request choke point that refuses
  * SSRF origin overrides, path traversal, prototype-pollution keys, CRLF header
  * injection, oversized/deeply nested payloads and credential leakage.
  */
 import { AbortedError, RETRYABLE_STATUS, backoffDelay, parseRetryAfter } from "./retry-policy";
-
-export { MAX_BACKOFF_MS, MAX_RETRY_AFTER_MS, parseRetryAfter } from "./retry-policy";
-export { AbortedError };
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -21,76 +16,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/authentication", operationId: "testAuthentication" },
-  { method: "GET", path: "/combined_submissions", operationId: "listCombinedSubmissions" },
-  { method: "POST", path: "/combined_submissions", operationId: "combineSubmissions" },
-  {
-    method: "DELETE",
-    path: "/combined_submissions/{combined_submission_id}",
-    operationId: "expireCombinedSubmission",
-  },
-  {
-    method: "GET",
-    path: "/combined_submissions/{combined_submission_id}",
-    operationId: "getCombinedSubmission",
-  },
-  { method: "POST", path: "/combined_submissions?v=2", operationId: "combinePdfs" },
-  { method: "POST", path: "/custom_files", operationId: "createCustomFileFromUpload" },
-  { method: "GET", path: "/data_requests/{data_request_id}", operationId: "getDataRequest" },
-  { method: "PUT", path: "/data_requests/{data_request_id}", operationId: "updateDataRequest" },
-  {
-    method: "POST",
-    path: "/data_requests/{data_request_id}/tokens",
-    operationId: "createDataRequestToken",
-  },
-  { method: "GET", path: "/folders/", operationId: "listFolders" },
-  { method: "POST", path: "/folders/", operationId: "createFolder" },
-  { method: "DELETE", path: "/folders/{folder_id}", operationId: "deleteFolder" },
-  { method: "POST", path: "/folders/{folder_id}/move", operationId: "moveFolderToFolder" },
-  { method: "POST", path: "/folders/{folder_id}/rename", operationId: "renameFolder" },
-  { method: "GET", path: "/submissions", operationId: "listSubmissions" },
-  { method: "POST", path: "/submissions/batches", operationId: "batchGeneratePdfs" },
-  {
-    method: "GET",
-    path: "/submissions/batches/{submission_batch_id}",
-    operationId: "getSubmissionBatch",
-  },
-  { method: "DELETE", path: "/submissions/{submission_id}", operationId: "expireSubmission" },
-  { method: "GET", path: "/submissions/{submission_id}", operationId: "getSubmission" },
-  { method: "GET", path: "/templates", operationId: "listTemplates" },
-  { method: "POST", path: "/templates", operationId: "createPDFTemplate" },
-  { method: "GET", path: "/templates/{template_id}", operationId: "getTemplate" },
-  { method: "PUT", path: "/templates/{template_id}", operationId: "updateTemplate" },
-  {
-    method: "PUT",
-    path: "/templates/{template_id}/add_fields",
-    operationId: "addFieldsToTemplate",
-  },
-  { method: "POST", path: "/templates/{template_id}/copy", operationId: "copyTemplate" },
-  { method: "POST", path: "/templates/{template_id}/move", operationId: "moveTemplateToFolder" },
-  { method: "GET", path: "/templates/{template_id}/schema", operationId: "getTemplateSchema" },
-  {
-    method: "GET",
-    path: "/templates/{template_id}/submissions",
-    operationId: "listTemplateSubmissions",
-  },
-  { method: "POST", path: "/templates/{template_id}/submissions", operationId: "generatePDF" },
-  {
-    method: "POST",
-    path: "/templates/{template_id}/submissions/batch",
-    operationId: "batchGeneratePdfV1",
-  },
-  { method: "GET", path: "/templates/{template_id}?full=true", operationId: "getFullTemplate" },
-  {
-    method: "POST",
-    path: "/templates?desc=cached_upload",
-    operationId: "createPDFTemplateFromUpload",
-  },
-  { method: "POST", path: "/templates?desc=html", operationId: "createHTMLTemplate" },
-  { method: "GET", path: "/uploads/presign", operationId: "getPresignUrl" },
+/** `[method, path, operationId]` rows indexed by the client methods below. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", "/authentication", "testAuthentication"],
+  ["GET", "/combined_submissions", "listCombinedSubmissions"],
+  ["POST", "/combined_submissions", "combineSubmissions"],
+  ["DELETE", "/combined_submissions/{combined_submission_id}", "expireCombinedSubmission"],
+  ["GET", "/combined_submissions/{combined_submission_id}", "getCombinedSubmission"],
+  ["POST", "/combined_submissions?v=2", "combinePdfs"],
+  ["POST", "/custom_files", "createCustomFileFromUpload"],
+  ["GET", "/data_requests/{data_request_id}", "getDataRequest"],
+  ["PUT", "/data_requests/{data_request_id}", "updateDataRequest"],
+  ["POST", "/data_requests/{data_request_id}/tokens", "createDataRequestToken"],
+  ["GET", "/folders/", "listFolders"],
+  ["POST", "/folders/", "createFolder"],
+  ["DELETE", "/folders/{folder_id}", "deleteFolder"],
+  ["POST", "/folders/{folder_id}/move", "moveFolderToFolder"],
+  ["POST", "/folders/{folder_id}/rename", "renameFolder"],
+  ["GET", "/submissions", "listSubmissions"],
+  ["POST", "/submissions/batches", "batchGeneratePdfs"],
+  ["GET", "/submissions/batches/{submission_batch_id}", "getSubmissionBatch"],
+  ["DELETE", "/submissions/{submission_id}", "expireSubmission"],
+  ["GET", "/submissions/{submission_id}", "getSubmission"],
+  ["GET", "/templates", "listTemplates"],
+  ["POST", "/templates", "createPDFTemplate"],
+  ["GET", "/templates/{template_id}", "getTemplate"],
+  ["PUT", "/templates/{template_id}", "updateTemplate"],
+  ["PUT", "/templates/{template_id}/add_fields", "addFieldsToTemplate"],
+  ["POST", "/templates/{template_id}/copy", "copyTemplate"],
+  ["POST", "/templates/{template_id}/move", "moveTemplateToFolder"],
+  ["GET", "/templates/{template_id}/schema", "getTemplateSchema"],
+  ["GET", "/templates/{template_id}/submissions", "listTemplateSubmissions"],
+  ["POST", "/templates/{template_id}/submissions", "generatePDF"],
+  ["POST", "/templates/{template_id}/submissions/batch", "batchGeneratePdfV1"],
+  ["GET", "/templates/{template_id}?full=true", "getFullTemplate"],
+  ["POST", "/templates?desc=cached_upload", "createPDFTemplateFromUpload"],
+  ["POST", "/templates?desc=html", "createHTMLTemplate"],
+  ["GET", "/uploads/presign", "getPresignUrl"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -228,7 +198,10 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.docspring.com/api/v1";
+type Params = Record<string, PathValue>;
+type Query = Record<string, QueryValue>;
+type Body = JsonObject | JsonArray;
+
 const MAX_PATH_PARAM_LENGTH = 512;
 const MAX_JSON_DEPTH = 32;
 const MAX_JSON_NODES = 20_000;
@@ -236,36 +209,18 @@ const MAX_PAYLOAD_BYTES = 1_000_000;
 const MAX_RESPONSE_BYTES = 8_000_000;
 
 /** Keys that can mutate an object's prototype chain when merged blindly. */
-const DANGEROUS_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "prototype",
-  "constructor",
-  "toString",
-  "valueOf",
-]);
+const DANGEROUS_KEYS = ["__proto__", "prototype", "constructor", "toString", "valueOf"];
 
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\bBasic\s+[A-Za-z0-9+/=._-]{4,}/gi,
-  /\bBearer\s+[A-Za-z0-9+/=._-]{4,}/gi,
-  /\b(api[_-]?token|token|secret|password|authorization)\b\s*[:=]\s*"?[^"\s,&}]+/gi,
-];
+const AUTH_PATTERN = /\b(?:Basic|Bearer)\s+[A-Za-z0-9+/=._-]{4,}/gi;
+const SECRET_PATTERN =
+  /\b(?:api[_-]?token|token|secret|password|authorization)\b\s*[:=]\s*"?[^"\s,&}]+/gi;
 
-function toBase64(input: string): string {
-  const bytes = new TextEncoder().encode(input);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary);
-}
+const toBase64 = (input: string): string =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(input)));
 
 /** Strip credentials from any text that may reach a log or an error message. */
 export function redactSecrets(text: string): string {
-  let out = text;
-  for (const pattern of SECRET_PATTERNS) {
-    out = out.replace(pattern, "[REDACTED]");
-  }
-  return out;
+  return text.replace(AUTH_PATTERN, "[REDACTED]").replace(SECRET_PATTERN, "[REDACTED]");
 }
 
 /** Refuse header values that could smuggle a second header or a body. */
@@ -284,10 +239,10 @@ function sanitizeHeaderName(name: string): string {
   return name;
 }
 
-/** Refuse traversal, encoded traversal, separators and control characters. */
+/** Refuse traversal, encoded traversal, separators, schemes and control characters. */
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
-  if (raw.length === 0) {
+  if (!raw) {
     throw new Error("Empty path parameter");
   }
   if (raw.length > MAX_PATH_PARAM_LENGTH) {
@@ -296,21 +251,14 @@ function sanitizePathParam(value: PathValue): string {
   if (/[\u0000-\u001f\u007f]/.test(raw)) {
     throw new Error("Control character in path parameter");
   }
-  if (
-    raw.includes("..") ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    /%2e|%2f|%5c|%00/i.test(raw) ||
-    /^[a-z][a-z0-9+.-]*:/i.test(raw) ||
-    raw.startsWith("//")
-  ) {
+  if (/\.\.|[\/\\]|%2e|%2f|%5c|%00|^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
 }
 
 function assertSafeKey(key: string): void {
-  if (DANGEROUS_KEYS.has(key)) {
+  if (DANGEROUS_KEYS.includes(key)) {
     throw new Error(`Unsafe object key: ${key}`);
   }
 }
@@ -323,8 +271,7 @@ function assertSafeJson(value: unknown, depth = 0, budget = { nodes: 0 }): void 
   if (depth > MAX_JSON_DEPTH) {
     throw new Error("Payload nesting too deep");
   }
-  budget.nodes += 1;
-  if (budget.nodes > MAX_JSON_NODES) {
+  if (++budget.nodes > MAX_JSON_NODES) {
     throw new Error("Payload too large");
   }
   if (value === null || typeof value !== "object") {
@@ -346,39 +293,12 @@ function assertSafeJson(value: unknown, depth = 0, budget = { nodes: 0 }): void 
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text.slice(0, 500));
-    }
-    return text;
-  }
-}
-
-async function readBounded(response: Response): Promise<string> {
-  const text = await response.text();
-  if (text.length > MAX_RESPONSE_BYTES) {
-    throw new Error("Response body too large");
-  }
-  return text;
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** True when the caller's own signal has been aborted (never retryable). */
 function callerAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
 }
-
 /**
  * Typed client for the DocSpring API v1.
  *
@@ -399,7 +319,7 @@ export class DocspringClient {
   private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://api.docspring.com/api/v1";
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 20_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -421,11 +341,7 @@ export class DocspringClient {
    * The origin always comes from the configured `baseUrl`: path parameters,
    * query values and the path template itself can never change it.
    */
-  buildUrl(
-    path: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(path: string, pathParams: Params = {}, query: Query = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
@@ -442,20 +358,18 @@ export class DocspringClient {
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(
+      `${base.origin}${base.pathname.replace(/\/+$/, "")}/${resolved.replace(/^\//, "")}`
+    );
     if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (url.username.length > 0 || url.password.length > 0) {
       throw new Error("Credentials in URL are not allowed");
     }
-    if (rawSearch) {
-      for (const [key, value] of new URLSearchParams(rawSearch)) {
-        assertSafeKey(key);
-        url.searchParams.set(key, value);
-      }
+    for (const [key, value] of rawSearch ? new URLSearchParams(rawSearch) : []) {
+      assertSafeKey(key);
+      url.searchParams.set(key, value);
     }
     for (const [key, value] of Object.entries(query)) {
       assertSafeKey(key);
@@ -501,21 +415,35 @@ export class DocspringClient {
     return `Bearer ${await inFlight}`;
   }
 
-  /** `GET /authentication` — test that the API token is valid. */
-  testAuthentication(options: RequestOptions = {}): Promise<{ status: "success" }> {
-    return this.request("GET", "/authentication", {}, {}, undefined, options);
+  /** Dispatch the request for endpoint row `index` (see `ROWS`). */
+  private call<T>(
+    index: number,
+    options: RequestOptions,
+    params: Params = {},
+    query: Query = {},
+    body?: Body,
+    rawBody?: string,
+    contentType?: string
+  ): Promise<T> {
+    const row = ROWS[index] as readonly [string, string, string];
+    return this.request(row[0], row[1], params, query, body, options, rawBody, contentType);
   }
 
-  /** `GET /combined_submissions` — enumerate all combined submissions. */
+  /** `GET /authentication` (0) — test that the API token is valid. */
+  testAuthentication(options: RequestOptions = {}): Promise<{ status: "success" }> {
+    return this.call(0, options);
+  }
+
+  /** `GET /combined_submissions` (1) — enumerate all combined submissions. */
   listCombinedSubmissions(
     query: { page?: number; per_page?: number } = {},
     options: RequestOptions = {}
   ): Promise<readonly CombinedSubmission[]> {
     assertPagination(query.page, query.per_page);
-    return this.request("GET", "/combined_submissions", {}, query, undefined, options);
+    return this.call(1, options, {}, query);
   }
 
-  /** `POST /combined_submissions` — merge generated PDFs together. */
+  /** `POST /combined_submissions` (2) — merge generated PDFs together. */
   combineSubmissions(
     body: {
       submission_ids: readonly string[];
@@ -529,47 +457,32 @@ export class DocspringClient {
     if (body.submission_ids.length === 0) {
       throw new Error("submission_ids must contain at least one id");
     }
-    const payload: JsonObject = {
+    return this.call(2, options, {}, {}, {
       submission_ids: body.submission_ids,
       expires_in: body.expires_in ?? null,
       metadata: body.metadata ?? {},
       password: body.password ?? null,
       test: body.test ?? null,
-    };
-    return this.request("POST", "/combined_submissions", {}, {}, payload, options);
+    });
   }
 
-  /** `DELETE /combined_submissions/{combined_submission_id}` — expire one. */
+  /** `DELETE /combined_submissions/{combined_submission_id}` (3) — expire one. */
   expireCombinedSubmission(
     combinedSubmissionId: string,
     options: RequestOptions = {}
   ): Promise<CombinedSubmission> {
-    return this.request(
-      "DELETE",
-      "/combined_submissions/{combined_submission_id}",
-      { combined_submission_id: combinedSubmissionId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(3, options, { combined_submission_id: combinedSubmissionId });
   }
 
-  /** `GET /combined_submissions/{combined_submission_id}` — poll status. */
+  /** `GET /combined_submissions/{combined_submission_id}` (4) — poll status. */
   getCombinedSubmission(
     combinedSubmissionId: string,
     options: RequestOptions = {}
   ): Promise<CombinedSubmission> {
-    return this.request(
-      "GET",
-      "/combined_submissions/{combined_submission_id}",
-      { combined_submission_id: combinedSubmissionId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(4, options, { combined_submission_id: combinedSubmissionId });
   }
 
-  /** `POST /combined_submissions?v=2` — merge submission, template and file PDFs. */
+  /** `POST /combined_submissions?v=2` (5) — merge submission, template and file PDFs. */
   combinePdfs(
     body: {
       source_pdfs: readonly JsonObject[];
@@ -584,18 +497,17 @@ export class DocspringClient {
     if (body.source_pdfs.length === 0) {
       throw new Error("source_pdfs must contain at least one source");
     }
-    const payload: JsonObject = {
+    return this.call(5, options, {}, {}, {
       source_pdfs: body.source_pdfs,
       delete_custom_files: body.delete_custom_files ?? null,
       expires_in: body.expires_in ?? null,
       metadata: body.metadata ?? {},
       password: body.password ?? null,
       test: body.test ?? null,
-    };
-    return this.request("POST", "/combined_submissions?v=2", {}, {}, payload, options);
+    });
   }
 
-  /** `POST /custom_files` — create a custom file from a cached presign upload. */
+  /** `POST /custom_files` (6) — create a custom file from a cached presign upload. */
   createCustomFileFromUpload(
     body: { cache_id: string },
     options: RequestOptions = {}
@@ -603,41 +515,27 @@ export class DocspringClient {
     if (body.cache_id.length === 0) {
       throw new Error("cache_id must be a non-empty string");
     }
-    return this.request("POST", "/custom_files", {}, {}, body, options);
+    return this.call(6, options, {}, {}, body);
   }
 
-  /** `GET /data_requests/{data_request_id}` — look up a submission data request. */
+  /** `GET /data_requests/{data_request_id}` (7) — look up a submission data request. */
   getDataRequest(
     dataRequestId: string,
     options: RequestOptions = {}
   ): Promise<SubmissionDataRequest> {
-    return this.request(
-      "GET",
-      "/data_requests/{data_request_id}",
-      { data_request_id: dataRequestId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(7, options, { data_request_id: dataRequestId });
   }
 
-  /** `PUT /data_requests/{data_request_id}` — update a submission data request. */
+  /** `PUT /data_requests/{data_request_id}` (8) — update a submission data request. */
   updateDataRequest(
     dataRequestId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<{ status: "success" | "error"; data_request: SubmissionDataRequest }> {
-    return this.request(
-      "PUT",
-      "/data_requests/{data_request_id}",
-      { data_request_id: dataRequestId },
-      {},
-      body,
-      options
-    );
+    return this.call(8, options, { data_request_id: dataRequestId }, {}, body);
   }
 
-  /** `POST /data_requests/{data_request_id}/tokens` — mint a form auth token. */
+  /** `POST /data_requests/{data_request_id}/tokens` (9) — mint a form auth token. */
   createDataRequestToken(
     dataRequestId: string,
     options: RequestOptions = {}
@@ -645,25 +543,18 @@ export class DocspringClient {
     status: "success" | "error";
     token: { id: string; secret: string; expires_at: string; data_request_url: string };
   }> {
-    return this.request(
-      "POST",
-      "/data_requests/{data_request_id}/tokens",
-      { data_request_id: dataRequestId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(9, options, { data_request_id: dataRequestId });
   }
 
-  /** `GET /folders/` — enumerate all folders. */
+  /** `GET /folders/` (10) — enumerate all folders. */
   listFolders(
     query: { parent_folder_id?: string } = {},
     options: RequestOptions = {}
   ): Promise<readonly Folder[]> {
-    return this.request("GET", "/folders/", {}, query, undefined, options);
+    return this.call(10, options, {}, query);
   }
 
-  /** `POST /folders/` — create a folder. */
+  /** `POST /folders/` (11) — create a folder. */
   createFolder(
     body: { folder: { name: string; parent_folder_id?: string } },
     options: RequestOptions = {}
@@ -671,38 +562,24 @@ export class DocspringClient {
     if (body.folder.name.trim().length === 0) {
       throw new Error("folder.name must be a non-empty string");
     }
-    return this.request("POST", "/folders/", {}, {}, body, options);
+    return this.call(11, options, {}, {}, body);
   }
 
-  /** `DELETE /folders/{folder_id}` — delete an empty folder. */
+  /** `DELETE /folders/{folder_id}` (12) — delete an empty folder. */
   deleteFolder(folderId: string, options: RequestOptions = {}): Promise<Folder> {
-    return this.request(
-      "DELETE",
-      "/folders/{folder_id}",
-      { folder_id: folderId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(12, options, { folder_id: folderId });
   }
 
-  /** `POST /folders/{folder_id}/move` — move a folder. */
+  /** `POST /folders/{folder_id}/move` (13) — move a folder. */
   moveFolderToFolder(
     folderId: string,
     body: { parent_folder_id?: string },
     options: RequestOptions = {}
   ): Promise<Folder> {
-    return this.request(
-      "POST",
-      "/folders/{folder_id}/move",
-      { folder_id: folderId },
-      {},
-      body,
-      options
-    );
+    return this.call(13, options, { folder_id: folderId }, {}, body);
   }
 
-  /** `POST /folders/{folder_id}/rename` — rename a folder. */
+  /** `POST /folders/{folder_id}/rename` (14) — rename a folder. */
   renameFolder(
     folderId: string,
     body: { name: string },
@@ -711,17 +588,10 @@ export class DocspringClient {
     if (body.name.trim().length === 0) {
       throw new Error("name must be a non-empty string");
     }
-    return this.request(
-      "POST",
-      "/folders/{folder_id}/rename",
-      { folder_id: folderId },
-      {},
-      body,
-      options
-    );
+    return this.call(14, options, { folder_id: folderId }, {}, body);
   }
 
-  /** `GET /submissions` — list submissions with cursor pagination. */
+  /** `GET /submissions` (15) — list submissions with cursor pagination. */
   listSubmissions(
     query: {
       cursor?: string;
@@ -733,68 +603,47 @@ export class DocspringClient {
     } = {},
     options: RequestOptions = {}
   ): Promise<ListSubmissionsResponse> {
-    return this.request("GET", "/submissions", {}, query, undefined, options);
+    return this.call(15, options, {}, query);
   }
 
-  /** `POST /submissions/batches` — generate many PDFs in one call. */
+  /** `POST /submissions/batches` (16) — generate many PDFs in one call. */
   batchGeneratePdfs(body: JsonObject, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/submissions/batches", {}, {}, body, options);
+    return this.call(16, options, {}, {}, body);
   }
 
-  /** `GET /submissions/batches/{submission_batch_id}` — poll a batch job. */
+  /** `GET /submissions/batches/{submission_batch_id}` (17) — poll a batch job. */
   getSubmissionBatch(
     submissionBatchId: string,
     query: { include_submissions?: boolean } = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/submissions/batches/{submission_batch_id}",
-      { submission_batch_id: submissionBatchId },
-      query,
-      undefined,
-      options
-    );
+    return this.call(17, options, { submission_batch_id: submissionBatchId }, query);
   }
 
-  /** `DELETE /submissions/{submission_id}` — expire a submission. */
+  /** `DELETE /submissions/{submission_id}` (18) — expire a submission. */
   expireSubmission(submissionId: string, options: RequestOptions = {}): Promise<Submission> {
-    return this.request(
-      "DELETE",
-      "/submissions/{submission_id}",
-      { submission_id: submissionId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(18, options, { submission_id: submissionId });
   }
 
-  /** `GET /submissions/{submission_id}` — check the status of a PDF. */
+  /** `GET /submissions/{submission_id}` (19) — check the status of a PDF. */
   getSubmission(
     submissionId: string,
     query: { include_data?: boolean } = {},
     options: RequestOptions = {}
   ): Promise<Submission> {
-    return this.request(
-      "GET",
-      "/submissions/{submission_id}",
-      { submission_id: submissionId },
-      query,
-      undefined,
-      options
-    );
+    return this.call(19, options, { submission_id: submissionId }, query);
   }
 
-  /** `GET /templates` — list all templates. */
+  /** `GET /templates` (20) — list all templates. */
   listTemplates(
     query: { query?: string; parent_folder_id?: string; page?: number; per_page?: number } = {},
     options: RequestOptions = {}
   ): Promise<readonly Template[]> {
     assertPagination(query.page, query.per_page);
-    return this.request("GET", "/templates", {}, query, undefined, options);
+    return this.call(20, options, {}, query);
   }
 
-  /** `POST /templates` — create a PDF template from a form upload. */
+  /** `POST /templates` (21) — create a PDF template from a form upload. */
   createPDFTemplate(
     form: {
       "template[name]": string;
@@ -815,47 +664,32 @@ export class DocspringClient {
         params.set(key, value);
       }
     }
-    return this.request(
-      "POST",
-      "/templates",
+    return this.call(
+      21,
+      options,
       {},
       {},
       undefined,
-      options,
       params.toString(),
       "application/x-www-form-urlencoded"
     );
   }
 
-  /** `GET /templates/{template_id}` — check the status of a template. */
+  /** `GET /templates/{template_id}` (22) — check the status of a template. */
   getTemplate(templateId: string, options: RequestOptions = {}): Promise<Template> {
-    return this.request(
-      "GET",
-      "/templates/{template_id}",
-      { template_id: templateId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(22, options, { template_id: templateId });
   }
 
-  /** `PUT /templates/{template_id}` — update template attributes. */
+  /** `PUT /templates/{template_id}` (23) — update template attributes. */
   updateTemplate(
     templateId: string,
     body: { template: JsonObject },
     options: RequestOptions = {}
   ): Promise<StatusResponse> {
-    return this.request(
-      "PUT",
-      "/templates/{template_id}",
-      { template_id: templateId },
-      {},
-      { template: body.template },
-      options
-    );
+    return this.call(23, options, { template_id: templateId }, {}, { template: body.template });
   }
 
-  /** `PUT /templates/{template_id}/add_fields` — add fields to a template. */
+  /** `PUT /templates/{template_id}/add_fields` (24) — add fields to a template. */
   addFieldsToTemplate(
     templateId: string,
     body: { fields: readonly JsonObject[] },
@@ -864,17 +698,10 @@ export class DocspringClient {
     if (body.fields.length === 0) {
       throw new Error("fields must contain at least one field");
     }
-    return this.request(
-      "PUT",
-      "/templates/{template_id}/add_fields",
-      { template_id: templateId },
-      {},
-      { fields: body.fields },
-      options
-    );
+    return this.call(24, options, { template_id: templateId }, {}, { fields: body.fields });
   }
 
-  /** `POST /templates/{template_id}/copy` — copy a template. */
+  /** `POST /templates/{template_id}/copy` (25) — copy a template. */
   copyTemplate(
     templateId: string,
     body: { parent_folder_id: string; name?: string },
@@ -883,45 +710,27 @@ export class DocspringClient {
     if (body.parent_folder_id.length === 0) {
       throw new Error("parent_folder_id must be a non-empty string");
     }
-    return this.request(
-      "POST",
-      "/templates/{template_id}/copy",
-      { template_id: templateId },
-      {},
-      { parent_folder_id: body.parent_folder_id, name: body.name ?? null },
-      options
-    );
+    return this.call(25, options, { template_id: templateId }, {}, {
+      parent_folder_id: body.parent_folder_id,
+      name: body.name ?? null,
+    });
   }
 
-  /** `POST /templates/{template_id}/move` — move a template into a folder. */
+  /** `POST /templates/{template_id}/move` (26) — move a template into a folder. */
   moveTemplateToFolder(
     templateId: string,
     body: { parent_folder_id: string },
     options: RequestOptions = {}
   ): Promise<Template> {
-    return this.request(
-      "POST",
-      "/templates/{template_id}/move",
-      { template_id: templateId },
-      {},
-      body,
-      options
-    );
+    return this.call(26, options, { template_id: templateId }, {}, body);
   }
 
-  /** `GET /templates/{template_id}/schema` — fetch the template JSON schema. */
+  /** `GET /templates/{template_id}/schema` (27) — fetch the template JSON schema. */
   getTemplateSchema(templateId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/templates/{template_id}/schema",
-      { template_id: templateId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(27, options, { template_id: templateId });
   }
 
-  /** `GET /templates/{template_id}/submissions` — list submissions of a template. */
+  /** `GET /templates/{template_id}/submissions` (28) — list submissions of a template. */
   listTemplateSubmissions(
     templateId: string,
     query: {
@@ -934,17 +743,10 @@ export class DocspringClient {
     } = {},
     options: RequestOptions = {}
   ): Promise<ListSubmissionsResponse> {
-    return this.request(
-      "GET",
-      "/templates/{template_id}/submissions",
-      { template_id: templateId },
-      query,
-      undefined,
-      options
-    );
+    return this.call(28, options, { template_id: templateId }, query);
   }
 
-  /** `POST /templates/{template_id}/submissions` — generate a new PDF. */
+  /** `POST /templates/{template_id}/submissions` (29) — generate a new PDF. */
   generatePDF(
     templateId: string,
     body: JsonObject,
@@ -953,17 +755,10 @@ export class DocspringClient {
     if (body.data === undefined) {
       throw new Error("data is required to generate a PDF");
     }
-    return this.request(
-      "POST",
-      "/templates/{template_id}/submissions",
-      { template_id: templateId },
-      {},
-      body,
-      options
-    );
+    return this.call(29, options, { template_id: templateId }, {}, body);
   }
 
-  /** `POST /templates/{template_id}/submissions/batch` — generate many PDFs (v1). */
+  /** `POST /templates/{template_id}/submissions/batch` (30) — generate many PDFs (v1). */
   batchGeneratePdfV1(
     templateId: string,
     body: readonly JsonObject[],
@@ -972,46 +767,32 @@ export class DocspringClient {
     if (body.length === 0) {
       throw new Error("batch payload must contain at least one submission");
     }
-    return this.request(
-      "POST",
-      "/templates/{template_id}/submissions/batch",
-      { template_id: templateId },
-      {},
-      body,
-      options
-    );
+    return this.call(30, options, { template_id: templateId }, {}, body);
   }
 
-  /** `GET /templates/{template_id}?full=true` — fetch full template attributes. */
+  /** `GET /templates/{template_id}?full=true` (31) — fetch full template attributes. */
   getFullTemplate(templateId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/templates/{template_id}?full=true",
-      { template_id: templateId },
-      {},
-      undefined,
-      options
-    );
+    return this.call(31, options, { template_id: templateId });
   }
 
-  /** `POST /templates?desc=cached_upload` — create a template from a cached upload. */
+  /** `POST /templates?desc=cached_upload` (32) — create a template from a cached upload. */
   createPDFTemplateFromUpload(body: JsonObject, options: RequestOptions = {}): Promise<Template> {
-    return this.request("POST", "/templates?desc=cached_upload", {}, {}, body, options);
+    return this.call(32, options, {}, {}, body);
   }
 
-  /** `POST /templates?desc=html` — create an HTML template. */
+  /** `POST /templates?desc=html` (33) — create an HTML template. */
   createHTMLTemplate(body: JsonObject, options: RequestOptions = {}): Promise<Template> {
-    return this.request("POST", "/templates?desc=html", {}, {}, body, options);
+    return this.call(33, options, {}, {}, body);
   }
 
-  /** `GET /uploads/presign` — get a presigned S3 upload URL. */
+  /** `GET /uploads/presign` (34) — get a presigned S3 upload URL. */
   getPresignUrl(options: RequestOptions = {}): Promise<{
     fields: Record<string, string>;
     headers: Record<string, string>;
     method?: "post";
     url: string;
   }> {
-    return this.request("GET", "/uploads/presign", {}, {}, undefined, options);
+    return this.call(34, options);
   }
 
   private backoffDelay(response: Response | null, attempt: number): number {
@@ -1023,12 +804,19 @@ export class DocspringClient {
     );
   }
 
+  /**
+   * Run one operation with bounded retries.
+   *
+   * Every attempt is self-contained: a timeout is tracked separately from a
+   * caller-driven abort, so a slow upstream is retried while a cancelled call
+   * is never mistaken for one.
+   */
   private async request<T>(
     method: string,
     path: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
-    body: JsonObject | JsonArray | undefined,
+    pathParams: Params,
+    query: Query,
+    body: Body | undefined,
     options: RequestOptions,
     rawBody?: string,
     contentType?: string
@@ -1043,109 +831,89 @@ export class DocspringClient {
     }
 
     for (let attempt = 0; ; attempt += 1) {
-      const outcome = await this.attempt(url, {
-        method,
-        path,
-        payload,
-        contentType,
-        signal: options.signal,
-        canRetry: attempt < this.maxRetries,
-        attempt,
-      });
-      if (outcome.kind === "response") {
-        return outcome.value as T;
-      }
-      await sleep(outcome.delayMs);
-    }
-  }
-
-  /**
-   * Run exactly one attempt.
-   *
-   * Returns either the parsed response or a retry decision, so the retry loop
-   * owns no error handling of its own and a timeout can never be confused with
-   * a caller-driven abort.
-   */
-  private async attempt(
-    url: URL,
-    call: {
-      method: string;
-      path: string;
-      payload: string | undefined;
-      contentType: string | undefined;
-      signal: AbortSignal | undefined;
-      canRetry: boolean;
-      attempt: number;
-    }
-  ): Promise<{ kind: "response"; value: unknown } | { kind: "retry"; delayMs: number }> {
-    const { method, path, payload, contentType, signal, canRetry, attempt } = call;
-    if (callerAborted(signal)) {
-      throw new AbortedError();
-    }
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.timeoutMs);
-    const forwardAbort = (): void => controller.abort();
-    signal?.addEventListener("abort", forwardAbort, { once: true });
-    try {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-      }
-      headers.set("Accept", "application/json");
-      const authorization = await this.authorizationHeader();
-      if (authorization !== undefined) {
-        headers.set("Authorization", sanitizeHeaderValue(authorization));
-      }
-      if (payload !== undefined) {
-        headers.set("Content-Type", contentType ?? "application/json");
-      }
-
-      const response = await this.fetchFn(url, {
-        method,
-        headers,
-        body: payload,
-        signal: controller.signal,
-      });
-      const text = await readBounded(response);
-      const parsed = parseBody(text, response.ok);
-
-      if (response.ok) {
-        return { kind: "response", value: parsed };
-      }
-      if (RETRYABLE_STATUS.has(response.status) && canRetry) {
-        return { kind: "retry", delayMs: this.backoffDelay(response, attempt) };
-      }
-      throw new ApiError(
-        redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
-        response.status,
-        parsed
-      );
-    } catch (error) {
-      if (error instanceof ApiError) {
-        throw error;
-      }
-      // A caller-driven abort is terminal: retrying can never succeed.
+      const canRetry = attempt < this.maxRetries;
+      const signal = options.signal;
       if (callerAborted(signal)) {
         throw new AbortedError();
       }
-      if (timedOut) {
-        if (canRetry) {
-          return { kind: "retry", delayMs: this.backoffDelay(null, attempt) };
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
+      let delayMs: number | null = null;
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
-        throw new Error(redactSecrets(`Request timed out after ${this.timeoutMs}ms`));
+        headers.set("Accept", "application/json");
+        const authorization = await this.authorizationHeader();
+        if (authorization !== undefined) {
+          headers.set("Authorization", sanitizeHeaderValue(authorization));
+        }
+        if (payload !== undefined) {
+          headers.set("Content-Type", contentType ?? "application/json");
+        }
+
+        const response = await this.fetchFn(url, {
+          method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const text = await response.text();
+        if (text.length > MAX_RESPONSE_BYTES) {
+          throw new Error("Response body too large");
+        }
+        let parsed: unknown;
+        if (text.length > 0) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text.slice(0, 500));
+            }
+            parsed = text;
+          }
+        }
+
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (RETRYABLE_STATUS.has(response.status) && canRetry) {
+          delayMs = this.backoffDelay(response, attempt);
+        } else {
+          throw new ApiError(
+            redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
+            response.status,
+            parsed
+          );
+        }
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        // A caller-driven abort is terminal: retrying can never succeed.
+        if (callerAborted(signal)) {
+          throw new AbortedError();
+        }
+        if (!canRetry) {
+          throw timedOut
+            ? new Error(redactSecrets(`Request timed out after ${this.timeoutMs}ms`))
+            : new Error(error instanceof Error ? redactSecrets(error.message) : "Request failed");
+        }
+        delayMs = this.backoffDelay(null, attempt);
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", forward);
       }
-      if (canRetry) {
-        return { kind: "retry", delayMs: this.backoffDelay(null, attempt) };
+      if (delayMs !== null) {
+        await sleep(delayMs);
       }
-      const message = error instanceof Error ? redactSecrets(error.message) : "Request failed";
-      throw new Error(message);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", forwardAbort);
     }
   }
 }
