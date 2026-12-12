@@ -16,19 +16,21 @@ export {
   appendQuery,
   assertSafeHeader,
   createClient,
-  encodePathParam,
-  fillPath,
   jsonDepth,
   methodName,
-  redactSecret,
   resolveSameOrigin,
   sanitizeErrorBody,
   sanitizeJson,
   signRequest,
-  splitTemplate,
 } from "./client";
 
-export { MAX_BACKOFF_MS, MAX_RESPONSE_BYTES, MAX_SAFE_DEPTH } from "@factory/core";
+export { MAX_BACKOFF_MS, MAX_RESPONSE_BYTES, MAX_SAFE_DEPTH } from "@factory/core/aws-json-hardening";
+export {
+  encodePathParamStrict as encodePathParam,
+  fillStrictPath as fillPath,
+  redactSecret,
+} from "@factory/core/aws-json-hardening";
+export { splitTemplate } from "@factory/core/origin-lock";
 
 export type {
   AwsCredentials,

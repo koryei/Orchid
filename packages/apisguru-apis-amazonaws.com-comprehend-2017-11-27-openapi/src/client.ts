@@ -11,36 +11,35 @@
 import { AwsJsonSignedClient, AwsSignedApiError, assertRegion } from "@factory/core/aws-json-signed";
 import type { JsonRecord, SignedClientConfig, SignedRequestOptions } from "@factory/core/aws-json-signed";
 import { signAwsRequest } from "@factory/core/aws-sigv4";
-import type { SignRequestOptions } from "@factory/core/aws-sigv4";
-import type { HttpQueryParams } from "@factory/core/origin-lock";
+import type { AwsCredentials, SignRequestOptions } from "@factory/core/aws-sigv4";
+import type { HttpQueryParams, HttpQueryValue, TemplateParts } from "@factory/core/origin-lock";
 import type { JsonObject } from "@factory/core/table-transport";
+import { OPERATIONS, type OperationId } from "./operation-ids";
 
+export { OPERATIONS, type OperationId };
+
+/*
+ * Hardening helpers re-exported by the SDK. The transport already pulls in
+ * this module, so these aliases cost nothing in the bundle; the helpers this
+ * package does not use are exported from the entry point only.
+ */
 export {
   MAX_BACKOFF_MS,
   MAX_RESPONSE_BYTES,
   MAX_SAFE_DEPTH,
   assertHttpHeader as assertSafeHeader,
-  encodePathParamStrict as encodePathParam,
-  fillStrictPath as fillPath,
   jsonDepth,
-  redactSecret,
   resolveServiceOrigin as resolveSameOrigin,
   sanitizeErrorBody,
   sanitizeJson,
 } from "@factory/core/aws-json-hardening";
 
-export { appendQueryParams as appendQuery, splitTemplate } from "@factory/core/origin-lock";
+export { appendQueryParams as appendQuery } from "@factory/core/origin-lock";
 
 export { AwsSignedApiError };
 
-export type {
-  AwsCredentials,
-  HttpQueryParams as QueryParams,
-  HttpQueryValue as QueryValue,
-  TemplateParts,
-} from "@factory/core";
-
-export type { JsonObject };
+export type { AwsCredentials, HttpQueryParams as QueryParams, HttpQueryValue as QueryValue };
+export type { JsonObject, TemplateParts };
 
 /** Region used when the caller does not configure one. */
 export const DEFAULT_REGION = "us-east-1";
@@ -79,101 +78,7 @@ export class ComprehendApiError extends AwsSignedApiError {
   }
 }
 
-/**
- * Compact operation table: the single source of truth for the endpoint
- * manifest, the SigV4 target header and the generated client methods.
- */
-export const OPERATIONS = [
-  "BatchDetectDominantLanguage",
-  "BatchDetectEntities",
-  "BatchDetectKeyPhrases",
-  "BatchDetectSentiment",
-  "BatchDetectSyntax",
-  "BatchDetectTargetedSentiment",
-  "ClassifyDocument",
-  "ContainsPiiEntities",
-  "CreateDataset",
-  "CreateDocumentClassifier",
-  "CreateEndpoint",
-  "CreateEntityRecognizer",
-  "CreateFlywheel",
-  "DeleteDocumentClassifier",
-  "DeleteEndpoint",
-  "DeleteEntityRecognizer",
-  "DeleteFlywheel",
-  "DeleteResourcePolicy",
-  "DescribeDataset",
-  "DescribeDocumentClassificationJob",
-  "DescribeDocumentClassifier",
-  "DescribeDominantLanguageDetectionJob",
-  "DescribeEndpoint",
-  "DescribeEntitiesDetectionJob",
-  "DescribeEntityRecognizer",
-  "DescribeEventsDetectionJob",
-  "DescribeFlywheel",
-  "DescribeFlywheelIteration",
-  "DescribeKeyPhrasesDetectionJob",
-  "DescribePiiEntitiesDetectionJob",
-  "DescribeResourcePolicy",
-  "DescribeSentimentDetectionJob",
-  "DescribeTargetedSentimentDetectionJob",
-  "DescribeTopicsDetectionJob",
-  "DetectDominantLanguage",
-  "DetectEntities",
-  "DetectKeyPhrases",
-  "DetectPiiEntities",
-  "DetectSentiment",
-  "DetectSyntax",
-  "DetectTargetedSentiment",
-  "ImportModel",
-  "ListDatasets",
-  "ListDocumentClassificationJobs",
-  "ListDocumentClassifierSummaries",
-  "ListDocumentClassifiers",
-  "ListDominantLanguageDetectionJobs",
-  "ListEndpoints",
-  "ListEntitiesDetectionJobs",
-  "ListEntityRecognizerSummaries",
-  "ListEntityRecognizers",
-  "ListEventsDetectionJobs",
-  "ListFlywheelIterationHistory",
-  "ListFlywheels",
-  "ListKeyPhrasesDetectionJobs",
-  "ListPiiEntitiesDetectionJobs",
-  "ListSentimentDetectionJobs",
-  "ListTagsForResource",
-  "ListTargetedSentimentDetectionJobs",
-  "ListTopicsDetectionJobs",
-  "PutResourcePolicy",
-  "StartDocumentClassificationJob",
-  "StartDominantLanguageDetectionJob",
-  "StartEntitiesDetectionJob",
-  "StartEventsDetectionJob",
-  "StartFlywheelIteration",
-  "StartKeyPhrasesDetectionJob",
-  "StartPiiEntitiesDetectionJob",
-  "StartSentimentDetectionJob",
-  "StartTargetedSentimentDetectionJob",
-  "StartTopicsDetectionJob",
-  "StopDominantLanguageDetectionJob",
-  "StopEntitiesDetectionJob",
-  "StopEventsDetectionJob",
-  "StopKeyPhrasesDetectionJob",
-  "StopPiiEntitiesDetectionJob",
-  "StopSentimentDetectionJob",
-  "StopTargetedSentimentDetectionJob",
-  "StopTrainingDocumentClassifier",
-  "StopTrainingEntityRecognizer",
-  "TagResource",
-  "UntagResource",
-  "UpdateEndpoint",
-  "UpdateFlywheel",
-] as const;
-
-/** Operation id of one Comprehend operation. */
-export type OperationId = (typeof OPERATIONS)[number];
-
-/** Every (method, path) pair exposed by this SDK. */
+/** Every (method, path) pair exposed by this SDK, built from the table. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operationId) => ({
   method: "POST",
   path: `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`,
@@ -341,18 +246,17 @@ export class ComprehendClient extends AwsJsonSignedClient {
 }
 
 type Installed = (input?: JsonRecord, options?: RequestOptions) => Promise<unknown>;
+const methods = ComprehendClient.prototype as unknown as Record<string, Installed>;
 
 for (const operationId of OPERATIONS) {
-  const installed = function (
+  const paged = operationId.startsWith("List");
+  methods[methodName(operationId)] = function (
     this: ComprehendClient,
     input: JsonRecord = {},
     options?: RequestOptions
   ): Promise<unknown> {
-    const query = operationId.startsWith("List") ? this.pagingQuery(input) : undefined;
-    return this.call<unknown>(operationId, input, options, query);
+    return this.call<unknown>(operationId, input, options, paged ? this.pagingQuery(input) : undefined);
   };
-  (ComprehendClient.prototype as unknown as Record<string, Installed>)[methodName(operationId)] =
-    installed;
 }
 
 /** Typed endpoint methods, one per OpenAPI operation. */
@@ -388,3 +292,5 @@ export type OperationMethods = {
 
 /** The complete client surface: the typed highlights plus every operation. */
 export type ComprehendApi = ComprehendClient & OperationMethods;
+
+export type { AwsCredentials as Credentials };

@@ -12,7 +12,7 @@ import {
   signRequest,
   splitTemplate,
   type JsonObject,
-} from "../src/client";
+} from "../src/index";
 import { MCP_TOOLS, callTool, findTool, listTools } from "../src/mcp";
 
 interface RecordedCall {

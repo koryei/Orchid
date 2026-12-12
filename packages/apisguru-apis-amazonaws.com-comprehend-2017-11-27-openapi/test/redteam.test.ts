@@ -15,7 +15,7 @@ import {
   sanitizeErrorBody,
   sanitizeJson,
   type JsonObject,
-} from "../src/client";
+} from "../src/index";
 import { MAX_PAYLOAD_DEPTH, MCP_TOOLS, callTool, findTool, parseToolInput } from "../src/mcp";
 
 const BASE = "https://comprehend.us-east-1.amazonaws.com";
@@ -94,9 +94,9 @@ describe("redteam: SSRF and origin override", () => {
       expect(() => resolveSameOrigin(BASE, path)).toThrow(/foreign origin/);
     }
     expect(() => resolveSameOrigin(BASE, "/?Next=http://evil.example.com")).not.toThrow();
-    expect(() => resolveSameOrigin("https://user:pw@comprehend.us-east-1.amazonaws.com", "/")).toThrow(
-      /foreign origin/
-    );
+    expect(() =>
+      resolveSameOrigin("https://user:pass@comprehend.us-east-1.amazonaws.com", "/")
+    ).toThrow(/foreign origin/);
   });
 
   test("an absolute URL smuggled into the path stays on the service origin", () => {

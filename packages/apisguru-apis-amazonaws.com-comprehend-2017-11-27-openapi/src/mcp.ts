@@ -12,7 +12,7 @@
  * echoing attacker-controlled values back.
  */
 import { z } from "zod";
-import { jsonDepth, sanitizeJson } from "@factory/core";
+import { jsonDepth, sanitizeJson } from "@factory/core/aws-json-hardening";
 import { ComprehendClient, OPERATIONS, SDK_ENDPOINTS, methodName } from "./client";
 
 /** Maximum nesting depth accepted for any MCP tool input. */
