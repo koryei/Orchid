@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type AvailableSalesChannel,
   type CallOptions,
@@ -34,6 +35,7 @@ export {
   type SellersListParams,
   type SkuOffersParams,
   type TenantParams,
+  type TokenSource,
 } from "./client";
 
 export {

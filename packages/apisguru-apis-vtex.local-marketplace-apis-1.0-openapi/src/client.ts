@@ -73,6 +73,19 @@ export interface CallOptions {
   readonly headers?: Record<string, string>;
 }
 
+/**
+ * Source of short-lived bearer tokens (an OAuth refresh flow, a token cache,
+ * a rotating app token...).
+ *
+ * The client calls {@link TokenSource.getToken} at most once per refresh
+ * window: concurrent requests that all need a token share a single in-flight
+ * refresh instead of stampeding the token endpoint.
+ */
+export interface TokenSource {
+  /** Resolve a usable token. Rejections are propagated to every waiter. */
+  getToken(): Promise<string>;
+}
+
 /** Account/environment pair used to build the VTEX host of a request. */
 export interface TenantParams {
   /** VTEX account name. Defaults to the client's `accountName`. */
@@ -93,6 +106,8 @@ export interface ClientOptions {
   appKey?: string;
   /** App token sent as the `X-VTEX-API-AppToken` header. */
   appToken?: string;
+  /** Short-lived bearer token source, refreshed once for concurrent callers. */
+  tokenSource?: TokenSource;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -317,10 +332,27 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Error thrown when one attempt runs past `timeoutMs`, or when the caller's
+ * own signal aborts the request.
+ */
+export class TimeoutError extends Error {
+  /** True when the timeout itself fired, false when the caller aborted. */
+  readonly timedOut: boolean;
+
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.name = "TimeoutError";
+    this.timedOut = timedOut;
+  }
+}
+
 const DEFAULT_ACCOUNT = "apiexamples";
 const DEFAULT_ENVIRONMENT = "vtexcommercestable";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
+/** Longest delay `setTimeout` accepts; anything above fires immediately. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 interface CallSpec {
   pathParams?: Record<string, string | number>;
@@ -330,9 +362,41 @@ interface CallSpec {
   signal?: AbortSignal;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Why a controller was aborted, so the error can say it precisely. */
+interface AbortReason {
+  timedOut: boolean;
+}
+
+function abortError(signal: AbortSignal | undefined, reason: AbortReason): Error {
+  if (signal?.aborted) {
+    return new TimeoutError("Request aborted by caller", false);
+  }
+  if (reason.timedOut) {
+    return new TimeoutError("Request timed out", true);
+  }
+  return new TimeoutError("Request aborted by caller", false);
+}
+
+/**
+ * Wait `ms`, but give up as soon as `signal` aborts.
+ *
+ * A backoff that ignored the caller's signal would keep a cancelled request
+ * alive for the whole retry budget.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new TimeoutError("Request aborted by caller", false));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new TimeoutError("Request aborted by caller", false));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, Math.min(Math.max(ms, 0), MAX_TIMER_MS));
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -353,11 +417,13 @@ export class OrchidClient {
   readonly environment: string;
   private readonly appKey: string | undefined;
   private readonly appToken: string | undefined;
+  private readonly tokenSource: TokenSource | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.accountName = options.accountName ?? DEFAULT_ACCOUNT;
@@ -366,6 +432,7 @@ export class OrchidClient {
     assertNoCredentials(this.baseUrl);
     this.appKey = options.appKey;
     this.appToken = options.appToken;
+    this.tokenSource = options.tokenSource;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -402,6 +469,40 @@ export class OrchidClient {
       url.searchParams.set(sanitizeHeaderName(key), sanitizeHeaderValue(String(value)));
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into one.
+   *
+   * Every caller that arrives while a refresh is in flight awaits the same
+   * promise, so a burst of N requests triggers exactly one token fetch. The
+   * slot is cleared once the promise settles, so the next burst refreshes
+   * again instead of reusing a token that may have been rejected.
+   */
+  async getAccessToken(): Promise<string> {
+    const source = this.tokenSource;
+    if (!source) {
+      throw new Error("No token source configured");
+    }
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+    const pending: Promise<string> = Promise.resolve()
+      .then(() => source.getToken())
+      .then((token: string) => {
+        if (typeof token !== "string" || token.length === 0) {
+          throw new Error("Token source returned an empty token");
+        }
+        return token;
+      });
+    this.refreshInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.refreshInFlight === pending) {
+        this.refreshInFlight = null;
+      }
+    }
   }
 
   /** `POST /notificator/{sellerId}/changenotification/{skuId}/inventory` */
@@ -717,14 +818,28 @@ export class OrchidClient {
     if (typeof environment === "string") assertSafeHostSegment("environment", environment);
   }
 
+  /**
+   * Send one operation, retrying 429/502/503/504 and network failures.
+   *
+   * Every attempt gets its own abort controller wired to both the per-attempt
+   * timeout and the caller's signal, so a hang is cut at `timeoutMs` and a
+   * caller abort stops the request immediately, including during backoff.
+   */
   private async request<T>(method: string, pathTemplate: string, spec: CallSpec): Promise<T> {
     this.checkTenant(spec.query);
     const url = this.buildUrl(pathTemplate, spec.pathParams, spec.query);
-    let lastError: unknown = null;
+    const token = this.tokenSource ? await this.getAccessToken() : undefined;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (spec.signal?.aborted) {
+        throw new TimeoutError("Request aborted by caller", false);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const reason: AbortReason = { timedOut: false };
+      const timer = setTimeout(() => {
+        reason.timedOut = true;
+        controller.abort();
+      }, Math.min(this.timeoutMs, MAX_TIMER_MS));
       const forwardAbort = (): void => controller.abort();
       spec.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -738,6 +853,7 @@ export class OrchidClient {
         if (!headers.has("Accept")) headers.set("Accept", "application/json");
         if (this.appKey) headers.set("X-VTEX-API-AppKey", sanitizeHeaderValue(this.appKey));
         if (this.appToken) headers.set("X-VTEX-API-AppToken", sanitizeHeaderValue(this.appToken));
+        if (token) headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
 
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (spec.body !== undefined) {
@@ -764,8 +880,9 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryable = RETRYABLE_STATUS.has(response.status);
+        if (retryable && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response, attempt), spec.signal);
           continue;
         }
         throw new ApiError(
@@ -777,9 +894,14 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (controller.signal.aborted) {
+          throw abortError(spec.signal, reason);
+        }
+        if (error instanceof TimeoutError) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), spec.signal);
           continue;
         }
         throw error;
@@ -788,19 +910,25 @@ export class OrchidClient {
         spec.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
+  /**
+   * Backoff before the next attempt: `Retry-After` (seconds or HTTP date)
+   * capped at {@link MAX_RETRY_AFTER_MS}, otherwise linear backoff.
+   */
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
+    const header = response.headers.get("Retry-After");
+    const fallback = this.baseDelayMs * (attempt + 1);
+    if (!header) return fallback;
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
     }
-    return this.baseDelayMs * (attempt + 1);
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) {
+      return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
+    }
+    return fallback;
   }
 }
 
