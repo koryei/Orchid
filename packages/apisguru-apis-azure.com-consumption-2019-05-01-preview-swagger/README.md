@@ -1,6 +1,6 @@
 # ConsumptionManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Consumption management client provides access to consumption resources for Azure Enterprise Subscriptions.
 
@@ -21,6 +21,41 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+```ts
+import { OrchidClient } from "@orchid/apisguru-apis-azure.com-consumption-2019-05-01-preview-swagger";
+
+// The base URL defaults to https://management.azure.com.
+const client = new OrchidClient({
+  accessToken: "azure-ad-access-token",
+  subscriptionId: "00000000-0000-0000-0000-000000000000",
+});
+
+// Every operation is a typed method on the client.
+const operations = await client.operationsList();
+const budgets = await client.budgetsList({
+  scope: "subscriptions/00000000-0000-0000-0000-000000000000",
+});
+const usage = await client.usageDetailsList({
+  scope: "subscriptions/00000000-0000-0000-0000-000000000000",
+  metric: "actualcost",
+  top: 10,
+});
+```
+
+The constructor also accepts `baseUrl`, `apiVersion`, `headers`, `timeoutMs` (default 15 seconds per attempt), `maxRetries` (default 2) and `fetch` (for tests). Requests that fail with 429, 502, 503 or 504 are retried, and a non-2xx response throws an `ApiError` that carries the HTTP `status` and the parsed `body`.
+
+To use the MCP side instead, build a server from the same client:
+
+```ts
+import { createMcpServer } from "@orchid/apisguru-apis-azure.com-consumption-2019-05-01-preview-swagger";
+
+const server = createMcpServer(client);
+const tools = server.listTools();
+const result = await server.callTool("budgets_list", { scope: "subscriptions/00000000-0000-0000-0000-000000000000" });
+```
 
 ## Operations (22)
 
