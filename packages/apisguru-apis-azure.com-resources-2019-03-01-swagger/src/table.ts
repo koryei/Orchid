@@ -1,8 +1,8 @@
 /**
- * Small shared helpers used by the benchmark and table-driven modules.
+ * A half-open range `[from, to)` over a sequence of items.
+ *
+ * The clamp helper is shared: the benchmark and the SDK table both use it.
  */
-
-/** A half-open range `[from, to)` over a sequence of items. */
 export interface Slice {
   readonly from: number;
   readonly to: number;
