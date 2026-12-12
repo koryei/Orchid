@@ -1,6 +1,6 @@
 ---
 name: apisguru-apis-azure-com-web-appserviceenvironments-2016-09-3eb39
-description: Call the AppServiceEnvironments API Client API (version 2016-09-01, 39 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger. Use when a task mentions AppServiceEnvironments API Client or operations such as AppServiceEnvironmentsList, AppServiceEnvironmentsListByResourceGroup, AppServiceEnvironmentsGet.
+description: Call the AppServiceEnvironments API Client API (version 2016-09-01, 39 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger. Use when a task mentions AppServiceEnvironments API Client or operations such as AppServiceEnvironments_List, AppServiceEnvironments_ListByResourceGroup, AppServiceEnvironments_Get.
 ---
 
 # AppServiceEnvironments API Client
@@ -11,40 +11,48 @@ description: Call the AppServiceEnvironments API Client API (version 2016-09-01,
 
 Use it when you need to talk to the AppServiceEnvironments API Client API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+## Trigger phrases
+
+Reach for this package when a request sounds like one of these. Each one maps to a real operation in this API.
+
+- "List every App Service Environment in my subscription" → `AppServiceEnvironments_List` (`ase_list`, SDK `listEnvironments()`).
+- "Which App Service Environments are in resource group `rg-name`?" → `AppServiceEnvironments_ListByResourceGroup` (`ase_list_by_resource_group`, `listEnvironmentsByResourceGroup(resourceGroupName)`).
+- "Show me the details of one App Service Environment" → `AppServiceEnvironments_Get` (`ase_get`, `getEnvironment(params)`).
+- "Create or resize an App Service Environment" / "change its DNS suffix" → `AppServiceEnvironments_CreateOrUpdate` (PUT) or `AppServiceEnvironments_Update` (PATCH) (`ase_create_or_update`, `ase_update`).
+- "Delete an App Service Environment, even if it still has resources" → `AppServiceEnvironments_Delete` with `forceDelete` (`ase_delete`, `deleteEnvironment(params, { forceDelete: true })`).
+- "How much worker capacity is used or left?" → `AppServiceEnvironments_ListCapacities` (`ase_list_capacities`, `listCapacities`).
+- "What IP addresses does the environment use?" → `AppServiceEnvironments_ListVips` (`ase_list_vips`, `listVips`).
+- "Why is the environment unhealthy? Show diagnostics" → `AppServiceEnvironments_ListDiagnostics` and `AppServiceEnvironments_GetDiagnosticsItem` (`ase_list_diagnostics`, `ase_get_diagnostics_item`).
+- "CPU or memory metrics for the environment, a multi-role pool, a worker pool or one instance" → the `ListMetrics`, `ListMultiRoleMetrics`, `ListWebWorkerMetrics`, `ListMultiRolePoolInstanceMetrics` and `ListWorkerPoolInstanceMetrics` operations (`ase_list_metrics`, `ase_list_multi_role_metrics`, `ase_list_web_worker_metrics`, and so on). These accept `details` and an OData `$filter`.
+- "Which SKUs can I scale to?" → `AppServiceEnvironments_ListMultiRolePoolSkus` or `AppServiceEnvironments_ListWorkerPoolSkus` (`ase_list_multi_role_pool_skus`, `ase_list_worker_pool_skus`).
+- "Which apps, plans or worker pools live in this environment?" → `AppServiceEnvironments_ListWebApps`, `AppServiceEnvironments_ListAppServicePlans`, `AppServiceEnvironments_ListWorkerPools` (`ase_list_web_apps`, `ase_list_app_service_plans`, `ase_list_worker_pools`).
+- "Is anything running on the environment right now?" → `AppServiceEnvironments_ListOperations` (`ase_list_operations`).
+- "Reboot every machine in the environment", "suspend it", "resume it" → `AppServiceEnvironments_Reboot`, `AppServiceEnvironments_Suspend`, `AppServiceEnvironments_Resume` (`ase_reboot`, `ase_suspend`, `ase_resume`).
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, and `createMcpServer(client)` builds a server over your own client.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0. Send a bearer token as `accessToken`; the security scheme is `azure_auth` with the `user_impersonation` scope.
+5. Subscription: pass `subscriptionId` once to the client, or per call in the operation parameters.
 
-## Operations (25 of 39 shown)
+## Operations
 
-- `AppServiceEnvironmentsList` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments`: Get all App Service Environments for a subscription.
-- `AppServiceEnvironmentsListByResourceGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments`: Get all App Service Environments in a resource group.
-- `AppServiceEnvironmentsGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Get the properties of an App Service Environment.
-- `AppServiceEnvironmentsCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Create or update an App Service Environment.
-- `AppServiceEnvironmentsDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Delete an App Service Environment.
-- `AppServiceEnvironmentsUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Create or update an App Service Environment.
-- `AppServiceEnvironmentsListCapacities` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/capacities/compute`: Get the used, available, and total worker capacity an App Service Environment.
-- `AppServiceEnvironmentsListVips` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/capacities/virtualip`: Get IP addresses assigned to an App Service Environment.
-- `AppServiceEnvironmentsListDiagnostics` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/diagnostics`: Get diagnostic information for an App Service Environment.
-- `AppServiceEnvironmentsGetDiagnosticsItem` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/diagnostics/{diagnosticsName}`: Get a diagnostics item for an App Service Environment.
-- `AppServiceEnvironmentsListMetricDefinitions` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/metricdefinitions`: Get global metric definitions of an App Service Environment.
-- `AppServiceEnvironmentsListMetrics` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/metrics`: Get global metrics of an App Service Environment.
-- `AppServiceEnvironmentsListMultiRolePools` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools`: Get all multi-role pools.
-- `AppServiceEnvironmentsGetMultiRolePool` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default`: Get properties of a multi-role pool.
-- `AppServiceEnvironmentsCreateOrUpdateMultiRolePool` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default`: Create or update a multi-role pool.
-- `AppServiceEnvironmentsUpdateMultiRolePool` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default`: Create or update a multi-role pool.
-- `AppServiceEnvironmentsListMultiRolePoolInstanceMetricDefinitions` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/instances/{instance}/metricdefinitions`: Get metric definitions for a specific instance of a multi-role pool of an App Service Environment.
-- `AppServiceEnvironmentsListMultiRolePoolInstanceMetrics` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/instances/{instance}/metrics`: Get metrics for a specific instance of a multi-role pool of an App Service Environment.
-- `AppServiceEnvironmentsListMultiRoleMetricDefinitions` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/metricdefinitions`: Get metric definitions for a multi-role pool of an App Service Environment.
-- `AppServiceEnvironmentsListMultiRoleMetrics` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/metrics`: Get metrics for a multi-role pool of an App Service Environment.
-- `AppServiceEnvironmentsListMultiRolePoolSkus` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/skus`: Get available SKUs for scaling a multi-role pool.
-- `AppServiceEnvironmentsListMultiRoleUsages` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/usages`: Get usage metrics for a multi-role pool of an App Service Environment.
-- `AppServiceEnvironmentsListOperations` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/operations`: List all currently running operations on the App Service Environment.
-- `AppServiceEnvironmentsReboot` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/reboot`: Reboot all machines in an App Service Environment.
-- `AppServiceEnvironmentsResume` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/resume`: Resume an App Service Environment.
+The README of the package has the full table of all 39 operations. The first few:
+
+- `AppServiceEnvironments_List` - `GET /subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments`: Get all App Service Environments for a subscription.
+- `AppServiceEnvironments_ListByResourceGroup` - `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments`: Get all App Service Environments in a resource group.
+- `AppServiceEnvironments_Get` - `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Get the properties of an App Service Environment.
+- `AppServiceEnvironments_CreateOrUpdate` - `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Create or update an App Service Environment.
+- `AppServiceEnvironments_Delete` - `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Delete an App Service Environment.
+- `AppServiceEnvironments_Update` - `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}`: Create or update an App Service Environment.
+
+## Things to watch out for
+
+- `Delete`, `Reboot` and the environment writes are long-running operations (Azure answers `202`). Poll `AppServiceEnvironments_ListOperations` to follow them.
+- Path parameters are validated before a request is sent: `..`, `/` and `\` are rejected.
+- `429`, `502`, `503` and `504` are retried, honouring `Retry-After`. Client errors such as `404` throw an `ApiError` with `status` and `body`.
 
 ## Verify
 
