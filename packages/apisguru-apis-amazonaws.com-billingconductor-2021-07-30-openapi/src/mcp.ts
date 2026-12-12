@@ -7,60 +7,46 @@
  *
  * Input reaching a handler is untrusted: every payload is size limited, depth
  * limited, stripped of prototype-mutating keys and validated by Zod before any
- * network call happens.
+ * network call happens. The structural guards come from `@factory/core`.
  */
 import { z } from "zod";
+import { MAX_TOKEN_LENGTH, parseToolInput } from "@factory/core/mcp-input-guard";
+import { BILLING_CONDUCTOR_DESCRIPTIONS } from "@factory/core/billing-conductor-surface";
 import {
   BillingConductorClient,
-  MAX_PAYLOAD_DEPTH,
   OPERATIONS,
-  sanitizeJsonValue,
   type JsonObject,
   type QueryValue,
   type RequestOptions,
 } from "./client";
+import { MAX_MCP_INPUT_BYTES, MCP_MAX_DEPTH, assertSafeMcpInput, isSafeIdentifier } from "./guards";
+import {
+  accountIdListSchema,
+  arnSchema,
+  billingPeriodRangeSchema,
+  billingPeriodSchema,
+  computationPreferenceSchema,
+  customLineItemTypeSchema,
+  maxResultsSchema,
+  nextTokenSchema,
+  pagingBodyShape,
+  pagingQueryShape,
+  pricingRuleArnListSchema,
+  pricingRuleScopeSchema,
+  pricingRuleTypeSchema,
+  resourceArnListSchema,
+  tagMapSchema,
+  tieringSchema,
+  arnListSchema,
+  associationSchema,
+  billingGroupStatusSchema,
+  clientTokenSchema,
+  accountIdSchema,
+} from "./mcp-head";
 
-/** Largest accepted MCP tool input, in characters of JSON. */
-export const MAX_MCP_INPUT_BYTES = 262_144;
-/** Longest accepted pagination token. */
-export const MAX_TOKEN_LENGTH = 512;
-/** Maximum object nesting accepted by any tool input. */
-export const MCP_MAX_DEPTH = MAX_PAYLOAD_DEPTH;
+export { MAX_MCP_INPUT_BYTES, MAX_TOKEN_LENGTH, MCP_MAX_DEPTH, assertSafeMcpInput, isSafeIdentifier, parseToolInput };
 
-const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const UNSAFE_SEQUENCE = /\.\.|%2e|%2f|%5c|\\|[\u0000-\u001f\u007f]/i;
 const CLIENT_TOKEN = /^[a-zA-Z0-9-]+$/;
-const ARN = /^(arn:aws(-cn)?:billingconductor::[0-9]{12}:[a-z]+\/)?[a-zA-Z0-9-]+$/;
-const ACCOUNT_ID = /^[0-9]{12}$/;
-const BILLING_PERIOD = /^\d{4}-(0?[1-9]|1[012])$/;
-
-/** Rejects dot segments, encoded slashes and control characters in identifiers. */
-export function isSafeIdentifier(value: string): boolean {
-  return !UNSAFE_SEQUENCE.test(value);
-}
-
-/**
- * Validates raw MCP input before it reaches any Zod schema or handler:
- * bounded size, bounded depth, no prototype-mutating keys.
- */
-export function assertSafeMcpInput(input: unknown): unknown {
-  let serialized: string;
-  try {
-    serialized = JSON.stringify(input) ?? "";
-  } catch {
-    throw new Error("MCP input must be JSON serializable");
-  }
-  if (serialized.length > MAX_MCP_INPUT_BYTES) {
-    throw new Error("MCP input exceeds maximum size");
-  }
-  return sanitizeJsonValue(input, 0);
-}
-
-/** Parses raw input with a tool schema after the structural guards ran. */
-export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
-  const guarded = assertSafeMcpInput(input);
-  return schema.parse(guarded) as z.infer<S>;
-}
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -76,46 +62,6 @@ export interface McpTool {
   readonly inputSchema: z.ZodTypeAny;
   readonly handler: (input: unknown, client?: BillingConductorClient) => Promise<unknown>;
 }
-
-const arnSchema = z.string().min(1).max(100).regex(ARN, "Invalid ARN");
-const accountIdSchema = z.string().regex(ACCOUNT_ID);
-const accountIdListSchema = z.array(accountIdSchema).min(1).max(30);
-const billingPeriodSchema = z.string().regex(BILLING_PERIOD);
-const nextTokenSchema = z.string().max(MAX_TOKEN_LENGTH);
-const maxResultsSchema = z.number().int().min(1).max(100);
-const pricingRuleArnListSchema = z.array(arnSchema).min(1).max(30);
-const resourceArnListSchema = z.array(z.string().min(1).max(100)).min(1).max(30);
-const clientTokenSchema = z.string().min(1).max(64).regex(CLIENT_TOKEN).optional();
-const billingGroupStatusSchema = z.enum(["ACTIVE", "PRIMARY_ACCOUNT_MISSING"]);
-const pricingRuleScopeSchema = z.enum(["GLOBAL", "SERVICE", "BILLING_ENTITY", "SKU"]);
-const pricingRuleTypeSchema = z.enum(["MARKUP", "DISCOUNT", "TIERING"]);
-const customLineItemTypeSchema = z.enum(["CREDIT", "FEE"]);
-const tieringSchema = z.object({ FreeTier: z.object({ Activated: z.boolean() }) });
-const billingPeriodRangeSchema = z.object({
-  InclusiveStartBillingPeriod: billingPeriodSchema,
-  ExclusiveEndBillingPeriod: billingPeriodSchema.optional(),
-});
-const tagMapSchema = z
-  .record(z.string().min(1).max(128), z.string().max(256))
-  .refine((tags) => Object.keys(tags).every((key) => !RESERVED_KEYS.has(key)), {
-    message: "Reserved tag key",
-  });
-const computationPreferenceSchema = z.object({ PricingPlanArn: arnSchema });
-const associationSchema = z.object({
-  Association: z.string().max(100).optional(),
-  AccountId: accountIdSchema.optional(),
-  AccountIds: accountIdListSchema.optional(),
-});
-const arnListSchema = z.array(arnSchema).min(1).max(100);
-const pagingQueryShape = {
-  QueryMaxResults: z.string().max(64).optional(),
-  QueryNextToken: z.string().max(MAX_TOKEN_LENGTH).optional(),
-};
-const pagingBodyShape = {
-  BillingPeriod: billingPeriodSchema.optional(),
-  MaxResults: maxResultsSchema.optional(),
-  NextToken: nextTokenSchema.optional(),
-};
 
 /** One row of the MCP tool table. */
 interface ToolRow {
@@ -148,7 +94,7 @@ function buildTool(row: ToolRow): McpTool {
 
   return {
     name: row.id,
-    description: DESCRIPTIONS[row.id] ?? row.id,
+    description: BILLING_CONDUCTOR_DESCRIPTIONS[row.id] ?? row.id,
     method,
     path,
     inputSchema: schema,
@@ -183,41 +129,6 @@ function buildTool(row: ToolRow): McpTool {
     },
   };
 }
-
-/** Description of every operation exposed as an MCP tool. */
-const DESCRIPTIONS: Record<string, string> = {
-  AssociateAccounts: "Connects an array of account IDs in a consolidated billing family to a billing group.",
-  AssociatePricingRules: "Connects pricing rule ARNs to a defined pricing plan.",
-  BatchAssociateResourcesToCustomLineItem: "Associates a batch of resources to a percentage custom line item.",
-  BatchDisassociateResourcesFromCustomLineItem: "Disassociates a batch of resources from a percentage custom line item.",
-  CreateBillingGroup: "Creates a billing group that resembles a consolidated billing family.",
-  CreateCustomLineItem: "Creates a one-time fixed charge or discount applied to a single billing group.",
-  CreatePricingPlan: "Creates a pricing plan used for computing charges for billing groups.",
-  CreatePricingRule: "Creates a pricing rule that can be associated to pricing plans.",
-  DeleteBillingGroup: "Deletes a billing group.",
-  DeleteCustomLineItem: "Deletes the custom line item identified by the given ARN.",
-  DeletePricingPlan: "Deletes a pricing plan that is not associated with any billing group.",
-  DeletePricingRule: "Deletes the pricing rule identified by the input ARN.",
-  DisassociateAccounts: "Removes the specified list of account IDs from the given billing group.",
-  DisassociatePricingRules: "Disassociates a list of pricing rules from a pricing plan.",
-  ListAccountAssociations: "Lists linked accounts that are linked to the payer account for a time period.",
-  ListBillingGroupCostReports: "Summarises actual and computed charges for each billing group.",
-  ListBillingGroups: "Lists billing groups for the given billing period.",
-  ListCustomLineItemVersions: "Lists all custom line item versions.",
-  ListCustomLineItems: "Lists all custom line items for the given billing period.",
-  ListPricingPlans: "Lists pricing plans for the given billing period.",
-  ListPricingPlansAssociatedWithPricingRule: "Lists the pricing plans associated with a pricing rule.",
-  ListPricingRules: "Describes pricing rules that can be associated to pricing plans.",
-  ListPricingRulesAssociatedToPricingPlan: "Lists the pricing rules associated with a pricing plan.",
-  ListResourcesAssociatedToCustomLineItem: "Lists the resources associated with a custom line item.",
-  ListTagsForResource: "Lists the tags for a resource.",
-  TagResource: "Associates the specified tags with a resource.",
-  UntagResource: "Deletes specified tags from a resource.",
-  UpdateBillingGroup: "Updates an existing billing group.",
-  UpdateCustomLineItem: "Updates an existing custom line item in the current or previous billing period.",
-  UpdatePricingPlan: "Updates an existing pricing plan.",
-  UpdatePricingRule: "Updates an existing pricing rule.",
-};
 
 /** One row per operation: the fields its MCP tool accepts. */
 const TOOL_ROWS: readonly ToolRow[] = [

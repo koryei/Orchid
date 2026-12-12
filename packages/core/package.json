@@ -17,6 +17,11 @@
     "./trusthub-sdk": "./src/trusthub-sdk.ts",
     "./trusthub-security": "./src/trusthub-security.ts",
     "./trusthub-mcp": "./src/trusthub-mcp.ts",
-    "./oauth-provider": "./src/oauth-provider.ts"
+    "./oauth-provider": "./src/oauth-provider.ts",
+    "./mcp-input-guard": "./src/mcp-input-guard.ts",
+    "./secure-payload": "./src/secure-payload.ts",
+    "./billing-conductor": "./src/billing-conductor.ts",
+    "./billing-conductor-types": "./src/billing-conductor-types.ts",
+    "./billing-conductor-client": "./src/billing-conductor-client.ts"
   }
 }
