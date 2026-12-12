@@ -1,0 +1,1 @@
+export { WorkspacesApiError } from "./transport";
