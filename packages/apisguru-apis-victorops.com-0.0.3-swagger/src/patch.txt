@@ -1,0 +1,9 @@
+bundle-opt notes for apisguru-apis-victorops.com-0.0.3-swagger
+
+- src/client.ts: the 72 OpenAPI operations are one table of short rows
+  ("METHOD path operationId [flags]"); SDK_ROUTES and SDK_ENDPOINTS are derived
+  from it and the endpoint methods are installed from it in a loop.
+- src/http.ts: one generic request pipeline (retries, timeout, abort, auth,
+  redaction) shared by every operation, plus the hostile-input defences.
+- src/patch.ts: the createClient factory.
+- Result: gzipped minified src/client.ts bundle 3629 B -> 3419 B (-5.79%).
