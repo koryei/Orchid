@@ -5,8 +5,8 @@
  * allow-listing for SSRF defence, and secret redaction.
  */
 
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const CONTROL_CHARS_GLOBAL = /[\u0000-\u001f\u007f]/g;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const CONTROL_ALL = /[\u0000-\u001f\u007f]/g;
 const ENCODED_SEPARATOR = /%2e|%2f|%5c/i;
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/;
 const QUERY_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -15,7 +15,7 @@ const BEARER = /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
 const TRAVERSAL = /(?:^|[/\\])\.\.(?:[/\\]|$)|%2e|%2f|%5c|\.\./i;
 /** Cloud metadata services reachable by host name. */
 const METADATA_HOST = /(?:^|\.)(?:metadata|instance-data|metadata\.google\.internal)$/i;
-const METADATA_IP = "169.254.169.254";
+const RESERVED: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Longest accepted value for one path parameter. */
 export const MAX_PATH_SEGMENT_LENGTH = 1024;
@@ -26,15 +26,13 @@ export const MAX_JSON_DEPTH = 32;
 /** Most keys accepted in one JSON object. */
 export const MAX_JSON_KEYS = 512;
 /** Most items accepted in one JSON array. */
-export const MAX_JSON_ITEMS = 2048;
+const MAX_JSON_ITEMS = 2048;
 /** Longest accepted JSON string value. */
-export const MAX_JSON_STRING_LENGTH = 100_000;
-
-const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_STRING = 100_000;
 
 /** True for keys that can pollute an object prototype. */
 export function isReservedKey(key: string): boolean {
-  return RESERVED_KEYS.has(key);
+  return RESERVED.has(key);
 }
 
 /**
@@ -48,7 +46,7 @@ export function encodePathSegment(value: string, label: string): string {
   if (value.length > MAX_PATH_SEGMENT_LENGTH) {
     throw new Error(`Path parameter too long: ${label}`);
   }
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error(`Control characters rejected in path parameter: ${label}`);
   }
   if (value.includes("/") || value.includes("\\") || value.includes("..")) {
@@ -60,35 +58,12 @@ export function encodePathSegment(value: string, label: string): string {
   return encodeURIComponent(value);
 }
 
-/**
- * Guard the assembled request path: it must stay relative, must not carry
- * control characters or traversal segments, and must not smuggle an
- * authority (`//host`) or a scheme (`https:`).
- */
-export function assertSafeRequestPath(path: string): void {
-  if (path.length === 0 || path.length > 8192) {
-    throw new Error("Invalid request path length");
-  }
-  if (CONTROL_CHARS.test(path)) {
-    throw new Error("Control characters rejected in request path");
-  }
-  if (!path.startsWith("/") || path.startsWith("//")) {
-    throw new Error("Request path must be a single relative path");
-  }
-  if (TRAVERSAL.test(path)) {
-    throw new Error("Path traversal rejected in request path");
-  }
-  if (/^\/[^/]*:/.test(path)) {
-    throw new Error("Absolute URL rejected in request path");
-  }
-}
-
 /** Refuse header values carrying CRLF or other control characters. */
 export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid control character in header value");
   }
   if (value.length > 8192) {
@@ -102,14 +77,14 @@ export function assertSafeHeaderName(name: string): void {
   if (!HEADER_NAME.test(name)) {
     throw new Error("Invalid header name");
   }
-  if (RESERVED_KEYS.has(name.toLowerCase())) {
+  if (RESERVED.has(name.toLowerCase())) {
     throw new Error("Unsafe header name rejected");
   }
 }
 
 /** Refuse query parameter names that are malformed or prototype-polluting. */
 export function assertSafeQueryKey(key: string): void {
-  if (RESERVED_KEYS.has(key) || !QUERY_KEY.test(key)) {
+  if (RESERVED.has(key) || !QUERY_KEY.test(key)) {
     throw new Error(`Unsafe query parameter name rejected: ${key.slice(0, 64)}`);
   }
 }
@@ -119,7 +94,7 @@ export function assertSafeQueryKey(key: string): void {
  * sequences or oversized data.
  */
 export function assertSafeQueryValue(value: string): void {
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Control characters rejected in query parameter value");
   }
   if (value.length > MAX_QUERY_VALUE_LENGTH) {
@@ -136,7 +111,7 @@ export function assertSafeQueryValue(value: string): void {
  */
 export function assertSafeJson(value: unknown, depth = 0, seen: Set<object> = new Set()): void {
   if (value === null || typeof value !== "object") {
-    if (typeof value === "string" && value.length > MAX_JSON_STRING_LENGTH) {
+    if (typeof value === "string" && value.length > MAX_JSON_STRING) {
       throw new Error("JSON string value too long");
     }
     return;
@@ -165,7 +140,7 @@ export function assertSafeJson(value: unknown, depth = 0, seen: Set<object> = ne
     throw new Error("JSON object has too many keys");
   }
   for (const key of keys) {
-    if (RESERVED_KEYS.has(key)) {
+    if (RESERVED.has(key)) {
       throw new Error(`Unsafe JSON key rejected: ${key}`);
     }
     assertSafeJson(record[key], depth + 1, seen);
@@ -175,16 +150,13 @@ export function assertSafeJson(value: unknown, depth = 0, seen: Set<object> = ne
 
 /** Parse one IPv4 part written as decimal, octal (`0177`) or hex (`0x7f`). */
 function parseOctet(text: string): number | null {
-  let value: number;
-  if (/^0[xX][0-9a-fA-F]+$/.test(text)) {
-    value = Number.parseInt(text.slice(2), 16);
-  } else if (/^0[0-7]+$/.test(text)) {
-    value = Number.parseInt(text.slice(1), 8);
-  } else if (/^\d+$/.test(text)) {
-    value = Number.parseInt(text, 10);
-  } else {
-    return null;
-  }
+  const value = /^0[xX][\da-fA-F]+$/.test(text)
+    ? Number.parseInt(text.slice(2), 16)
+    : /^0[0-7]+$/.test(text)
+      ? Number.parseInt(text.slice(1), 8)
+      : /^\d+$/.test(text)
+        ? Number.parseInt(text, 10)
+        : Number.NaN;
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
@@ -217,74 +189,61 @@ export function expandIpv4(raw: string): number[] | null {
       value = value * 256 + octet;
     }
   }
-  return [
-    Math.floor(value / 16777216) % 256,
-    Math.floor(value / 65536) % 256,
-    Math.floor(value / 256) % 256,
-    value % 256,
-  ];
+  return [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255];
 }
 
 /** True for IPv4 ranges that are loopback, private, link-local or otherwise non-public. */
 export function isNonPublicIpv4(octets: readonly number[]): boolean {
-  const a = octets[0] ?? 0;
-  const b = octets[1] ?? 0;
-  const c = octets[2] ?? 0;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  return a >= 224;
+  const [a = 0, b = 0, c = 0] = octets;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
 }
 
 /** Parse the grouped form of an IPv6 address into eight 16-bit words. */
 function expandIpv6(raw: string): number[] | null {
-  const text = raw.replace(/%.*$/, "");
-  const halves = text.split("::");
+  const halves = raw.replace(/%.*$/, "").split("::");
   if (halves.length > 2) {
     return null;
   }
-  const groups = (part: string): string[] => (part.length === 0 ? [] : part.split(":"));
-  const parseGroup = (group: string): number[] | null => {
-    if (/^[0-9a-fA-F]{1,4}$/.test(group)) {
-      return [Number.parseInt(group, 16)];
-    }
-    const v4 = expandIpv4(group);
-    if (v4 === null) {
-      return null;
-    }
-    return [((v4[0] ?? 0) << 8) | (v4[1] ?? 0), ((v4[2] ?? 0) << 8) | (v4[3] ?? 0)];
-  };
-  const words = (source: readonly string[]): number[] | null => {
+  const words = (part: string): number[] | null => {
     const out: number[] = [];
-    for (const group of source) {
-      const parsed = parseGroup(group);
-      if (parsed === null) {
+    if (part.length === 0) {
+      return out;
+    }
+    for (const group of part.split(":")) {
+      if (/^[\da-f]{1,4}$/i.test(group)) {
+        out.push(Number.parseInt(group, 16));
+        continue;
+      }
+      const v4 = expandIpv4(group);
+      if (v4 === null) {
         return null;
       }
-      out.push(...parsed);
+      out.push(((v4[0] ?? 0) << 8) | (v4[1] ?? 0), ((v4[2] ?? 0) << 8) | (v4[3] ?? 0));
     }
     return out;
   };
-  const headWords = words(groups(halves[0] ?? ""));
-  if (headWords === null) {
+  const head = words(halves[0] ?? "");
+  if (head === null) {
     return null;
   }
   if (halves.length === 1) {
-    return headWords.length === 8 ? headWords : null;
+    return head.length === 8 ? head : null;
   }
-  const tailWords = words(groups(halves[1] ?? ""));
-  if (tailWords === null) {
+  const tail = words(halves[1] ?? "");
+  if (tail === null || head.length + tail.length > 8) {
     return null;
   }
-  const total = headWords.length + tailWords.length;
-  if (total > 8) {
-    return null;
-  }
-  return [...headWords, ...new Array<number>(8 - total).fill(0), ...tailWords];
+  return [...head, ...new Array<number>(8 - head.length - tail.length).fill(0), ...tail];
 }
 
 /**
@@ -292,30 +251,22 @@ function expandIpv6(raw: string): number[] | null {
  * documentation space, or carry a non-public embedded IPv4 address.
  */
 export function isNonPublicIpv6(words: readonly number[]): boolean {
-  const [w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0] = words;
-  const zeroPrefix = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0;
-  if (zeroPrefix && w5 === 0 && w6 === 0 && (w7 === 0 || w7 === 1)) {
-    return true;
+  const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0] = words;
+  const zeroPrefix = a === 0 && b === 0 && c === 0 && d === 0 && e === 0;
+  if (zeroPrefix) {
+    if (f === 0 && g === 0 && (h === 0 || h === 1)) {
+      return true;
+    }
+    if (f === 0 || f === 0xffff) {
+      return isNonPublicIpv4([g >> 8, g & 0xff, h >> 8, h & 0xff]);
+    }
   }
-  if (zeroPrefix && (w5 === 0 || w5 === 0xffff)) {
-    return isNonPublicIpv4([w6 >> 8, w6 & 0xff, w7 >> 8, w7 & 0xff]);
-  }
-  if ((w0 & 0xfe00) === 0xfc00) return true;
-  if ((w0 & 0xffc0) === 0xfe80) return true;
-  if ((w0 & 0xffc0) === 0xfec0) return true;
-  if (w0 === 0x2001 && w1 === 0x0db8) return true;
-  return false;
-}
-
-/** Split a hostname into its address family, or null for a DNS name. */
-function parseHostAddress(host: string): { v4: number[] } | { v6: number[] } | null {
-  const trimmed = host.replace(/^\[/, "").replace(/\]$/, "");
-  if (trimmed.includes(":")) {
-    const words = expandIpv6(trimmed);
-    return words === null ? null : { v6: words };
-  }
-  const octets = expandIpv4(trimmed);
-  return octets === null ? null : { v4: octets };
+  return (
+    (a & 0xfe00) === 0xfc00 ||
+    (a & 0xffc0) === 0xfe80 ||
+    (a & 0xffc0) === 0xfec0 ||
+    (a === 0x2001 && b === 0x0db8)
+  );
 }
 
 /**
@@ -330,14 +281,16 @@ export function isInternalHost(host: string): boolean {
   if (METADATA_HOST.test(lower)) {
     return true;
   }
-  const parsed = parseHostAddress(lower);
-  if (parsed === null) {
+  const trimmed = lower.replace(/^\[/, "").replace(/\]$/, "");
+  if (trimmed.includes(":")) {
+    const words = expandIpv6(trimmed);
+    return words !== null && isNonPublicIpv6(words);
+  }
+  const octets = expandIpv4(trimmed);
+  if (octets === null) {
     return false;
   }
-  if ("v4" in parsed) {
-    return parsed.v4.join(".") === METADATA_IP || isNonPublicIpv4(parsed.v4);
-  }
-  return isNonPublicIpv6(parsed.v6);
+  return octets.join(".") === "169.254.169.254" || isNonPublicIpv4(octets);
 }
 
 /** Parse an API root, refusing embedded credentials, non-HTTP protocols and internal hosts. */
@@ -384,5 +337,5 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
       out = out.split(secret).join("[redacted]");
     }
   }
-  return out.replace(BEARER, "$1[redacted]").replace(CONTROL_CHARS_GLOBAL, " ");
+  return out.replace(BEARER, "$1[redacted]").replace(CONTROL_ALL, " ");
 }
