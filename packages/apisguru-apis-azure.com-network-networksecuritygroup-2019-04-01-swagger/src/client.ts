@@ -161,9 +161,13 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_CACHED_URLS = 1024;
+const SLASH = 47;
+const PATH_UNSAFE = /[/\\?#\s]/;
+const LINE_BREAK = /[\r\n]/;
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (LINE_BREAK.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -194,7 +198,7 @@ function pathParam(value: string, name: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${name}`);
   }
-  if (/[/\\?#\s]/.test(value) || value === "." || value === ".." || /[\r\n]/.test(value)) {
+  if (PATH_UNSAFE.test(value) || value === "." || value === ".." || LINE_BREAK.test(value)) {
     throw new Error(`Invalid path parameter ${name}: ${value}`);
   }
   return encodeURIComponent(value);
@@ -211,41 +215,76 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headerEntries: readonly (readonly [string, string])[];
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly urlCache = new Map<string, URL>();
+  private readonly prefix: string;
+  private readonly origin: string;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = base;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    const entries: [string, string][] = [];
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      entries.push([key, sanitizeHeaderValue(value)]);
+    }
+    entries.push(["Accept", "application/json"]);
+    this.headerEntries = entries;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.prefix = base.endsWith("/") ? base.slice(0, -1) : base;
+    this.origin = new URL(this.prefix).origin;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * URLs built with the default query are cached and the cached instance is
+   * returned as-is, so callers must not mutate the result.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const relative = path.length > 0 && path.charCodeAt(0) === SLASH ? path : `/${path}`;
+    const cacheable = query === undefined || this.isDefaultQuery(query);
+    if (cacheable) {
+      const cached = this.urlCache.get(relative);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+    const url = new URL(`${this.prefix}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    if (query !== undefined) {
+      for (const queryKey in query) {
+        const value = query[queryKey];
+        if (value !== undefined && value !== null && value !== "") {
+          url.searchParams.set(queryKey, typeof value === "string" ? value : String(value));
+        }
       }
     }
+    if (cacheable) {
+      if (this.urlCache.size >= MAX_CACHED_URLS) {
+        this.urlCache.clear();
+      }
+      this.urlCache.set(relative, url);
+    }
     return url;
+  }
+
+  private isDefaultQuery(query: Record<string, QueryValue>): boolean {
+    const keys = Object.keys(query);
+    return keys.length === 1 && keys[0] === "api-version" && query["api-version"] === this.apiVersion;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkSecurityGroups` */
@@ -410,10 +449,9 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of this.headerEntries) {
+          headers.set(key, value);
         }
-        headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
