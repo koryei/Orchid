@@ -1,3 +1,6 @@
+export { OAuthTokenSource, createTokenSource } from "./auth";
+export type { OAuthTokenSourceConfig, TokenResponse } from "./auth";
+
 export {
   AppRegistryClient,
   AppRegistryApiError,

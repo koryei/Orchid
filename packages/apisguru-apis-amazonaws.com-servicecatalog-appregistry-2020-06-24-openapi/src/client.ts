@@ -10,6 +10,11 @@
  * Every caller supplied value is routed through the guards in `./guards`, so a
  * path parameter cannot traverse, a header cannot inject CRLF, a body cannot
  * pollute a prototype and an error message cannot leak a credential.
+ *
+ * Transport behaviour is deliberately bounded: retries back off with a
+ * configurable cap (so a hostile `Retry-After: 86400` cannot park a caller for
+ * a day), every attempt carries an AbortController timeout, and an external
+ * signal aborts the whole retry loop instead of only the current attempt.
  */
 import {
   GUARD_PREFIX,
@@ -23,6 +28,7 @@ import {
   redactDeep,
   safeHeader,
 } from "./guards";
+import { abortKind, isAborted } from "./signals";
 
 /** Loose JSON object shape used for free-form payloads and responses. */
 export interface JsonObject {
@@ -47,9 +53,13 @@ export interface AppRegistryClientConfig {
   baseUrl?: string;
   region?: string;
   headers?: Record<string, string>;
+  /** Value for the `Authorization` header, for example `Bearer <token>`. */
+  authorization?: string;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  /** Upper bound for one backoff sleep, in milliseconds. */
+  maxRetryDelayMs?: number;
   signal?: AbortSignal;
 }
 
@@ -511,12 +521,21 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+/**
+ * Delay before retry `attempt` (0-based): `Retry-After` seconds when the server
+ * sent a positive one, otherwise linear backoff. Always capped by `maxDelayMs`,
+ * and a hostile non-numeric or negative header falls back to the linear delay.
+ */
+export function backoffDelay(
+  attempt: number,
+  baseDelayMs: number,
+  retryAfter: string | null,
+  maxDelayMs = 2_000
+): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  const delay =
+    Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : baseDelayMs * (attempt + 1);
+  return Math.min(delay, maxDelayMs);
 }
 
 /**
@@ -531,6 +550,7 @@ export class AppRegistryClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxRetryDelayMs: number;
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: AppRegistryClientConfig = {}) {
@@ -542,6 +562,10 @@ export class AppRegistryClient {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
+    if (config.authorization !== undefined) {
+      const auth = safeHeader("Authorization", config.authorization);
+      headers[auth.name] = auth.value;
+    }
     for (const [name, value] of Object.entries(config.headers ?? {})) {
       const safe = safeHeader(name, value);
       headers[safe.name] = safe.value;
@@ -550,6 +574,7 @@ export class AppRegistryClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? 2_000;
     this.signal = config.signal;
   }
 
@@ -587,9 +612,14 @@ export class AppRegistryClient {
     );
     const secrets = this.secrets(options);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    let lastError: unknown = new Error(`request failed for ${operationId}`);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(external)) {
+        const aborted = new Error(`request aborted for ${operationId}`);
+        aborted.name = "AbortError";
+        throw aborted;
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -611,7 +641,9 @@ export class AppRegistryClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(
+            backoffDelay(attempt, 50, response.headers.get("Retry-After"), this.maxRetryDelayMs)
+          );
           continue;
         }
         throw new AppRegistryApiError(
@@ -620,19 +652,21 @@ export class AppRegistryClient {
           redactDeep(parsed, secrets)
         );
       } catch (error) {
-        const safe =
-          error instanceof AppRegistryApiError
-            ? error
-            : new Error(redact(error instanceof Error ? error.message : "request failed", secrets));
-        lastError = safe;
         if (error instanceof AppRegistryApiError) {
+          throw error;
+        }
+        const kind = abortKind(error, external);
+        const safe = new Error(
+          redact(error instanceof Error ? error.message : "request failed", secrets)
+        );
+        if (kind !== "none") {
+          safe.name = "AbortError";
+        }
+        lastError = safe;
+        if (kind === "external" || attempt >= this.maxRetries) {
           throw safe;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw safe;
+        await sleep(backoffDelay(attempt, 50, null, this.maxRetryDelayMs));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

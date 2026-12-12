@@ -173,12 +173,14 @@ export function assertPlainValue(value: unknown, label = "payload"): void {
 
 /**
  * Copies `input` onto a null-prototype object, dropping every key that could
- * pollute a prototype. The result is safe to spread or pass to `JSON.stringify`.
+ * pollute a prototype and every key whose value is `undefined` (an omitted
+ * optional field, which `JSON.stringify` would drop anyway). The result is safe
+ * to spread or pass to `JSON.stringify`.
  */
 export function sanitizeObject(input: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, value] of Object.entries(input)) {
-    if (isForbiddenKey(key)) {
+    if (isForbiddenKey(key) || value === undefined) {
       continue;
     }
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
