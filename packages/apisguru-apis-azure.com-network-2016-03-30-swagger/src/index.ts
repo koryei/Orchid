@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type ClientOptions,
   type EndpointSpec,

@@ -16,107 +16,9 @@ import {
   redactSecrets,
   sanitizeHeader,
 } from "./security";
+import { SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways", operationId: "ApplicationGateways_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits", operationId: "ExpressRouteCircuits_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders", operationId: "ExpressRouteServiceProviders_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers", operationId: "LoadBalancers_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/locations/{location}/CheckDnsNameAvailability", operationId: "CheckDnsNameAvailability" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/locations/{location}/usages", operationId: "Usages_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkInterfaces", operationId: "NetworkInterfaces_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkSecurityGroups", operationId: "NetworkSecurityGroups_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/publicIPAddresses", operationId: "PublicIPAddresses_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/routeTables", operationId: "RouteTables_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks", operationId: "VirtualNetworks_ListAll" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways", operationId: "ApplicationGateways_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}", operationId: "ApplicationGateways_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}", operationId: "ApplicationGateways_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}", operationId: "ApplicationGateways_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start", operationId: "ApplicationGateways_Start" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop", operationId: "ApplicationGateways_Stop" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections", operationId: "VirtualNetworkGatewayConnections_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}", operationId: "VirtualNetworkGatewayConnections_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}", operationId: "VirtualNetworkGatewayConnections_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}", operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}/sharedkey", operationId: "VirtualNetworkGatewayConnections_GetSharedKey" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}/sharedkey", operationId: "VirtualNetworkGatewayConnections_SetSharedKey" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections/{virtualNetworkGatewayConnectionName}/sharedkey/reset", operationId: "VirtualNetworkGatewayConnections_ResetSharedKey" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits", operationId: "ExpressRouteCircuits_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}", operationId: "ExpressRouteCircuits_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}", operationId: "ExpressRouteCircuits_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}", operationId: "ExpressRouteCircuits_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations", operationId: "ExpressRouteCircuitAuthorizations_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}", operationId: "ExpressRouteCircuitAuthorizations_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}", operationId: "ExpressRouteCircuitAuthorizations_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}", operationId: "ExpressRouteCircuitAuthorizations_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings", operationId: "ExpressRouteCircuitPeerings_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}", operationId: "ExpressRouteCircuitPeerings_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}", operationId: "ExpressRouteCircuitPeerings_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}", operationId: "ExpressRouteCircuitPeerings_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/arpTables/{devicePath}", operationId: "ExpressRouteCircuits_ListArpTable" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTables/{devicePath}", operationId: "ExpressRouteCircuits_ListRoutesTable" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTablesSummary/{devicePath}", operationId: "ExpressRouteCircuits_ListRoutesTableSummary" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/stats", operationId: "ExpressRouteCircuits_GetPeeringStats" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/stats", operationId: "ExpressRouteCircuits_GetStats" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers", operationId: "LoadBalancers_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}", operationId: "LoadBalancers_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}", operationId: "LoadBalancers_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}", operationId: "LoadBalancers_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/localNetworkGateways", operationId: "LocalNetworkGateways_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/localNetworkGateways/{localNetworkGatewayName}", operationId: "LocalNetworkGateways_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/localNetworkGateways/{localNetworkGatewayName}", operationId: "LocalNetworkGateways_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/localNetworkGateways/{localNetworkGatewayName}", operationId: "LocalNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces", operationId: "NetworkInterfaces_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}", operationId: "NetworkInterfaces_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}", operationId: "NetworkInterfaces_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}", operationId: "NetworkInterfaces_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups", operationId: "NetworkSecurityGroups_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}", operationId: "NetworkSecurityGroups_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}", operationId: "NetworkSecurityGroups_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}", operationId: "NetworkSecurityGroups_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}/securityRules", operationId: "SecurityRules_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}/securityRules/{securityRuleName}", operationId: "SecurityRules_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}/securityRules/{securityRuleName}", operationId: "SecurityRules_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkSecurityGroups/{networkSecurityGroupName}/securityRules/{securityRuleName}", operationId: "SecurityRules_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses", operationId: "PublicIPAddresses_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIpAddressName}", operationId: "PublicIPAddresses_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIpAddressName}", operationId: "PublicIPAddresses_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/publicIPAddresses/{publicIpAddressName}", operationId: "PublicIPAddresses_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables", operationId: "RouteTables_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}", operationId: "RouteTables_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}", operationId: "RouteTables_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}", operationId: "RouteTables_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}/routes", operationId: "Routes_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}/routes/{routeName}", operationId: "Routes_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}/routes/{routeName}", operationId: "Routes_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeTables/{routeTableName}/routes/{routeName}", operationId: "Routes_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways", operationId: "VirtualNetworkGateways_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}", operationId: "VirtualNetworkGateways_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}", operationId: "VirtualNetworkGateways_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}", operationId: "VirtualNetworkGateways_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}/generatevpnclientpackage", operationId: "VirtualNetworkGateways_Generatevpnclientpackage" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}/reset", operationId: "VirtualNetworkGateways_Reset" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks", operationId: "VirtualNetworks_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}", operationId: "VirtualNetworks_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}", operationId: "VirtualNetworks_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}", operationId: "VirtualNetworks_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets", operationId: "Subnets_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}", operationId: "Subnets_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}", operationId: "Subnets_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}", operationId: "Subnets_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/microsoft.Compute/virtualMachineScaleSets/{virtualMachineScaleSetName}/networkInterfaces", operationId: "NetworkInterfaces_ListVirtualMachineScaleSetNetworkInterfaces" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/microsoft.Compute/virtualMachineScaleSets/{virtualMachineScaleSetName}/virtualMachines/{virtualmachineIndex}/networkInterfaces", operationId: "NetworkInterfaces_ListVirtualMachineScaleSetVMNetworkInterfaces" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/microsoft.Compute/virtualMachineScaleSets/{virtualMachineScaleSetName}/virtualMachines/{virtualmachineIndex}/networkInterfaces/{networkInterfaceName}", operationId: "NetworkInterfaces_GetVirtualMachineScaleSetNetworkInterface" },
-];
+export { SDK_ENDPOINTS, type EndpointSpec };
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -179,6 +81,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when an attempt runs past `timeoutMs` or the caller aborts. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+  readonly abortedByCaller: boolean;
+
+  constructor(timeoutMs: number, abortedByCaller: boolean) {
+    super(abortedByCaller ? "Request aborted" : `Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+    this.abortedByCaller = abortedByCaller;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-03-30";
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -232,6 +147,10 @@ function fillPath(template: string, params: Record<string, ParamValue>): string 
   });
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
 /**
  * Typed client for the Azure Network Management API.
  *
@@ -268,6 +187,11 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Current bearer token (updated in place after a refresh). */
+  get token(): string | undefined {
+    return this.accessToken;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, ParamValue>): URL {
     if (/[\r\n\0]/.test(path)) {
@@ -294,6 +218,12 @@ export class OrchidClient {
     return encodeSegmentValue(value);
   }
 
+  /** True when `method` and `path` are one of the 90 SDK operations. */
+  isKnownEndpoint(method: string, path: string): boolean {
+    const upper = method.toUpperCase();
+    return SDK_ENDPOINTS.some((entry) => entry.method === upper && entry.path === path);
+  }
+
   /**
    * Invoke any operation by method and OpenAPI path template.
    * `{param}` placeholders are filled from `pathParams` (or the constructor
@@ -305,6 +235,9 @@ export class OrchidClient {
     pathParams: Record<string, ParamValue> = {},
     options: RequestOptions = {}
   ): Promise<unknown> {
+    if (options.signal?.aborted === true) {
+      throw new TimeoutError(this.timeoutMs, true);
+    }
     const merged: Record<string, ParamValue> = { subscriptionId: this.subscriptionId, ...pathParams };
     const path = fillPath(pathTemplate, merged);
     const query: Record<string, ParamValue> = { "api-version": this.apiVersion, ...options.query };
@@ -315,12 +248,14 @@ export class OrchidClient {
     return redactSecrets(text, [this.accessToken]);
   }
 
-  private async refreshToken(): Promise<void> {
-    if (this.refreshFlight === null) return;
-    const token = await this.refreshFlight.run();
-    if (typeof token === "string" && token.length > 0) {
-      this.accessToken = token;
-    }
+  /** Single-flight refresh; every concurrent 401 caller waits on one promise. */
+  private refreshToken(): Promise<void> {
+    if (this.refreshFlight === null) return Promise.resolve();
+    return this.refreshFlight.run().then((token) => {
+      if (typeof token === "string" && token.length > 0) {
+        this.accessToken = token;
+      }
+    });
   }
 
   private async request(
@@ -333,10 +268,10 @@ export class OrchidClient {
       throw new Error("Request body rejected: exceeds JSON depth, node or size limits");
     }
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    let retries = 0;
     let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -361,6 +296,9 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (controller.signal.aborted || options.signal?.aborted === true) {
+          throw new TimeoutError(this.timeoutMs, options.signal?.aborted === true);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -371,8 +309,9 @@ export class OrchidClient {
           await this.refreshToken();
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE_STATUS.has(response.status) && retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.retryDelay(response, retries - 1));
           continue;
         }
         throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
@@ -380,9 +319,24 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        const aborted = controller.signal.aborted || options.signal?.aborted === true;
+        if (aborted || error instanceof TimeoutError || isAbortError(error)) {
+          if (options.signal?.aborted === true) {
+            throw new TimeoutError(this.timeoutMs, true);
+          }
+          if (retries < this.maxRetries) {
+            retries += 1;
+            await sleep(this.baseDelayMs * retries);
+            continue;
+          }
+          if (aborted || error instanceof TimeoutError) {
+            throw new TimeoutError(this.timeoutMs, false);
+          }
+          throw error;
+        }
+        if (retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.baseDelayMs * retries);
           continue;
         }
         throw error;
@@ -391,17 +345,13 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
+    const raw = response.headers.get("Retry-After");
+    const seconds = raw === null ? Number.NaN : Number(raw.trim());
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
