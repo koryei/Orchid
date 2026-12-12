@@ -1,0 +1,114 @@
+# Orchid
+
+Thousands of small, tested client libraries, written by AI agents and checked by machines.
+
+Orchid is a for-fun experiment. It asks one question: can a swarm of AI agents turn thousands of public API descriptions into small, tested software packages, with no human writing the code? The answer so far is a large and growing set of packages in this repository, each generated from a public OpenAPI document and gated by automated checks. Orchid is meant for people who are curious about machine-written software and for AI assistants that want a ready-made tool for a web API.
+
+There is no human audit here. Read the code before you rely on it.
+
+## What Orchid makes
+
+The input is about 10,000 public OpenAPI 3.x specifications (OpenAPI is a machine-readable description of a web API) collected from the APIs.guru directory. For each API that passes validation, Orchid produces one package with two things in it:
+
+- **An SDK** (software development kit, a TypeScript client library with one method per endpoint) that is zero-dependency: it uses only the web-standard `fetch`, `URL`, `Headers` and `AbortController`, so nothing extra has to be installed to use it.
+- **An MCP server** (Model Context Protocol, a small tool interface that lets AI assistants call the API) with strict input schemas and handlers wired to the SDK.
+
+Each package is kept small: the minified, gzipped SDK is under 15 KB.
+
+## How it works
+
+The whole run is a loop of small jobs, called tickets.
+
+1. **A board of tickets.** A file, `swarm/TASKS.jsonl`, holds one ticket per unit of work. Each ticket names the files a worker may touch and an acceptance command that decides whether the work is good.
+2. **Many workers at once.** Atrui, the builder tool, runs many AI workers in parallel. Each worker takes one ticket and works in its own isolated copy of the repository, so workers do not collide.
+3. **An acceptance gate.** A ticket passes only when its acceptance command exits successfully. For package tickets that is a check script that rejects placeholders, missing endpoints, type errors, failing tests and oversized bundles.
+4. **A verified commit.** Only then is the work merged into `main` as a single verified commit. One commit is one complete package milestone, never a per-file micro-commit.
+5. **A feeder.** A script, `scripts/wave_feeder.py`, keeps refilling the board with new tickets.
+
+Because every step is machine-checked, the history on `main` is a record of what passed, not of what someone claimed.
+
+## What is inside a package
+
+One package lives under `packages/<slug>/`, where the slug is derived from the API's name, host and version. A package holds:
+
+- `src/client.ts`, the SDK, with its endpoint table in `SDK_ENDPOINTS`.
+- `src/mcp.ts`, the MCP server, with its tool table in `MCP_TOOLS`.
+- `test/`, the test suite, including mock-server and hostile-input tests.
+- `bench/bench.ts`, the benchmark used to measure speed.
+- `package.json`, `README.md` and `SKILL.md`, which describes the package to AI assistants.
+
+Shared code lives in `packages/core/` as `@factory/core`, so many packages can stay short.
+
+Packages climb through waves, and a later wave only runs on a package that passed the earlier ones: `sdk-mcp`, then `chaos-tests`, then `bundle-opt`, then `loc-purge`, then `sub5kb`, then `bench-5x`, then `redteam`. A hard specification or a gate that cannot honestly be met leaves a package at the last wave it passed.
+
+## The 5 / 50 / 5 Factory Receipt
+
+<!-- RECEIPT:START -->
+The final receipt is inserted automatically shortly before the hard stop.
+<!-- RECEIPT:END -->
+
+The run set three targets, which are the three numbers of 5 / 50 / 5:
+
+- **5** stands for $5,000 of shadow compute: what the tokens would have cost at assumed list prices.
+- **50** stands for 50 billion tokens processed.
+- **5** stands for 5,000 verified commits on `main`.
+
+These are estimates computed from token counts, not invoices. The run used promotional credits and assumed prices ($0.10 per million fresh input tokens, $0.01 per million cached input tokens, $0.50 per million output tokens). The final receipt is saved to [docs/FACTORY_RECEIPT.md](docs/FACTORY_RECEIPT.md).
+
+## Try it yourself
+
+Requirements: Node.js with npm, and Bun for the test runner.
+
+```bash
+npm install                 # install workspace dependencies
+bun test                    # run a package's tests, from inside packages/<slug>/
+npx tsc --noEmit            # strict type check, using tsconfig.base.json
+bun run bench/bench.ts      # run the benchmark, from inside packages/<slug>/
+```
+
+To check one package against its specification:
+
+```bash
+node scripts/verify_milestone.mjs --pkg <slug> --milestone sdk-mcp --spec specs/valid/<slug>.json
+```
+
+To start everything on the home server, run `./launch.sh`.
+
+## Repository map
+
+```
+SPEC.md             what Orchid is and the rules it ran under
+packages/<slug>/    one API per package: SDK, MCP server, tests, bench, docs
+packages/core/      @factory/core, shared code
+specs/valid/        the OpenAPI documents that passed validation
+swarm/              the ticket board and worker settings
+scripts/            the feeder, the gates and the docs tools
+docs/               the factory receipt, health reports and written records
+receipt.py          builds the live and final receipts
+sidecar_burner.py   the audit sidecar that writes extra test material
+launch.sh           one-command start of everything on the home server
+```
+
+## For AI assistants
+
+- [AGENTS.md](AGENTS.md) is a guide for AI coding agents that work in this repository.
+- [llms.txt](llms.txt) is an index of the project for AI tools.
+- [CATALOG.md](CATALOG.md) is a generated list of every package.
+
+## Quality rules
+
+The gate script `scripts/verify_milestone.mjs` rejects any change that breaks these rules:
+
+1. **No placeholders.** No leftover task markers or stub text, no loose `any` types, no compiler or linter suppressions, and no skipped or todo tests.
+2. **Full endpoint parity.** Every method and path in the specification appears in both the SDK and the MCP server, with strict input schemas and handlers wired to the SDK.
+3. **Strict build and tests.** `tsc --noEmit` passes under the strict settings in `tsconfig.base.json`, and `bun test` passes with zero failures and zero skips.
+4. **Small bundles.** The minified, gzipped SDK is under 15,360 bytes, and under 5,120 bytes in the `sub5kb` wave.
+5. **No runtime dependencies in the SDK.** Only web-standard APIs, plus `zod` in the MCP server and `@factory/core` where shared.
+
+Every commit must also show a measurable gain: a new verified package, more passing tests, a bundle at least 5% smaller, at least 50% fewer lines, or at least 5x more operations per second. Commits that only change comments or formatting are rejected.
+
+## Limits and honesty
+
+- The code is AI-written and machine-verified, not human-audited. Do not use it in production without your own review.
+- Token, cost and commit figures are estimates from the run's own counters.
+- The OpenAPI specifications come from APIs.guru and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
