@@ -39,11 +39,7 @@ export function retryDelayMs(options: RetryDelayOptions): number {
  * Delay for a retried SDK request: the server hint when it is usable,
  * otherwise linear backoff `baseMs * (attempt + 1)`.
  */
-export function sdkBackoffMs(
-  attempt: number,
-  baseMs: number,
-  retryAfter: string | null
-): number {
+export function sdkBackoffMs(attempt: number, baseMs: number, retryAfter: string | null): number {
   return retryDelayMs({
     attempt,
     retryAfter,
