@@ -11,12 +11,30 @@ description: Call the ConsumptionManagementClient API (version 2018-10-01, 47 op
 
 Use it when you need to talk to the ConsumptionManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Typical requests that should bring you here:
+
+- "List the budgets of an Azure subscription." → `BudgetsList`, or `BudgetsListByResourceGroupName` for one resource group.
+- "Create or update a budget." → `BudgetsCreateOrUpdate` (a `PUT` with a budget body); use `BudgetsGet` first to read the latest `eTag`.
+- "Delete a budget." → `BudgetsDelete` or `BudgetsDeleteByResourceGroupName`.
+- "Show my Azure usage details for this month." → `UsageDetailsList` for a subscription, or `UsageDetailsListByBillingPeriod` for a named billing period.
+- "Group usage by tag." → `UsageDetailsList` with `$apply: "groupby((tags))"`.
+- "What is my current balance?" → `BalancesGetByBillingAccount`, or `BalancesGetForBillingPeriodByBillingAccount` for one period.
+- "List marketplace purchases." → `MarketplacesList`, or the billing-period, billing-account, department, enrollment-account or management-group variants.
+- "What did this department or enrollment account spend?" → `ChargesListByDepartment`, `ChargesListForBillingPeriodByDepartment`, `ChargesListByEnrollmentAccount` or `ChargesListForBillingPeriodByEnrollmentAccount`.
+- "How much is this management group spending?" → `AggregatedCostGetByManagementGroup` or `AggregatedCostGetForBillingPeriodByManagementGroup`.
+- "How well are my reserved instances used?" → `ReservationsSummariesListByReservationOrder` (pass `grain` as `daily` or `monthly`) and `ReservationsDetailsListByReservationOrder`.
+- "Should I buy reserved instances?" → `ReservationRecommendationsList`.
+- "What will I spend next month?" → `ForecastsList`.
+- "What are the prices?" → `PriceSheetGet` or `PriceSheetGetByBillingPeriod`.
+- "Which tag keys exist on this billing account?" → `TagsGet`.
+- "What can this API do?" → `OperationsList`.
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-consumption-2018-10-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
 2. MCP: the tools live in `packages/apisguru-apis-azure.com-consumption-2018-10-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+3. Base URL: `https://management.azure.com`. The client adds `api-version=2018-10-01` to every request.
+4. Authentication: OAuth 2.0 (`azureauth`). Pass `accessToken` to the client to send it as a `Bearer` token.
 
 ## Operations (25 of 47 shown)
 
