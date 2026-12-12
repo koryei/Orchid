@@ -473,13 +473,19 @@ export class ApiError extends Error {
 
 const RETRY = [429, 500, 502, 503, 504];
 
-/** Fill `{placeholder}` slots of a path template with values, in order. */
+const UNSAFE_SEGMENT = /[%\\?#\u0000-\u001f\u007f]/;
+const DOT_SEGMENT = /^\.+$/;
+
+/** Fill `{placeholder}` slots of a path template with encoded, validated values. */
 function bp(template: string, values: readonly (string | undefined)[]): string {
   let n = 0;
   return template.replace(/\{([^}]+)\}/g, (_m: string, k: string) => {
     const v = values[n++];
     if (v === undefined || v === "") {
       throw new Error(`Missing path parameter: ${k}`);
+    }
+    if (UNSAFE_SEGMENT.test(v) || DOT_SEGMENT.test(v)) {
+      throw new Error(`Invalid path parameter: ${k}`);
     }
     return encodeURIComponent(v);
   });
@@ -509,6 +515,21 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Own, safe keys of a record, rejecting prototype-pollution probes. */
+function safeEntries(record: Readonly<Record<string, QueryValue>> | undefined): [string, QueryValue][] {
+  const out: [string, QueryValue][] = [];
+  for (const k of Object.keys(record ?? {})) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) {
+      continue;
+    }
+    if (k === "__proto__" || k === "constructor" || k === "prototype") {
+      throw new Error("Blocked unsafe parameter name");
+    }
+    out.push([k, (record as Record<string, QueryValue>)[k]]);
+  }
+  return out;
 }
 
 /** Internal request arguments (`p` path params, `q` query, `b` body). */
@@ -556,6 +577,9 @@ export class ChimeIdentityClient {
    * from the request target because the parameter travels in the query string.
    */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
+    if (path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) {
+      throw new Error("Invalid path");
+    }
     const base = this.baseUrl.replace(/\/$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
@@ -566,7 +590,7 @@ export class ChimeIdentityClient {
     if (url.origin !== origin.origin) {
       throw new Error("SSRF blocked");
     }
-    for (const [k, v] of Object.entries(query ?? {})) {
+    for (const [k, v] of safeEntries(query)) {
       if (v !== undefined && v !== null && v !== "") {
         url.searchParams.set(k, String(v));
       }
@@ -577,9 +601,12 @@ export class ChimeIdentityClient {
   /** Render a path template such as `/app-instances/{appInstanceArn}`. */
   static buildPath(template: string, params: Readonly<Record<string, string>>): string {
     return template.replace(/\{([^}]+)\}/g, (_m: string, k: string) => {
-      const v = params[k];
+      const v = Object.prototype.hasOwnProperty.call(params, k) ? params[k] : undefined;
       if (v === undefined || v === "") {
         throw new Error(`Missing path parameter: ${k}`);
+      }
+      if (UNSAFE_SEGMENT.test(v) || DOT_SEGMENT.test(v)) {
+        throw new Error(`Invalid path parameter: ${k}`);
       }
       return encodeURIComponent(v);
     });
@@ -842,8 +869,23 @@ export class ChimeIdentityClient {
       caller?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [k, v] of Object.entries({ ...this.headers, ...a.headers })) {
-          if (/[\r\n]/.test(v)) {
+        const merged: Record<string, string> = {};
+        for (const source of [this.headers, a.headers ?? {}]) {
+          for (const k of Object.keys(source)) {
+            if (!Object.prototype.hasOwnProperty.call(source, k)) {
+              continue;
+            }
+            if (k === "__proto__" || k === "constructor" || k === "prototype") {
+              throw new Error("Blocked unsafe header name");
+            }
+            if (/[\r\n\u0000]/.test(k)) {
+              throw new Error("Invalid CRLF sequence in header name");
+            }
+            merged[k] = source[k] as string;
+          }
+        }
+        for (const [k, v] of Object.entries(merged)) {
+          if (/[\r\n\u0000]/.test(v)) {
             throw new Error("Invalid CRLF sequence in header value");
           }
           headers.set(k, v);
