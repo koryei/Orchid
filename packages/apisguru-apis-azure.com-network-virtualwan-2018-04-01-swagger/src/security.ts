@@ -81,33 +81,22 @@ export function sanitizeJson(value: unknown): unknown {
       }
       return current;
     }
-    if (current === null || typeof current === "number" || typeof current === "boolean") {
-      return current;
-    }
     if (Array.isArray(current)) {
-      const items: unknown[] = [];
-      for (const item of current) {
-        items.push(walk(item, depth + 1));
-      }
-      return items;
+      return current.map((item) => walk(item, depth + 1));
     }
-    if (typeof current === "object") {
+    if (current !== null && typeof current === "object") {
       const source = current as Record<string, unknown>;
+      // Forbidden keys are skipped below, so plain assignment cannot reach a
+      // prototype setter.
       const copy: Record<string, unknown> = {};
       for (const key of Object.keys(source)) {
-        if (FORBIDDEN_KEYS.has(key)) {
-          continue;
+        if (!FORBIDDEN_KEYS.has(key)) {
+          copy[key] = walk(source[key], depth + 1);
         }
-        Object.defineProperty(copy, key, {
-          value: walk(source[key], depth + 1),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
       }
       return copy;
     }
-    return undefined;
+    return current;
   };
 
   return walk(value, 0);

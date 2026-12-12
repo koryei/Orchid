@@ -84,8 +84,3 @@ export const vpnConfigurationBody = z
   })
   .strict()
   .refine(isSafePayload, { message: "Payload is too deeply nested or too large" });
-
-/** Path-parameter set shared by every subscription-scoped operation. */
-export const sub = { subscriptionId, apiVersion };
-/** Path-parameter set shared by every resource-group-scoped operation. */
-export const group = { subscriptionId, resourceGroupName, apiVersion };
