@@ -17,89 +17,42 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Traffic Manager OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Network/checkTrafficManagerNameAvailability",
-    operationId: "Profiles_CheckTrafficManagerRelativeDnsNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Network/trafficManagerGeographicHierarchies/default",
-    operationId: "GeographicHierarchies_GetDefault",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-    operationId: "TrafficManagerUserMetricsKeys_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-    operationId: "TrafficManagerUserMetricsKeys_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-    operationId: "TrafficManagerUserMetricsKeys_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficmanagerprofiles",
-    operationId: "Profiles_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles",
-    operationId: "Profiles_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-    operationId: "Profiles_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-    operationId: "Profiles_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-    operationId: "Profiles_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-    operationId: "Profiles_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/heatMaps/{heatMapType}",
-    operationId: "HeatMap_Get",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-    operationId: "Endpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-    operationId: "Endpoints_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-    operationId: "Endpoints_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-    operationId: "Endpoints_CreateOrUpdate",
-  },
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = "/resourceGroups/{resourceGroupName}";
+const NET = "/providers/Microsoft.Network";
+const PROFILES = `${NET}/trafficmanagerprofiles`;
+const PROFILE = `${SUB}${RG}${PROFILES}/{profileName}`;
+const ENDPOINT = `${PROFILE}/{endpointType}/{endpointName}`;
+const METRICS = `${SUB}${NET}/trafficManagerUserMetricsKeys/default`;
+const HEATMAP = `${PROFILE}/heatMaps/{heatMapType}`;
+const GEO = `${NET}/trafficManagerGeographicHierarchies/default`;
+const CHECK = `${NET}/checkTrafficManagerNameAvailability`;
+const JSON_TYPE = "application/json";
+
+/** method, path template and operationId of every OpenAPI operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", CHECK, "Profiles_CheckTrafficManagerRelativeDnsNameAvailability"],
+  ["GET", GEO, "GeographicHierarchies_GetDefault"],
+  ["DELETE", METRICS, "TrafficManagerUserMetricsKeys_Delete"],
+  ["GET", METRICS, "TrafficManagerUserMetricsKeys_Get"],
+  ["PUT", METRICS, "TrafficManagerUserMetricsKeys_CreateOrUpdate"],
+  ["GET", `${SUB}${PROFILES}`, "Profiles_ListBySubscription"],
+  ["GET", `${SUB}${RG}${PROFILES}`, "Profiles_ListByResourceGroup"],
+  ["DELETE", PROFILE, "Profiles_Delete"],
+  ["GET", PROFILE, "Profiles_Get"],
+  ["PATCH", PROFILE, "Profiles_Update"],
+  ["PUT", PROFILE, "Profiles_CreateOrUpdate"],
+  ["GET", HEATMAP, "HeatMap_Get"],
+  ["DELETE", ENDPOINT, "Endpoints_Delete"],
+  ["GET", ENDPOINT, "Endpoints_Get"],
+  ["PATCH", ENDPOINT, "Endpoints_Update"],
+  ["PUT", ENDPOINT, "Endpoints_CreateOrUpdate"],
 ];
+
+/** 100% of the operations defined in the Traffic Manager OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -341,20 +294,14 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-04-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const BASE = "https://management.azure.com";
+const VERSION = "2018-04-01";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const UNSAFE: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_DEPTH = 32;
 const MAX_NODES = 20_000;
 const MAX_TEXT = 1_000_000;
-
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
+const TRAVERSAL = "Path traversal segment rejected";
 
 /** Extra request settings used by the internal transport. */
 interface SendOptions {
@@ -394,8 +341,7 @@ export function sanitizeJson(value: unknown): unknown {
   let nodes = 0;
   const seen = new Set<object>();
   const walk = (node: unknown, depth: number): unknown => {
-    nodes += 1;
-    if (nodes > MAX_NODES) {
+    if (++nodes > MAX_NODES) {
       throw new Error("Payload too large");
     }
     if (depth > MAX_DEPTH) {
@@ -413,19 +359,13 @@ export function sanitizeJson(value: unknown): unknown {
     seen.add(node);
     try {
       if (Array.isArray(node)) {
-        const out: unknown[] = [];
-        for (const item of node) {
-          out.push(walk(item, depth + 1));
-        }
-        return out;
+        return node.map((item) => walk(item, depth + 1));
       }
-      const record = node as Record<string, unknown>;
       const out: Record<string, unknown> = {};
-      for (const key of Object.keys(record)) {
-        if (UNSAFE_KEYS.has(key)) {
-          continue;
+      for (const [key, item] of Object.entries(node)) {
+        if (!UNSAFE.has(key)) {
+          out[key] = walk(item, depth + 1);
         }
-        out[key] = walk(record[key], depth + 1);
       }
       return out;
     } finally {
@@ -441,8 +381,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-const TRAVERSAL_PATTERN = /(?:^|[\\/])\.{1,2}(?:[\\/]|$)|%2e|%2f|%5c|\.\./i;
-
 /**
  * Encode one path parameter after decoding it, rejecting traversal attempts.
  * @throws Error for dot segments, encoded separators, empty values.
@@ -454,10 +392,10 @@ export function encodeSegment(key: string, value: string): string {
   } catch {
     decoded = value;
   }
-  if (value === "." || value === ".." || decoded === "." || decoded === "..") {
-    throw new Error("Path traversal segment rejected");
+  if (/^\.\.?$/.test(decoded)) {
+    throw new Error(TRAVERSAL);
   }
-  if (TRAVERSAL_PATTERN.test(decoded) || /[\\/]/.test(decoded)) {
+  if (/\.\.|[\\/]|%2e|%2f|%5c/i.test(decoded)) {
     throw new Error(`Path parameter ${key} contains a path separator`);
   }
   const encoded = encodeURIComponent(value);
@@ -467,29 +405,15 @@ export function encodeSegment(key: string, value: string): string {
   return encoded;
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
+function fillPath(template: string, values: readonly string[]): string {
+  let index = 0;
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[index++];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
     return encodeSegment(key, value);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -503,42 +427,42 @@ export class TrafficManagerClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
-  private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private inflightToken: Promise<string> | null = null;
+  private readonly provider: TokenProvider | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
+  private readonly fetchImpl: FetchLike;
+  private inflight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.token = options.token;
-    this.tokenProvider = options.getToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.provider = options.getToken;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.startsWith("//")) {
       throw new Error("Protocol-relative path rejected (SSRF blocked)");
     }
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (UNSAFE_KEYS.has(key)) {
+      if (UNSAFE.has(key)) {
         throw new Error(`Unsafe query parameter name: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -548,150 +472,113 @@ export class TrafficManagerClient {
     return url;
   }
 
+  /** One request against a path template, filling parameters in order. */
+  private async call<T>(
+    method: string,
+    template: string,
+    values: readonly string[],
+    options: RequestOptions,
+    body?: unknown,
+    query?: Record<string, QueryValue>
+  ): Promise<T> {
+    return this.send<T>(method, fillPath(template, values), { body, query, signal: options.signal });
+  }
+
   /** `POST /providers/Microsoft.Network/checkTrafficManagerNameAvailability`. */
-  async checkTrafficManagerRelativeDnsNameAvailability(
+  checkTrafficManagerRelativeDnsNameAvailability(
     body: CheckTrafficManagerRelativeDnsNameAvailabilityParameters,
     options: RequestOptions = {}
   ): Promise<TrafficManagerNameAvailability> {
-    return this.send<TrafficManagerNameAvailability>(
-      "POST",
-      "/providers/Microsoft.Network/checkTrafficManagerNameAvailability",
-      { body, signal: options.signal }
-    );
+    return this.call("POST", CHECK, [], options, body);
   }
 
   /** `GET /providers/Microsoft.Network/trafficManagerGeographicHierarchies/default`. */
-  async getDefaultGeographicHierarchy(
-    options: RequestOptions = {}
-  ): Promise<TrafficManagerGeographicHierarchy> {
-    return this.send<TrafficManagerGeographicHierarchy>(
-      "GET",
-      "/providers/Microsoft.Network/trafficManagerGeographicHierarchies/default",
-      { signal: options.signal }
-    );
+  getDefaultGeographicHierarchy(options: RequestOptions = {}): Promise<TrafficManagerGeographicHierarchy> {
+    return this.call("GET", GEO, [], options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default`. */
-  async deleteUserMetricsKey(
+  deleteUserMetricsKey(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<DeleteOperationResult | undefined> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-      { subscriptionId }
-    );
-    return this.send<DeleteOperationResult | undefined>("DELETE", path, { signal: options.signal });
+    return this.call("DELETE", METRICS, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default`. */
-  async getUserMetricsKey(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<UserMetricsModel> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-      { subscriptionId }
-    );
-    return this.send<UserMetricsModel>("GET", path, { signal: options.signal });
+  getUserMetricsKey(subscriptionId: string, options: RequestOptions = {}): Promise<UserMetricsModel> {
+    return this.call("GET", METRICS, [subscriptionId], options);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default`. */
-  async createOrUpdateUserMetricsKey(
+  createOrUpdateUserMetricsKey(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<UserMetricsModel> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficManagerUserMetricsKeys/default",
-      { subscriptionId }
-    );
-    return this.send<UserMetricsModel>("PUT", path, { signal: options.signal });
+    return this.call("PUT", METRICS, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficmanagerprofiles`. */
-  async listProfilesBySubscription(
+  listProfilesBySubscription(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<ProfileListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/trafficmanagerprofiles",
-      { subscriptionId }
-    );
-    return this.send<ProfileListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${SUB}${PROFILES}`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles`. */
-  async listProfilesByResourceGroup(
+  listProfilesByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<ProfileListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<ProfileListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${SUB}${RG}${PROFILES}`, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}`. */
-  async deleteProfile(
+  deleteProfile(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
     options: RequestOptions = {}
   ): Promise<DeleteOperationResult | undefined> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-      { subscriptionId, resourceGroupName, profileName }
-    );
-    return this.send<DeleteOperationResult | undefined>("DELETE", path, { signal: options.signal });
+    return this.call("DELETE", PROFILE, [subscriptionId, resourceGroupName, profileName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}`. */
-  async getProfile(
+  getProfile(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
     options: RequestOptions = {}
   ): Promise<Profile> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-      { subscriptionId, resourceGroupName, profileName }
-    );
-    return this.send<Profile>("GET", path, { signal: options.signal });
+    return this.call("GET", PROFILE, [subscriptionId, resourceGroupName, profileName], options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}`. */
-  async updateProfile(
+  updateProfile(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
     body: Profile,
     options: RequestOptions = {}
   ): Promise<Profile> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-      { subscriptionId, resourceGroupName, profileName }
-    );
-    return this.send<Profile>("PATCH", path, { body, signal: options.signal });
+    return this.call("PATCH", PROFILE, [subscriptionId, resourceGroupName, profileName], options, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}`. */
-  async createOrUpdateProfile(
+  createOrUpdateProfile(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
     body: Profile,
     options: RequestOptions = {}
   ): Promise<Profile> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}",
-      { subscriptionId, resourceGroupName, profileName }
-    );
-    return this.send<Profile>("PUT", path, { body, signal: options.signal });
+    return this.call("PUT", PROFILE, [subscriptionId, resourceGroupName, profileName], options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/heatMaps/{heatMapType}`. */
-  async getHeatMap(
+  getHeatMap(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
@@ -699,21 +586,18 @@ export class TrafficManagerClient {
     params: GetHeatMapParams = {},
     options: RequestOptions = {}
   ): Promise<HeatMapModel> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/heatMaps/{heatMapType}",
-      { subscriptionId, resourceGroupName, profileName, heatMapType }
+    return this.call(
+      "GET",
+      HEATMAP,
+      [subscriptionId, resourceGroupName, profileName, heatMapType],
+      options,
+      undefined,
+      { topLeft: params.topLeft?.join(","), botRight: params.botRight?.join(",") }
     );
-    return this.send<HeatMapModel>("GET", path, {
-      query: {
-        topLeft: params.topLeft === undefined ? undefined : params.topLeft.join(","),
-        botRight: params.botRight === undefined ? undefined : params.botRight.join(","),
-      },
-      signal: options.signal,
-    });
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}`. */
-  async deleteEndpoint(
+  deleteEndpoint(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
@@ -721,15 +605,16 @@ export class TrafficManagerClient {
     endpointName: string,
     options: RequestOptions = {}
   ): Promise<DeleteOperationResult | undefined> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-      { subscriptionId, resourceGroupName, profileName, endpointType, endpointName }
+    return this.call(
+      "DELETE",
+      ENDPOINT,
+      [subscriptionId, resourceGroupName, profileName, endpointType, endpointName],
+      options
     );
-    return this.send<DeleteOperationResult | undefined>("DELETE", path, { signal: options.signal });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}`. */
-  async getEndpoint(
+  getEndpoint(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
@@ -737,15 +622,16 @@ export class TrafficManagerClient {
     endpointName: string,
     options: RequestOptions = {}
   ): Promise<Endpoint> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-      { subscriptionId, resourceGroupName, profileName, endpointType, endpointName }
+    return this.call(
+      "GET",
+      ENDPOINT,
+      [subscriptionId, resourceGroupName, profileName, endpointType, endpointName],
+      options
     );
-    return this.send<Endpoint>("GET", path, { signal: options.signal });
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}`. */
-  async updateEndpoint(
+  updateEndpoint(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
@@ -754,15 +640,17 @@ export class TrafficManagerClient {
     body: Endpoint,
     options: RequestOptions = {}
   ): Promise<Endpoint> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-      { subscriptionId, resourceGroupName, profileName, endpointType, endpointName }
+    return this.call(
+      "PATCH",
+      ENDPOINT,
+      [subscriptionId, resourceGroupName, profileName, endpointType, endpointName],
+      options,
+      body
     );
-    return this.send<Endpoint>("PATCH", path, { body, signal: options.signal });
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}`. */
-  async createOrUpdateEndpoint(
+  createOrUpdateEndpoint(
     subscriptionId: string,
     resourceGroupName: string,
     profileName: string,
@@ -771,115 +659,105 @@ export class TrafficManagerClient {
     body: Endpoint,
     options: RequestOptions = {}
   ): Promise<Endpoint> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/trafficmanagerprofiles/{profileName}/{endpointType}/{endpointName}",
-      { subscriptionId, resourceGroupName, profileName, endpointType, endpointName }
+    return this.call(
+      "PUT",
+      ENDPOINT,
+      [subscriptionId, resourceGroupName, profileName, endpointType, endpointName],
+      options,
+      body
     );
-    return this.send<Endpoint>("PUT", path, { body, signal: options.signal });
   }
 
   /** Resolve the bearer token, refreshing concurrently at most once. */
   private async resolveToken(): Promise<string | undefined> {
-    const provider = this.tokenProvider;
-    if (provider === undefined) {
+    if (this.provider === undefined) {
       return this.token;
     }
-    if (this.inflightToken === null) {
-      const pending: Promise<string> = Promise.resolve()
-        .then(() => provider())
+    if (this.inflight === null) {
+      this.inflight = Promise.resolve()
+        .then(() => this.provider?.() ?? "")
         .finally(() => {
-          this.inflightToken = null;
+          this.inflight = null;
         });
-      this.inflightToken = pending;
     }
-    return this.inflightToken;
+    return this.inflight;
   }
 
   /** Remove any known secret from a message before it leaves the SDK. */
   private redact(message: string): string {
     const secret = this.token;
-    if (secret === undefined || secret.length === 0) {
-      return message;
-    }
-    return message.split(secret).join("[REDACTED]");
+    return secret === undefined || secret.length === 0
+      ? message
+      : message.split(secret).join("[REDACTED]");
   }
 
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const cleanBody = options.body === undefined ? undefined : sanitizeJson(options.body);
-    const bodyText = cleanBody === undefined ? undefined : JSON.stringify(cleanBody);
+    const clean = options.body === undefined ? undefined : sanitizeJson(options.body);
+    const bodyText = clean === undefined ? undefined : JSON.stringify(clean);
     const token = await this.resolveToken();
-    let lastError: unknown = null;
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.extra)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", JSON_TYPE);
+    if (bodyText !== undefined) {
+      headers.set("Content-Type", JSON_TYPE);
+    }
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
-        }
-
-        const response = await this.fetchFn(url, {
+        const response = await this.fetchImpl(url, {
           method,
           headers,
           body: bodyText,
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let parsed: unknown = text;
+        if (text.length > 0) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        } else {
+          parsed = undefined;
+        }
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.delay * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.delay * (attempt + 1));
           continue;
         }
-        const raw = error instanceof Error ? error.message : String(error);
-        throw new Error(this.redact(raw));
+        throw new Error(this.redact(error instanceof Error ? error.message : String(error)));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(this.redact(lastError.message));
-    }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
