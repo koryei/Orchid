@@ -1,8 +1,8 @@
 /**
  * Public surface of the token/authentication layer.
  *
- * `auth.ts` holds the implementation; this barrel is what `src/index.ts`
- * re-exports so consumers depend on one stable module path.
+ * `auth.ts` holds the re-exported implementation; this barrel is what
+ * `src/index.ts` re-exports so consumers depend on one stable module path.
  */
 export {
   TokenManager,
