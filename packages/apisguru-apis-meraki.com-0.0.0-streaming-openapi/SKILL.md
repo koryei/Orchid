@@ -1,22 +1,37 @@
 ---
 name: apisguru-apis-meraki-com-0-0-0-streaming-openapi
-description: Call the Meraki Dashboard API API (version 0.0.0-streaming, 248 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-meraki.com-0.0.0-streaming-openapi. Use when a task mentions Meraki Dashboard API or operations such as getDeviceCameraAnalyticsLive, getDeviceCameraAnalyticsOverview, getDeviceCameraAnalyticsRecent.
+description: Call the Meraki Dashboard API (version 0.0.0-streaming, 248 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-meraki.com-0.0.0-streaming-openapi. Use when a task mentions Meraki Dashboard API or operations such as getDeviceCameraAnalyticsLive, getDeviceCameraAnalyticsOverview, getDeviceCameraAnalyticsRecent.
 ---
 
 # Meraki Dashboard API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the Meraki Dashboard API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when a task mentions the Meraki Dashboard API, or asks for something one of its operations does, and you want a typed client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## Trigger phrases
+
+Concrete requests that map to real operations in this package:
+
+- "List the organizations I manage" → `getOrganizations` (`GET /organizations`)
+- "Show the clients seen by a device" → `getDeviceClients` (`GET /devices/{serial}/clients`)
+- "Show the port status of a switch" → `getDeviceSwitchPortStatuses` (`GET /devices/{serial}/switchPortStatuses`)
+- "Reboot an access point" → `rebootNetworkDevice` (`POST /networks/{networkId}/devices/{serial}/reboot`)
+- "Change the policy of a client" → `updateNetworkClientPolicy` (`PUT /networks/{networkId}/clients/{clientId}/policy`)
+- "Update the inbound firewall rules of an MX" → `updateNetworkApplianceFirewallInboundFirewallRules` (`PUT /networks/{networkId}/appliance/firewall/inboundFirewallRules`)
+- "Create a VLAN on a network" → `createNetworkVlan` (`POST /networks/{networkId}/vlans`)
+- "Show latency stats for a network" → `getNetworkLatencyStats` (`GET /networks/{networkId}/latencyStats`)
+- "Take a camera snapshot" → `generateNetworkCameraSnapshot` (`POST /networks/{networkId}/cameras/{serial}/snapshot`)
+- "Upload a floor plan" → `createNetworkFloorPlan` (`POST /networks/{networkId}/floorPlans`)
 
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-meraki.com-0.0.0-streaming-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-meraki.com-0.0.0-streaming-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+2. MCP: the tools live in `packages/apisguru-apis-meraki.com-0.0.0-streaming-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema. Tool names are the operation ids in snake_case, so `getOrganizations` becomes `get_organizations`.
 3. Base URL: `https://api.meraki.com/api/v0`.
-4. Authentication: API key (`merakiapikey`).
+4. Authentication: API key (`meraki_api_key`), sent as the `X-Cisco-Meraki-API-Key` header.
 
 ## Operations (25 of 248 shown)
 
@@ -48,4 +63,4 @@ Use it when you need to talk to the Meraki Dashboard API API and want a typed, d
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-meraki.com-0.0.0-streaming-openapi/`.
+Run `bun test` and `bun run typecheck` inside `packages/apisguru-apis-meraki.com-0.0.0-streaming-openapi/`.
