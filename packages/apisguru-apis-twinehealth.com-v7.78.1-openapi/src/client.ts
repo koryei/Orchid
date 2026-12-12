@@ -3,6 +3,10 @@
  *
  * Uses only Web Standards (`fetch`, `URL`, `Headers`, `AbortController`) so the
  * same code runs in browsers, Bun, Deno and Node 18+ without polyfills.
+ *
+ * Every operation is one row of the {@link SDK_ENDPOINTS} table. One generic
+ * dispatcher implements all of them, and the typed method surface is a merged
+ * interface: types are erased, so 62 named methods cost the bundle nothing.
  */
 import {
   RefreshMutex,
@@ -14,7 +18,6 @@ import {
   limitLength,
   redactSecrets,
   safeJsonStringify,
-  sanitizeJsonValue,
 } from "./security.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -263,7 +266,82 @@ const JSON_API = "application/vnd.api+json";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PAGE_KEYS = ["page[number]", "page[size]", "page[limit]", "page[cursor]", "page[after]"] as const;
 const MAX_RESPONSE_CHARS = 5_000_000;
-const FORBIDDEN_QUERY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * One `"METHOD /path operationId"` row per OpenAPI operation. The dispatcher
+ * parses the method and path back out, so the table is the single source of
+ * truth for {@link SDK_ENDPOINTS} and the MCP tool registry.
+ */
+const ROUTES: readonly string[] = [
+  "POST /action createAction",
+  "GET /action/{id} fetchAction",
+  "PATCH /action/{id} updateAction",
+  "POST /bundle createBundle",
+  "GET /bundle/{id} fetchBundle",
+  "PATCH /bundle/{id} updateBundle",
+  "GET /calendar_event fetchCalendarEvents",
+  "POST /calendar_event createCalendarEvent",
+  "DELETE /calendar_event/{id} deleteCalendarEvent",
+  "GET /calendar_event/{id} fetchCalendarEvent",
+  "PATCH /calendar_event/{id} updateCalendarEvent",
+  "POST /calendar_event_response createCalendarEventResponse",
+  "GET /coach fetchCoaches",
+  "GET /coach/{id} fetchCoach",
+  "GET /email_history fetchEmailHistories",
+  "GET /email_history/{id} fetchEmailHistory",
+  "GET /group fetchGroups",
+  "POST /group createGroup",
+  "GET /group/{id} fetchGroup",
+  "GET /health_profile fetchHealthProfiles",
+  "GET /health_profile/{id} fetchHealthProfile",
+  "GET /health_profile_answer fetchHealthProfileAnswers",
+  "GET /health_profile_answer/{id} fetchHealthProfileAnswer",
+  "GET /health_profile_question fetchHealthProfileQuestions",
+  "GET /health_profile_question/{id} fetchHealthProfileQuestion",
+  "GET /health_question_definition fetchHealthQuestionDefinitions",
+  "GET /health_question_definition/{id} fetchHealthQuestionDefinition",
+  "POST /oauth/token createToken",
+  "GET /oauth/token/{id}/groups fetchTokenGroups",
+  "GET /oauth/token/{id}/organization fetchTokenOrganization",
+  "GET /organization/{id} fetchOrganization",
+  "GET /patient fetchPatients",
+  "POST /patient createPatient",
+  "PUT /patient upsertPatient",
+  "GET /patient/{id} fetchPatient",
+  "PATCH /patient/{id} updatePatient",
+  "GET /patient/{id}/coaches fetchPatientCoaches",
+  "GET /patient/{id}/groups fetchPatientGroups",
+  "GET /patient_health_metric fetchPatientHealthMetrics",
+  "POST /patient_health_metric createPatientHealthMetric",
+  "GET /patient_health_metric/{id} fetchPatientHealthMetric",
+  "GET /patient_plan_summary fetchPatientPlanSummaries",
+  "GET /patient_plan_summary/{id} fetchPatientPlanSummary",
+  "PATCH /patient_plan_summary/{id} updatePatientPlanSummary",
+  "GET /result fetchPatientHealthResults",
+  "GET /result/{id} fetchPatientHealthResult",
+  "GET /reward fetchRewards",
+  "POST /reward createReward",
+  "GET /reward/{id} fetchReward",
+  "GET /reward_earning fetchRewardEarnings",
+  "POST /reward_earning createRewardEarning",
+  "GET /reward_earning/{id} fetchRewardEarning",
+  "GET /reward_earning_fulfillment fetchRewardEarningFulfillments",
+  "POST /reward_earning_fulfillment createRewardEarningFulfillment",
+  "GET /reward_earning_fulfillment/{id} fetchRewardEarningFulfillment",
+  "GET /reward_program fetchRewardPrograms",
+  "POST /reward_program createRewardProgram",
+  "GET /reward_program/{id} fetchRewardProgram",
+  "GET /reward_program/{id}/group fetchRewardProgramGroup",
+  "GET /reward_program_activation fetchRewardProgramActivations",
+  "POST /reward_program_activation createRewardProgramActivation",
+  "GET /reward_program_activation/{id} fetchRewardProgramActivation",
+];
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((row) => {
+  const [method, path, operationId] = row.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+});
 
 function parseBody(text: string): unknown {
   const bounded = limitLength(text, MAX_RESPONSE_CHARS);
@@ -290,7 +368,7 @@ export function toQueryParams(query?: ListQuery): QueryParams {
   if (query.include !== undefined) out.include = query.include;
   if (query.sort !== undefined) out.sort = query.sort;
   for (const [key, value] of Object.entries(query.filters ?? {})) {
-    if (FORBIDDEN_QUERY_KEYS.has(key)) throw new UnsafeInputError("Unsafe filter parameter name");
+    if (FORBIDDEN_KEYS.has(key)) throw new UnsafeInputError("Unsafe filter parameter name");
     out[`filter[${key}]`] = value;
   }
   return out;
@@ -325,7 +403,7 @@ export function buildUrl(
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null) continue;
-      if (FORBIDDEN_QUERY_KEYS.has(key)) throw new UnsafeInputError("Unsafe query parameter name");
+      if (FORBIDDEN_KEYS.has(key)) throw new UnsafeInputError("Unsafe query parameter name");
       url.searchParams.set(key, assertSafeQuery(key, String(value)));
     }
   }
@@ -335,73 +413,47 @@ export function buildUrl(
 /** Validates a request body before it is serialised, refusing pollution payloads. */
 export function assertSafeBody(body: unknown): string {
   if (hasPrototypePollution(body)) throw new UnsafeInputError("Unsafe request body: prototype pollution");
-  return safeJsonStringify(sanitizeJsonValue(body));
+  return safeJsonStringify(body);
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/action", operationId: "createAction" },
-  { method: "GET", path: "/action/{id}", operationId: "fetchAction" },
-  { method: "PATCH", path: "/action/{id}", operationId: "updateAction" },
-  { method: "POST", path: "/bundle", operationId: "createBundle" },
-  { method: "GET", path: "/bundle/{id}", operationId: "fetchBundle" },
-  { method: "PATCH", path: "/bundle/{id}", operationId: "updateBundle" },
-  { method: "GET", path: "/calendar_event", operationId: "fetchCalendarEvents" },
-  { method: "POST", path: "/calendar_event", operationId: "createCalendarEvent" },
-  { method: "DELETE", path: "/calendar_event/{id}", operationId: "deleteCalendarEvent" },
-  { method: "GET", path: "/calendar_event/{id}", operationId: "fetchCalendarEvent" },
-  { method: "PATCH", path: "/calendar_event/{id}", operationId: "updateCalendarEvent" },
-  { method: "POST", path: "/calendar_event_response", operationId: "createCalendarEventResponse" },
-  { method: "GET", path: "/coach", operationId: "fetchCoaches" },
-  { method: "GET", path: "/coach/{id}", operationId: "fetchCoach" },
-  { method: "GET", path: "/email_history", operationId: "fetchEmailHistories" },
-  { method: "GET", path: "/email_history/{id}", operationId: "fetchEmailHistory" },
-  { method: "GET", path: "/group", operationId: "fetchGroups" },
-  { method: "POST", path: "/group", operationId: "createGroup" },
-  { method: "GET", path: "/group/{id}", operationId: "fetchGroup" },
-  { method: "GET", path: "/health_profile", operationId: "fetchHealthProfiles" },
-  { method: "GET", path: "/health_profile/{id}", operationId: "fetchHealthProfile" },
-  { method: "GET", path: "/health_profile_answer", operationId: "fetchHealthProfileAnswers" },
-  { method: "GET", path: "/health_profile_answer/{id}", operationId: "fetchHealthProfileAnswer" },
-  { method: "GET", path: "/health_profile_question", operationId: "fetchHealthProfileQuestions" },
-  { method: "GET", path: "/health_profile_question/{id}", operationId: "fetchHealthProfileQuestion" },
-  { method: "GET", path: "/health_question_definition", operationId: "fetchHealthQuestionDefinitions" },
-  { method: "GET", path: "/health_question_definition/{id}", operationId: "fetchHealthQuestionDefinition" },
-  { method: "POST", path: "/oauth/token", operationId: "createToken" },
-  { method: "GET", path: "/oauth/token/{id}/groups", operationId: "fetchTokenGroups" },
-  { method: "GET", path: "/oauth/token/{id}/organization", operationId: "fetchTokenOrganization" },
-  { method: "GET", path: "/organization/{id}", operationId: "fetchOrganization" },
-  { method: "GET", path: "/patient", operationId: "fetchPatients" },
-  { method: "POST", path: "/patient", operationId: "createPatient" },
-  { method: "PUT", path: "/patient", operationId: "upsertPatient" },
-  { method: "GET", path: "/patient/{id}", operationId: "fetchPatient" },
-  { method: "PATCH", path: "/patient/{id}", operationId: "updatePatient" },
-  { method: "GET", path: "/patient/{id}/coaches", operationId: "fetchPatientCoaches" },
-  { method: "GET", path: "/patient/{id}/groups", operationId: "fetchPatientGroups" },
-  { method: "GET", path: "/patient_health_metric", operationId: "fetchPatientHealthMetrics" },
-  { method: "POST", path: "/patient_health_metric", operationId: "createPatientHealthMetric" },
-  { method: "GET", path: "/patient_health_metric/{id}", operationId: "fetchPatientHealthMetric" },
-  { method: "GET", path: "/patient_plan_summary", operationId: "fetchPatientPlanSummaries" },
-  { method: "GET", path: "/patient_plan_summary/{id}", operationId: "fetchPatientPlanSummary" },
-  { method: "PATCH", path: "/patient_plan_summary/{id}", operationId: "updatePatientPlanSummary" },
-  { method: "GET", path: "/result", operationId: "fetchPatientHealthResults" },
-  { method: "GET", path: "/result/{id}", operationId: "fetchPatientHealthResult" },
-  { method: "GET", path: "/reward", operationId: "fetchRewards" },
-  { method: "POST", path: "/reward", operationId: "createReward" },
-  { method: "GET", path: "/reward/{id}", operationId: "fetchReward" },
-  { method: "GET", path: "/reward_earning", operationId: "fetchRewardEarnings" },
-  { method: "POST", path: "/reward_earning", operationId: "createRewardEarning" },
-  { method: "GET", path: "/reward_earning/{id}", operationId: "fetchRewardEarning" },
-  { method: "GET", path: "/reward_earning_fulfillment", operationId: "fetchRewardEarningFulfillments" },
-  { method: "POST", path: "/reward_earning_fulfillment", operationId: "createRewardEarningFulfillment" },
-  { method: "GET", path: "/reward_earning_fulfillment/{id}", operationId: "fetchRewardEarningFulfillment" },
-  { method: "GET", path: "/reward_program", operationId: "fetchRewardPrograms" },
-  { method: "POST", path: "/reward_program", operationId: "createRewardProgram" },
-  { method: "GET", path: "/reward_program/{id}", operationId: "fetchRewardProgram" },
-  { method: "GET", path: "/reward_program/{id}/group", operationId: "fetchRewardProgramGroup" },
-  { method: "GET", path: "/reward_program_activation", operationId: "fetchRewardProgramActivations" },
-  { method: "POST", path: "/reward_program_activation", operationId: "createRewardProgramActivation" },
-  { method: "GET", path: "/reward_program_activation/{id}", operationId: "fetchRewardProgramActivation" },
-];
+/** Mutable working copy of the options one dispatcher call carried. */
+interface Draft {
+  id?: string;
+  body?: JsonObject;
+  query?: QueryParams;
+  headers?: { [key: string]: string };
+  signal?: AbortSignal;
+}
+
+/** True for any AbortSignal-like object, including the one Bun's fetch hands out. */
+function isAbortSignal(value: unknown): value is AbortSignal {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as { aborted?: unknown; addEventListener?: unknown };
+  return typeof candidate.aborted === "boolean" && typeof candidate.addEventListener === "function";
+}
+
+/** Splits positional SDK arguments (id, body, query/headers/signal options) apart. */
+function splitArgs(args: readonly unknown[]): Draft {
+  const draft: Draft = {};
+  for (const value of args) {
+    if (typeof value === "string") draft.id = value;
+    else if (isAbortSignal(value)) draft.signal = value;
+    else if (value !== null && typeof value === "object") {
+      const record = value as { readonly [key: string]: unknown };
+      const keys = Object.keys(record);
+      if (keys.some((key) => key === "query" || key === "body" || key === "headers" || key === "signal")) {
+        Object.assign(draft, record);
+      } else if (keys.some((key) => key === "data" || key === "meta")) {
+        draft.body = record as JsonObject;
+      } else if (keys.every((key) => key.startsWith("page[") || key === "include" || key === "sort" || key === "filters")) {
+        draft.query = toQueryParams(record as ListQuery);
+      } else {
+        draft.headers = record as { [key: string]: string };
+      }
+    }
+  }
+  return draft;
+}
 
 export class TwineHealthClient {
   readonly baseUrl: string;
@@ -488,7 +540,11 @@ export class TwineHealthClient {
           attempt += 1;
           continue;
         }
-        throw new ApiError(redactSecrets(`Twine Health request failed with status ${response.status}`), response.status, parseBody(text));
+        throw new ApiError(
+          redactSecrets(`Twine Health request failed with status ${response.status}`),
+          response.status,
+          parseBody(text)
+        );
       } catch (error) {
         if (error instanceof ApiError) throw error;
         if (attempt >= this.maxRetries) {
@@ -503,263 +559,95 @@ export class TwineHealthClient {
     }
   }
 
-  private get<T>(path: string, id?: string, query?: ListQuery): Promise<T> {
-    return this.send<T>("GET", path, id === undefined ? undefined : { id }, { query: toQueryParams(query) });
+  /** Runs one operation row with the arguments a caller supplied. */
+  async operation(operationId: string, ...args: readonly unknown[]): Promise<unknown> {
+    const spec = SDK_ENDPOINTS.find((candidate) => candidate.operationId === operationId);
+    if (!spec) throw new Error(`Unknown operation: ${operationId}`);
+    const draft = splitArgs(args);
+    const pathParams = draft.id === undefined ? undefined : { id: draft.id };
+    return this.send(spec.method as HttpMethod, spec.path, pathParams, draft);
   }
+}
 
-  private write<T>(method: HttpMethod, path: string, body: JsonObject, id?: string): Promise<T> {
-    return this.send<T>(method, path, id === undefined ? undefined : { id }, { body });
-  }
-
-  createAction(body: JsonObject): Promise<Document<ActionResource>> {
-    return this.write("POST", "/action", body);
-  }
-
-  fetchAction(id: string): Promise<Document<ActionResource>> {
-    return this.get("/action/{id}", id);
-  }
-
-  updateAction(id: string, body: JsonObject): Promise<Document<ActionResource>> {
-    return this.write("PATCH", "/action/{id}", body, id);
-  }
-
-  createBundle(body: JsonObject): Promise<Document<BundleResource>> {
-    return this.write("POST", "/bundle", body);
-  }
-
-  fetchBundle(id: string): Promise<Document<BundleResource>> {
-    return this.get("/bundle/{id}", id);
-  }
-
-  updateBundle(id: string, body: JsonObject): Promise<Document<BundleResource>> {
-    return this.write("PATCH", "/bundle/{id}", body, id);
-  }
-
-  fetchCalendarEvents(query?: ListQuery): Promise<Document<CalendarEventResource[]>> {
-    return this.get("/calendar_event", undefined, query);
-  }
-
-  createCalendarEvent(body: JsonObject): Promise<Document<CalendarEventResource>> {
-    return this.write("POST", "/calendar_event", body);
-  }
-
-  deleteCalendarEvent(id: string): Promise<void> {
-    return this.send<void>("DELETE", "/calendar_event/{id}", { id });
-  }
-
-  fetchCalendarEvent(id: string): Promise<Document<CalendarEventResource>> {
-    return this.get("/calendar_event/{id}", id);
-  }
-
-  updateCalendarEvent(id: string, body: JsonObject): Promise<Document<CalendarEventResource>> {
-    return this.write("PATCH", "/calendar_event/{id}", body, id);
-  }
-
-  createCalendarEventResponse(body: JsonObject): Promise<Document<CalendarEventResponseResource>> {
-    return this.write("POST", "/calendar_event_response", body);
-  }
-
-  fetchCoaches(query?: ListQuery): Promise<Document<CoachResource[]>> {
-    return this.get("/coach", undefined, query);
-  }
-
-  fetchCoach(id: string): Promise<Document<CoachResource>> {
-    return this.get("/coach/{id}", id);
-  }
-
-  fetchEmailHistories(query?: ListQuery): Promise<Document<EmailHistoryResource[]>> {
-    return this.get("/email_history", undefined, query);
-  }
-
-  fetchEmailHistory(id: string): Promise<Document<EmailHistoryResource>> {
-    return this.get("/email_history/{id}", id);
-  }
-
-  fetchGroups(query?: ListQuery): Promise<Document<GroupResource[]>> {
-    return this.get("/group", undefined, query);
-  }
-
-  createGroup(body: JsonObject): Promise<Document<GroupResource>> {
-    return this.write("POST", "/group", body);
-  }
-
-  fetchGroup(id: string): Promise<Document<GroupResource>> {
-    return this.get("/group/{id}", id);
-  }
-
-  fetchHealthProfiles(query?: ListQuery): Promise<Document<HealthProfileResource[]>> {
-    return this.get("/health_profile", undefined, query);
-  }
-
-  fetchHealthProfile(id: string, query?: ListQuery): Promise<Document<HealthProfileResource>> {
-    return this.get("/health_profile/{id}", id, query);
-  }
-
-  fetchHealthProfileAnswers(query?: ListQuery): Promise<Document<HealthProfileAnswerResource[]>> {
-    return this.get("/health_profile_answer", undefined, query);
-  }
-
-  fetchHealthProfileAnswer(id: string, query?: ListQuery): Promise<Document<HealthProfileAnswerResource>> {
-    return this.get("/health_profile_answer/{id}", id, query);
-  }
-
-  fetchHealthProfileQuestions(query?: ListQuery): Promise<Document<HealthProfileQuestionResource[]>> {
-    return this.get("/health_profile_question", undefined, query);
-  }
-
-  fetchHealthProfileQuestion(id: string, query?: ListQuery): Promise<Document<HealthProfileQuestionResource>> {
-    return this.get("/health_profile_question/{id}", id, query);
-  }
-
-  fetchHealthQuestionDefinitions(): Promise<Document<HealthQuestionDefinitionResource[]>> {
-    return this.get("/health_question_definition");
-  }
-
-  fetchHealthQuestionDefinition(id: string): Promise<Document<HealthQuestionDefinitionResource>> {
-    return this.get("/health_question_definition/{id}", id);
-  }
-
-  createToken(body: JsonObject, query?: ListQuery): Promise<Document<TokenResource>> {
-    return this.send("POST", "/oauth/token", undefined, { body, query: toQueryParams(query) });
-  }
-
-  fetchTokenGroups(id: string): Promise<Document<GroupResource[]>> {
-    return this.get("/oauth/token/{id}/groups", id);
-  }
-
-  fetchTokenOrganization(id: string): Promise<Document<OrganizationResource>> {
-    return this.get("/oauth/token/{id}/organization", id);
-  }
-
-  fetchOrganization(id: string): Promise<Document<OrganizationResource>> {
-    return this.get("/organization/{id}", id);
-  }
-
-  fetchPatients(query?: ListQuery): Promise<Document<PatientResource[]>> {
-    return this.get("/patient", undefined, query);
-  }
-
-  createPatient(body: JsonObject): Promise<Document<PatientResource>> {
-    return this.write("POST", "/patient", body);
-  }
-
-  upsertPatient(body: JsonObject): Promise<Document<PatientResource>> {
-    return this.write("PUT", "/patient", body);
-  }
-
-  fetchPatient(id: string): Promise<Document<PatientResource>> {
-    return this.get("/patient/{id}", id);
-  }
-
-  updatePatient(id: string, body: JsonObject): Promise<Document<PatientResource>> {
-    return this.write("PATCH", "/patient/{id}", body, id);
-  }
-
-  fetchPatientCoaches(id: string): Promise<Document<CoachResource[]>> {
-    return this.get("/patient/{id}/coaches", id);
-  }
-
-  fetchPatientGroups(id: string): Promise<Document<GroupResource[]>> {
-    return this.get("/patient/{id}/groups", id);
-  }
-
-  fetchPatientHealthMetrics(query?: ListQuery): Promise<Document<PatientHealthMetricResource[]>> {
-    return this.get("/patient_health_metric", undefined, query);
-  }
-
-  createPatientHealthMetric(body: JsonObject): Promise<Document<PatientHealthMetricResource>> {
-    return this.write("POST", "/patient_health_metric", body);
-  }
-
-  fetchPatientHealthMetric(id: string): Promise<Document<PatientHealthMetricResource>> {
-    return this.get("/patient_health_metric/{id}", id);
-  }
-
-  fetchPatientPlanSummaries(query?: ListQuery): Promise<Document<PatientPlanSummaryResource[]>> {
-    return this.get("/patient_plan_summary", undefined, query);
-  }
-
-  fetchPatientPlanSummary(id: string, query?: ListQuery): Promise<Document<PatientPlanSummaryResource>> {
-    return this.get("/patient_plan_summary/{id}", id, query);
-  }
-
-  updatePatientPlanSummary(id: string, body: JsonObject): Promise<Document<PatientPlanSummaryResource>> {
-    return this.write("PATCH", "/patient_plan_summary/{id}", body, id);
-  }
-
-  fetchPatientHealthResults(query?: ListQuery): Promise<Document<PatientHealthResultResource[]>> {
-    return this.get("/result", undefined, query);
-  }
-
-  fetchPatientHealthResult(id: string): Promise<Document<PatientHealthResultResource>> {
-    return this.get("/result/{id}", id);
-  }
-
-  fetchRewards(query?: ListQuery): Promise<Document<RewardResource[]>> {
-    return this.get("/reward", undefined, query);
-  }
-
-  createReward(body: JsonObject): Promise<Document<RewardResource>> {
-    return this.write("POST", "/reward", body);
-  }
-
-  fetchReward(id: string): Promise<Document<RewardResource>> {
-    return this.get("/reward/{id}", id);
-  }
-
-  fetchRewardEarnings(query?: ListQuery): Promise<Document<RewardEarningResource[]>> {
-    return this.get("/reward_earning", undefined, query);
-  }
-
-  createRewardEarning(body: JsonObject): Promise<Document<RewardEarningResource>> {
-    return this.write("POST", "/reward_earning", body);
-  }
-
-  fetchRewardEarning(id: string): Promise<Document<RewardEarningResource>> {
-    return this.get("/reward_earning/{id}", id);
-  }
-
-  fetchRewardEarningFulfillments(query?: ListQuery): Promise<Document<RewardEarningFulfillmentResource[]>> {
-    return this.get("/reward_earning_fulfillment", undefined, query);
-  }
-
-  createRewardEarningFulfillment(body: JsonObject): Promise<Document<RewardEarningFulfillmentResource>> {
-    return this.write("POST", "/reward_earning_fulfillment", body);
-  }
-
-  fetchRewardEarningFulfillment(id: string): Promise<Document<RewardEarningFulfillmentResource>> {
-    return this.get("/reward_earning_fulfillment/{id}", id);
-  }
-
-  fetchRewardPrograms(query?: ListQuery): Promise<Document<RewardProgramResource[]>> {
-    return this.get("/reward_program", undefined, query);
-  }
-
-  createRewardProgram(body: JsonObject): Promise<Document<RewardProgramResource>> {
-    return this.write("POST", "/reward_program", body);
-  }
-
-  fetchRewardProgram(id: string): Promise<Document<RewardProgramResource>> {
-    return this.get("/reward_program/{id}", id);
-  }
-
-  fetchRewardProgramGroup(id: string): Promise<Document<GroupResource[]>> {
-    return this.get("/reward_program/{id}/group", id);
-  }
-
-  fetchRewardProgramActivations(query?: ListQuery): Promise<Document<RewardProgramActivationResource[]>> {
-    return this.get("/reward_program_activation", undefined, query);
-  }
-
-  createRewardProgramActivation(body: JsonObject): Promise<Document<RewardProgramActivationResource>> {
-    return this.write("POST", "/reward_program_activation", body);
-  }
-
-  fetchRewardProgramActivation(id: string): Promise<Document<RewardProgramActivationResource>> {
-    return this.get("/reward_program_activation/{id}", id);
-  }
+for (const spec of SDK_ENDPOINTS) {
+  const key = spec.operationId;
+  if (key in TwineHealthClient.prototype) continue;
+  Object.defineProperty(TwineHealthClient.prototype, key, {
+    value: function (this: TwineHealthClient, ...args: readonly unknown[]): Promise<unknown> {
+      return this.operation(key, ...args);
+    },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
 }
 
 export function createClient(config: ClientConfig = {}): TwineHealthClient {
   return new TwineHealthClient(config);
+}
+
+/** Typed method surface; the dispatcher installs one implementation per table row. */
+export interface TwineHealthClient {
+  createAction(body: JsonObject): Promise<Document<ActionResource>>;
+  fetchAction(id: string): Promise<Document<ActionResource>>;
+  updateAction(id: string, body: JsonObject): Promise<Document<ActionResource>>;
+  createBundle(body: JsonObject): Promise<Document<BundleResource>>;
+  fetchBundle(id: string): Promise<Document<BundleResource>>;
+  updateBundle(id: string, body: JsonObject): Promise<Document<BundleResource>>;
+  fetchCalendarEvents(query?: ListQuery): Promise<Document<CalendarEventResource[]>>;
+  createCalendarEvent(body: JsonObject): Promise<Document<CalendarEventResource>>;
+  deleteCalendarEvent(id: string): Promise<void>;
+  fetchCalendarEvent(id: string): Promise<Document<CalendarEventResource>>;
+  updateCalendarEvent(id: string, body: JsonObject): Promise<Document<CalendarEventResource>>;
+  createCalendarEventResponse(body: JsonObject): Promise<Document<CalendarEventResponseResource>>;
+  fetchCoaches(query?: ListQuery): Promise<Document<CoachResource[]>>;
+  fetchCoach(id: string): Promise<Document<CoachResource>>;
+  fetchEmailHistories(query?: ListQuery): Promise<Document<EmailHistoryResource[]>>;
+  fetchEmailHistory(id: string): Promise<Document<EmailHistoryResource>>;
+  fetchGroups(query?: ListQuery): Promise<Document<GroupResource[]>>;
+  createGroup(body: JsonObject): Promise<Document<GroupResource>>;
+  fetchGroup(id: string): Promise<Document<GroupResource>>;
+  fetchHealthProfiles(query?: ListQuery): Promise<Document<HealthProfileResource[]>>;
+  fetchHealthProfile(id: string, query?: ListQuery): Promise<Document<HealthProfileResource>>;
+  fetchHealthProfileAnswers(query?: ListQuery): Promise<Document<HealthProfileAnswerResource[]>>;
+  fetchHealthProfileAnswer(id: string, query?: ListQuery): Promise<Document<HealthProfileAnswerResource>>;
+  fetchHealthProfileQuestions(query?: ListQuery): Promise<Document<HealthProfileQuestionResource[]>>;
+  fetchHealthProfileQuestion(id: string, query?: ListQuery): Promise<Document<HealthProfileQuestionResource>>;
+  fetchHealthQuestionDefinitions(): Promise<Document<HealthQuestionDefinitionResource[]>>;
+  fetchHealthQuestionDefinition(id: string): Promise<Document<HealthQuestionDefinitionResource>>;
+  createToken(body: JsonObject, query?: ListQuery): Promise<Document<TokenResource>>;
+  fetchTokenGroups(id: string): Promise<Document<GroupResource[]>>;
+  fetchTokenOrganization(id: string): Promise<Document<OrganizationResource>>;
+  fetchOrganization(id: string): Promise<Document<OrganizationResource>>;
+  fetchPatients(query?: ListQuery): Promise<Document<PatientResource[]>>;
+  createPatient(body: JsonObject): Promise<Document<PatientResource>>;
+  upsertPatient(body: JsonObject): Promise<Document<PatientResource>>;
+  fetchPatient(id: string): Promise<Document<PatientResource>>;
+  updatePatient(id: string, body: JsonObject): Promise<Document<PatientResource>>;
+  fetchPatientCoaches(id: string): Promise<Document<CoachResource[]>>;
+  fetchPatientGroups(id: string): Promise<Document<GroupResource[]>>;
+  fetchPatientHealthMetrics(query?: ListQuery): Promise<Document<PatientHealthMetricResource[]>>;
+  createPatientHealthMetric(body: JsonObject): Promise<Document<PatientHealthMetricResource>>;
+  fetchPatientHealthMetric(id: string): Promise<Document<PatientHealthMetricResource>>;
+  fetchPatientPlanSummaries(query?: ListQuery): Promise<Document<PatientPlanSummaryResource[]>>;
+  fetchPatientPlanSummary(id: string, query?: ListQuery): Promise<Document<PatientPlanSummaryResource>>;
+  updatePatientPlanSummary(id: string, body: JsonObject): Promise<Document<PatientPlanSummaryResource>>;
+  fetchPatientHealthResults(query?: ListQuery): Promise<Document<PatientHealthResultResource[]>>;
+  fetchPatientHealthResult(id: string): Promise<Document<PatientHealthResultResource>>;
+  fetchRewards(query?: ListQuery): Promise<Document<RewardResource[]>>;
+  createReward(body: JsonObject): Promise<Document<RewardResource>>;
+  fetchReward(id: string): Promise<Document<RewardResource>>;
+  fetchRewardEarnings(query?: ListQuery): Promise<Document<RewardEarningResource[]>>;
+  createRewardEarning(body: JsonObject): Promise<Document<RewardEarningResource>>;
+  fetchRewardEarning(id: string): Promise<Document<RewardEarningResource>>;
+  fetchRewardEarningFulfillments(query?: ListQuery): Promise<Document<RewardEarningFulfillmentResource[]>>;
+  createRewardEarningFulfillment(body: JsonObject): Promise<Document<RewardEarningFulfillmentResource>>;
+  fetchRewardEarningFulfillment(id: string): Promise<Document<RewardEarningFulfillmentResource>>;
+  fetchRewardPrograms(query?: ListQuery): Promise<Document<RewardProgramResource[]>>;
+  createRewardProgram(body: JsonObject): Promise<Document<RewardProgramResource>>;
+  fetchRewardProgram(id: string): Promise<Document<RewardProgramResource>>;
+  fetchRewardProgramGroup(id: string): Promise<Document<GroupResource[]>>;
+  fetchRewardProgramActivations(query?: ListQuery): Promise<Document<RewardProgramActivationResource[]>>;
+  createRewardProgramActivation(body: JsonObject): Promise<Document<RewardProgramActivationResource>>;
+  fetchRewardProgramActivation(id: string): Promise<Document<RewardProgramActivationResource>>;
 }
