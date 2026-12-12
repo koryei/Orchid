@@ -1,0 +1,37 @@
+# Orchid
+
+> Orchid is a for-fun experiment that turns thousands of public API descriptions into small, tested TypeScript packages, each one a client SDK plus an MCP server, written entirely by AI agents.
+
+Orchid takes about 10,000 public OpenAPI specifications (machine-readable descriptions of web APIs, collected from the APIs.guru directory) and builds one package per API. Each package is a zero-dependency TypeScript SDK under 15 KB gzipped, plus an MCP server: a tool interface that lets AI assistants call the API. Everything here was written by AI agents and checked by machines. It has not been audited by humans, so read it before you rely on it.
+
+## Docs
+
+- [README](https://github.com/koryei/Orchid/blob/main/README.md): the front page of the project.
+- [AGENTS](https://github.com/koryei/Orchid/blob/main/AGENTS.md): a guide for AI coding agents working in this repository.
+- [SPEC](https://github.com/koryei/Orchid/blob/main/SPEC.md): what Orchid is and the rules the run followed.
+- [Catalog](https://github.com/koryei/Orchid/blob/main/CATALOG.md): a generated list of all packages.
+- [Package catalog, page 1](https://github.com/koryei/Orchid/blob/main/catalog/page-001.md): the first page of the paged package catalog.
+- [llms.txt](https://github.com/koryei/Orchid/blob/main/llms.txt): this index, for AI tools.
+
+## Packages
+
+- [All packages](https://github.com/koryei/Orchid/tree/main/packages): one folder per API, each with src/, test/ and its own README and SKILL file.
+- [@factory/core](https://github.com/koryei/Orchid/tree/main/packages/core): the shared code that many packages import, such as HTTP helpers and MCP kits.
+- [1forge](https://github.com/koryei/Orchid/tree/main/packages/apisguru-apis-1forge.com-0.0.1-swagger): SDK and MCP server for the 1Forge currency API.
+- [Ably Control v1](https://github.com/koryei/Orchid/tree/main/packages/apisguru-apis-ably.net-control-v1-openapi): SDK and MCP server for the Ably Control API v1.
+- [Adyen Checkout v71](https://github.com/koryei/Orchid/tree/main/packages/apisguru-apis-adyen.com-checkoutservice-v71-71-openapi): SDK and MCP server for Adyen's checkout service.
+- [Validated specs](https://github.com/koryei/Orchid/tree/main/specs/valid): the OpenAPI documents that passed validation, one per package.
+
+## Quality and receipts
+
+- [Milestone gate](https://github.com/koryei/Orchid/blob/main/scripts/verify_milestone.mjs): the checker that rejects placeholders, missing endpoints, type errors, failing tests, oversized bundles and runtime dependencies.
+- [Receipt](https://github.com/koryei/Orchid/blob/main/docs/FACTORY_RECEIPT.md): the final numbers of the run, in tokens, estimated shadow cost and verified commits.
+- [Receipt builder](https://github.com/koryei/Orchid/blob/main/receipt.py): the script that computes the live and final receipts.
+- [Health reports](https://github.com/koryei/Orchid/tree/main/docs/health): an hourly record of throughput, board state, load and secret scans.
+
+## Optional
+
+- [Ticket board](https://github.com/koryei/Orchid/blob/main/swarm/TASKS.jsonl): the queue of work, one JSON ticket per line, that the swarm of agents pulls from.
+- [Wave feeder](https://github.com/koryei/Orchid/blob/main/scripts/wave_feeder.py): the script that keeps the board filled with new tickets.
+- [Audit sidecar](https://github.com/koryei/Orchid/blob/main/sidecar_burner.py): the separate script that writes adversarial test material for each API.
+- [Launch script](https://github.com/koryei/Orchid/blob/main/launch.sh): one command to start everything on the home server.
