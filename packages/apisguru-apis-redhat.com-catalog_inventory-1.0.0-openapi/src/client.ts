@@ -5,6 +5,17 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeParamName,
+  assertSafePath,
+  assertSafeQueryKey,
+  checkJsonBounds,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -203,7 +214,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -214,24 +225,18 @@ const DEFAULT_BASE_URL = "https://cloud.redhat.com/api/catalog-inventory/v1.0";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const RESOURCE_ID = /^\d+$/;
 const TASK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const SENSITIVE_HEADER = /authorization|token|key|secret|cookie/i;
 
 function encodeResourceId(id: string): string {
   if (!RESOURCE_ID.test(id)) {
-    throw new Error(`Invalid resource id: ${id}`);
+    throw new Error("Invalid resource id");
   }
   return id;
 }
 
 function encodeTaskId(id: string): string {
   if (!TASK_ID.test(id)) {
-    throw new Error(`Invalid task UUID: ${id}`);
+    throw new Error("Invalid task UUID");
   }
   return id;
 }
@@ -265,7 +270,9 @@ function encodeDeepObject(name: string, value: DeepObject | undefined): [string,
     if (raw === undefined || raw === null || raw === "") {
       continue;
     }
-    pairs.push([`${name}[${key}]`, String(raw)]);
+    const fullName = `${name}[${key}]`;
+    assertSafeParamName(fullName);
+    pairs.push([fullName, String(raw)]);
   }
   return pairs;
 }
@@ -286,7 +293,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    assertSafeBaseUrl(baseUrl);
+    this.baseUrl = baseUrl;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -301,6 +310,7 @@ export class OrchidClient {
     if (relative.startsWith("//") || relative.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafePath(relative);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -309,11 +319,13 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeQueryKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     for (const [key, value] of deep ?? []) {
+      assertSafeParamName(key);
       url.searchParams.append(key, value);
     }
     return url;
@@ -334,19 +346,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_credential_types",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_credential_types", params, options);
   }
 
   /** `GET /service_credential_types/{id}` — show an existing ServiceCredentialType. */
   async showServiceCredentialType(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_credential_types/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_credential_types", id, options);
   }
 
   /** `GET /service_credentials` — list ServiceCredentials. */
@@ -354,19 +359,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_credentials",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_credentials", params, options);
   }
 
   /** `GET /service_credentials/{id}` — show an existing ServiceCredential. */
   async showServiceCredential(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_credentials/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_credentials", id, options);
   }
 
   /** `GET /service_instances` — list ServiceInstances. */
@@ -374,19 +372,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_instances",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_instances", params, options);
   }
 
   /** `GET /service_instances/{id}` — show an existing ServiceInstance. */
   async showServiceInstance(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_instances/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_instances", id, options);
   }
 
   /** `GET /service_inventories` — list ServiceInventories. */
@@ -394,19 +385,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_inventories",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_inventories", params, options);
   }
 
   /** `GET /service_inventories/{id}` — show an existing ServiceInventory. */
   async showServiceInventory(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_inventories/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_inventories", id, options);
   }
 
   /** `POST /service_inventories/{id}/tag` — tag a ServiceInventory. */
@@ -426,14 +410,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<Tag>> {
-    return this.request<Collection<Tag>>(
-      "GET",
-      `/service_inventories/${encodeResourceId(id)}/tags`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/service_inventories/${encodeResourceId(id)}/tags`, params, options);
   }
 
   /** `POST /service_inventories/{id}/untag` — untag a ServiceInventory. */
@@ -446,19 +423,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_offering_nodes",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_offering_nodes", params, options);
   }
 
   /** `GET /service_offering_nodes/{id}` — show an existing ServiceOfferingNode. */
   async showServiceOfferingNode(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_offering_nodes/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_offering_nodes", id, options);
   }
 
   /** `GET /service_offerings` — list ServiceOfferings. */
@@ -466,19 +436,12 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_offerings",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_offerings", params, options);
   }
 
   /** `GET /service_offerings/{id}` — show an existing ServiceOffering. */
   async showServiceOffering(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_offerings/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_offerings", id, options);
   }
 
   /** `POST /service_offerings/{id}/applied_inventories_tags` — compute inventories tags. */
@@ -517,14 +480,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/service_offerings/${encodeResourceId(id)}/service_instances`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/service_offerings/${encodeResourceId(id)}/service_instances`, params, options);
   }
 
   /** `GET /service_offerings/{id}/service_offering_nodes` — list ServiceOfferingNodes for a ServiceOffering. */
@@ -533,14 +489,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/service_offerings/${encodeResourceId(id)}/service_offering_nodes`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/service_offerings/${encodeResourceId(id)}/service_offering_nodes`, params, options);
   }
 
   /** `GET /service_offerings/{id}/service_plans` — list ServicePlans for a ServiceOffering. */
@@ -549,41 +498,27 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/service_offerings/${encodeResourceId(id)}/service_plans`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/service_offerings/${encodeResourceId(id)}/service_plans`, params, options);
   }
 
   /** `GET /service_plans` — list ServicePlans. */
   async listServicePlans(params: ListParams = {}, options: RequestOptions = {}): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      "/service_plans",
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection("/service_plans", params, options);
   }
 
   /** `GET /service_plans/{id}` — show an existing ServicePlan. */
   async showServicePlan(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/service_plans/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/service_plans", id, options);
   }
 
   /** `GET /sources` — list Sources. */
   async listSources(params: ListParams = {}, options: RequestOptions = {}): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>("GET", "/sources", {}, options, undefined, this.listQuery(params));
+    return this.listCollection("/sources", params, options);
   }
 
   /** `GET /sources/{id}` — show an existing Source. */
   async showSource(id: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", `/sources/${encodeResourceId(id)}`, {}, options);
+    return this.showItem("/sources", id, options);
   }
 
   /** `PATCH /sources/{id}/incremental_refresh` — incremental refresh of a Source. */
@@ -602,14 +537,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/service_instances`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/service_instances`, params, options);
   }
 
   /** `GET /sources/{id}/service_inventories` — list ServiceInventories for a Source. */
@@ -618,14 +546,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/service_inventories`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/service_inventories`, params, options);
   }
 
   /** `GET /sources/{id}/service_offering_nodes` — list ServiceOfferingNodes for a Source. */
@@ -634,14 +555,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/service_offering_nodes`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/service_offering_nodes`, params, options);
   }
 
   /** `GET /sources/{id}/service_offerings` — list ServiceOfferings for a Source. */
@@ -650,14 +564,7 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/service_offerings`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/service_offerings`, params, options);
   }
 
   /** `GET /sources/{id}/service_plans` — list ServicePlans for a Source. */
@@ -666,36 +573,22 @@ export class OrchidClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<Collection<JsonObject>> {
-    return this.request<Collection<JsonObject>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/service_plans`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/service_plans`, params, options);
   }
 
   /** `GET /sources/{id}/tasks` — list Tasks for a Source. */
   async listSourceTasks(id: string, params: ListParams = {}, options: RequestOptions = {}): Promise<Collection<Task>> {
-    return this.request<Collection<Task>>(
-      "GET",
-      `/sources/${encodeResourceId(id)}/tasks`,
-      {},
-      options,
-      undefined,
-      this.listQuery(params)
-    );
+    return this.listCollection(`/sources/${encodeResourceId(id)}/tasks`, params, options);
   }
 
   /** `GET /tags` — list Tags. */
   async listTags(params: ListParams = {}, options: RequestOptions = {}): Promise<Collection<Tag>> {
-    return this.request<Collection<Tag>>("GET", "/tags", {}, options, undefined, this.listQuery(params));
+    return this.listCollection("/tags", params, options);
   }
 
   /** `GET /tasks` — list Tasks. */
   async listTasks(params: ListParams = {}, options: RequestOptions = {}): Promise<Collection<Task>> {
-    return this.request<Collection<Task>>("GET", "/tasks", {}, options, undefined, this.listQuery(params));
+    return this.listCollection("/tasks", params, options);
   }
 
   /** `GET /tasks/{id}` — show an existing Task. */
@@ -706,6 +599,14 @@ export class OrchidClient {
   /** `PATCH /tasks/{id}` — update an existing Task. */
   async updateTask(id: string, body: Task, options: RequestOptions = {}): Promise<void> {
     return this.request<void>("PATCH", `/tasks/${encodeTaskId(id)}`, {}, options, body);
+  }
+
+  private listCollection<T>(path: string, params: ListParams, options: RequestOptions): Promise<Collection<T>> {
+    return this.request<Collection<T>>("GET", path, {}, options, undefined, this.listQuery(params));
+  }
+
+  private showItem(path: string, id: string, options: RequestOptions): Promise<JsonObject> {
+    return this.request<JsonObject>("GET", `${path}/${encodeResourceId(id)}`, {}, options);
   }
 
   private listQuery(params: ListParams): [string, string][] {
@@ -722,6 +623,17 @@ export class OrchidClient {
     return deep;
   }
 
+  private secretValues(): string[] {
+    const secrets: string[] = [];
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (SENSITIVE_HEADER.test(key)) {
+        secrets.push(value);
+        secrets.push(value.replace(/^Bearer\s+/i, ""));
+      }
+    }
+    return secrets;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -731,6 +643,15 @@ export class OrchidClient {
     deep?: [string, string][]
   ): Promise<T> {
     const url = this.buildUrl(path, query, deep);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      const bounds = checkJsonBounds(body);
+      if (bounds !== null) {
+        throw new Error(`Refused request body: ${bounds}`);
+      }
+      payload = JSON.stringify(body);
+    }
+    const secrets = this.secretValues();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -741,13 +662,12 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          assertSafeHeaderName(key);
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, {
@@ -776,6 +696,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, secrets));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -784,7 +707,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, secrets));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

@@ -8,6 +8,7 @@ import {
   type Tag,
   type Task,
 } from "./client";
+import { checkJsonBounds, isUnsafeKey, MAX_FIELD_LENGTH, MAX_OBJECT_ENTRIES, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,39 +45,64 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-redhat.com-catalog_inventory-1.0.0-openapi";
 const SERVER_VERSION = "1.0.0";
 
-const jsonObjectSchema = z.record(z.string(), z.unknown()).describe("Arbitrary JSON object");
+const boundedText = z.string().max(MAX_FIELD_LENGTH);
+const finiteNumber = z.number().finite();
 
-const filterSchema = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+/** A record key that cannot pollute `Object.prototype`. */
+const safeKey = z
+  .string()
+  .max(64)
+  .refine((key) => !isUnsafeKey(key), "unsafe key rejected");
+
+/**
+ * Record schema with hostile-input guards: bounded key length and entry count,
+ * no prototype-pollution keys, and no oversized or deeply nested payload.
+ */
+function safeRecord<Value extends z.ZodTypeAny>(value: Value): z.ZodType<Record<string, z.infer<Value>>> {
+  return z
+    .record(safeKey, value)
+    .refine((record) => Object.keys(record).length <= MAX_OBJECT_ENTRIES, `too many entries (max ${MAX_OBJECT_ENTRIES})`)
+    .refine((record) => Object.getPrototypeOf(record) === Object.prototype, "unsafe key rejected")
+    .refine((record) => checkJsonBounds(record) === null, "payload too large or too deeply nested");
+}
+
+const jsonObjectSchema = safeRecord(z.unknown()).describe("Arbitrary JSON object");
+
+const filterSchema = safeRecord(z.union([boundedText, finiteNumber, z.boolean()]))
   .optional()
   .describe("Filter for querying collections, e.g. { name: 'my-source' }");
 
-const sortBySchema = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+const sortBySchema = safeRecord(z.union([boundedText, finiteNumber, z.boolean()]))
   .optional()
   .describe("Attribute and direction to sort by, e.g. { created_at: 'desc' }");
 
 const listShape = {
   limit: z
     .number()
+    .finite()
     .int()
     .min(1)
     .max(1000)
     .optional()
     .describe("The numbers of items to return per page (1-1000, default 100)"),
-  offset: z.number().int().min(0).optional().describe("The number of items to skip before collecting results"),
+  offset: z.number().finite().int().min(0).optional().describe("The number of items to skip before collecting results"),
   filter: filterSchema,
   sortBy: sortBySchema,
 };
 
-const idSchema = z.string().regex(/^\d+$/, "resource id must be numeric").describe("Numeric ID of the resource");
+const idSchema = z
+  .string()
+  .max(32)
+  .regex(/^\d+$/, "resource id must be numeric")
+  .describe("Numeric ID of the resource");
 
 const uuidSchema = z
   .string()
+  .max(36)
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "task id must be a UUID")
   .describe("UUID of the task");
 
-const tagSchema = z.object({ tag: z.string().optional() }).describe("A single inventory tag");
+const tagSchema = z.object({ tag: boundedText.optional() }).strict().describe("A single inventory tag");
 
 const listSchema = z.object(listShape).strict();
 
@@ -86,37 +112,38 @@ const showSchema = z.object({ id: idSchema }).strict();
 
 const taskIdSchema = z.object({ id: uuidSchema }).strict();
 
-const tagBodySchema = z.object({ id: idSchema, tags: z.array(tagSchema).min(1) }).strict();
+const tagBodySchema = z
+  .object({ id: idSchema, tags: z.array(tagSchema).min(1).max(MAX_OBJECT_ENTRIES) })
+  .strict()
+  .refine((body) => checkJsonBounds(body) === null, "payload too large or too deeply nested");
 
 const graphQLSchema = z
   .object({
-    query: z.string().min(1).describe("The GraphQL query"),
-    operationName: z.string().optional().describe("Which named operation to execute when the query has several"),
+    query: boundedText.min(1).describe("The GraphQL query"),
+    operationName: boundedText.optional().describe("Which named operation to execute when the query has several"),
     variables: jsonObjectSchema.nullable().optional().describe("Optional query variables"),
   })
   .strict();
 
-const appliedTagsSchema = z
-  .object({ id: idSchema, serviceParameters: jsonObjectSchema.optional() })
-  .strict();
+const appliedTagsSchema = z.object({ id: idSchema, serviceParameters: jsonObjectSchema.optional() }).strict();
 
 const orderSchema = z
   .object({
     id: idSchema,
     serviceParameters: jsonObjectSchema.optional().describe("JSON object with provisioning parameters"),
     providerControlParameters: jsonObjectSchema.optional().describe("Provider specific parameters"),
-    servicePlanId: z.string().regex(/^\d+$/).optional().describe("ID of the service plan to order"),
+    servicePlanId: z.string().max(32).regex(/^\d+$/).optional().describe("ID of the service plan to order"),
   })
   .strict();
 
 const taskUpdateSchema = z
   .object({
     id: uuidSchema,
-    name: z.string().optional(),
-    message: z.string().optional(),
+    name: boundedText.optional(),
+    message: boundedText.optional(),
     state: z.enum(["pending", "queued", "running", "timedout", "completed"]).optional(),
     status: z.enum(["ok", "warn", "unchanged", "error"]).optional(),
-    type: z.string().optional(),
+    type: boundedText.optional(),
     output: jsonObjectSchema.optional(),
   })
   .strict();
@@ -129,7 +156,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -551,7 +579,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
