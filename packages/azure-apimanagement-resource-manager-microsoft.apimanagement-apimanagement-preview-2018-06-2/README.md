@@ -6,7 +6,7 @@ Zero-dependency TypeScript SDK and semantic MCP server generated from
 
 ## Surface
 
-All six operations are covered in both the SDK (`SDK_ENDPOINTS`) and the MCP server (`MCP_TOOLS`):
+The document defines 6 operations. All 6 are covered in both the SDK (`SDK_ENDPOINTS`) and the MCP server (`MCP_TOOLS`):
 
 | Method | Path | Operation |
 | --- | --- | --- |
