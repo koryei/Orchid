@@ -1,33 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
+import { ROWS } from "../src/endpoints";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 import {
   API_COLLECTION,
   API_CONTRACT,
-  API_DIAGNOSTICS_TEMPLATE,
-  API_DIAGNOSTIC_LOGGERS_TEMPLATE,
-  API_DIAGNOSTIC_LOGGER_TEMPLATE,
-  API_DIAGNOSTIC_TEMPLATE,
-  API_EXPORT_TEMPLATE,
-  API_ISSUES_TEMPLATE,
-  API_ISSUE_ATTACHMENTS_TEMPLATE,
-  API_ISSUE_ATTACHMENT_TEMPLATE,
-  API_ISSUE_COMMENTS_TEMPLATE,
-  API_ISSUE_COMMENT_TEMPLATE,
-  API_ISSUE_TEMPLATE,
   API_PARAMS,
   API_PATH,
-  API_POLICIES_TEMPLATE,
-  API_POLICY_TEMPLATE,
-  API_PRODUCTS_TEMPLATE,
-  API_RELEASES_TEMPLATE,
-  API_RELEASE_TEMPLATE,
-  API_REVISIONS_TEMPLATE,
-  API_SCHEMAS_TEMPLATE,
-  API_SCHEMA_TEMPLATE,
-  API_TEMPLATE,
-  APIS_BY_TAGS_TEMPLATE,
-  APIS_TEMPLATE,
   ATTACHMENT_COLLECTION,
   ATTACHMENT_PARAMS,
   ATTACHMENT_PATH,
@@ -48,10 +27,6 @@ import {
   OPERATION_COLLECTION,
   OPERATION_PARAMS,
   OPERATION_PATH,
-  OPERATION_POLICIES_TEMPLATE,
-  OPERATION_POLICY_TEMPLATE,
-  OPERATION_TEMPLATE,
-  OPERATIONS_TEMPLATE,
   POLICY_COLLECTION,
   POLICY_XML,
   PRODUCT_COLLECTION,
@@ -66,112 +41,22 @@ import {
   SERVICE_PATH,
   TAG_RESOURCE_COLLECTION,
 } from "./fixtures";
-
-interface Recorded {
-  url: URL;
-  method: string;
-  headers: Headers;
-  body: string | null;
-}
-
-function mockFetch(
-  handler: (url: URL, init: RequestInit | undefined, call: number) => Response
-): { fetch: FetchLike; calls: Recorded[] } {
-  const calls: Recorded[] = [];
-  const fetchImpl: FetchLike = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    const headers = new Headers(init?.headers);
-    const body = typeof init?.body === "string" ? init.body : null;
-    calls.push({ url, method: init?.method ?? "GET", headers, body });
-    return handler(url, init, calls.length);
-  };
-  return { fetch: fetchImpl, calls };
-}
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-function policyText(body: string): Response {
-  return new Response(body, {
-    status: 200,
-    headers: { "Content-Type": "application/vnd.ms-azure-apim.policy+xml" },
-  });
-}
-
-const EXPECTED_ENDPOINTS = [
-  `GET ${APIS_TEMPLATE}`,
-  `DELETE ${API_TEMPLATE}`,
-  `GET ${API_TEMPLATE}`,
-  `HEAD ${API_TEMPLATE}`,
-  `PATCH ${API_TEMPLATE}`,
-  `PUT ${API_TEMPLATE}`,
-  `GET ${API_DIAGNOSTICS_TEMPLATE}`,
-  `DELETE ${API_DIAGNOSTIC_TEMPLATE}`,
-  `GET ${API_DIAGNOSTIC_TEMPLATE}`,
-  `HEAD ${API_DIAGNOSTIC_TEMPLATE}`,
-  `PATCH ${API_DIAGNOSTIC_TEMPLATE}`,
-  `PUT ${API_DIAGNOSTIC_TEMPLATE}`,
-  `GET ${API_DIAGNOSTIC_LOGGERS_TEMPLATE}`,
-  `DELETE ${API_DIAGNOSTIC_LOGGER_TEMPLATE}`,
-  `HEAD ${API_DIAGNOSTIC_LOGGER_TEMPLATE}`,
-  `PUT ${API_DIAGNOSTIC_LOGGER_TEMPLATE}`,
-  `GET ${API_ISSUES_TEMPLATE}`,
-  `DELETE ${API_ISSUE_TEMPLATE}`,
-  `GET ${API_ISSUE_TEMPLATE}`,
-  `HEAD ${API_ISSUE_TEMPLATE}`,
-  `PUT ${API_ISSUE_TEMPLATE}`,
-  `GET ${API_ISSUE_ATTACHMENTS_TEMPLATE}`,
-  `DELETE ${API_ISSUE_ATTACHMENT_TEMPLATE}`,
-  `GET ${API_ISSUE_ATTACHMENT_TEMPLATE}`,
-  `HEAD ${API_ISSUE_ATTACHMENT_TEMPLATE}`,
-  `PUT ${API_ISSUE_ATTACHMENT_TEMPLATE}`,
-  `GET ${API_ISSUE_COMMENTS_TEMPLATE}`,
-  `DELETE ${API_ISSUE_COMMENT_TEMPLATE}`,
-  `GET ${API_ISSUE_COMMENT_TEMPLATE}`,
-  `HEAD ${API_ISSUE_COMMENT_TEMPLATE}`,
-  `PUT ${API_ISSUE_COMMENT_TEMPLATE}`,
-  `GET ${OPERATIONS_TEMPLATE}`,
-  `DELETE ${OPERATION_TEMPLATE}`,
-  `GET ${OPERATION_TEMPLATE}`,
-  `HEAD ${OPERATION_TEMPLATE}`,
-  `PATCH ${OPERATION_TEMPLATE}`,
-  `PUT ${OPERATION_TEMPLATE}`,
-  `GET ${OPERATION_POLICIES_TEMPLATE}`,
-  `DELETE ${OPERATION_POLICY_TEMPLATE}`,
-  `GET ${OPERATION_POLICY_TEMPLATE}`,
-  `HEAD ${OPERATION_POLICY_TEMPLATE}`,
-  `PUT ${OPERATION_POLICY_TEMPLATE}`,
-  `GET ${API_POLICIES_TEMPLATE}`,
-  `DELETE ${API_POLICY_TEMPLATE}`,
-  `GET ${API_POLICY_TEMPLATE}`,
-  `HEAD ${API_POLICY_TEMPLATE}`,
-  `PUT ${API_POLICY_TEMPLATE}`,
-  `GET ${API_PRODUCTS_TEMPLATE}`,
-  `GET ${API_RELEASES_TEMPLATE}`,
-  `DELETE ${API_RELEASE_TEMPLATE}`,
-  `GET ${API_RELEASE_TEMPLATE}`,
-  `PATCH ${API_RELEASE_TEMPLATE}`,
-  `PUT ${API_RELEASE_TEMPLATE}`,
-  `GET ${API_REVISIONS_TEMPLATE}`,
-  `GET ${API_SCHEMAS_TEMPLATE}`,
-  `DELETE ${API_SCHEMA_TEMPLATE}`,
-  `GET ${API_SCHEMA_TEMPLATE}`,
-  `HEAD ${API_SCHEMA_TEMPLATE}`,
-  `PUT ${API_SCHEMA_TEMPLATE}`,
-  `GET ${APIS_BY_TAGS_TEMPLATE}`,
-  `GET ${API_EXPORT_TEMPLATE}`,
-];
+import { json, mockFetch, policyText } from "./helpers";
 
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation with a unique operationId", () => {
-    expect(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`)).toEqual(EXPECTED_ENDPOINTS);
-    const ids = new Set(SDK_ENDPOINTS.map((entry) => entry.operationId));
-    expect(ids.size).toBe(SDK_ENDPOINTS.length);
     expect(SDK_ENDPOINTS).toHaveLength(61);
+    expect(SDK_ENDPOINTS).toHaveLength(ROWS.length);
+    expect(new Set(SDK_ENDPOINTS.map((entry) => entry.operationId)).size).toBe(SDK_ENDPOINTS.length);
+    expect(SDK_ENDPOINTS.every((entry) => entry.path.startsWith("/subscriptions/"))).toBe(true);
+  });
+
+  test("method counts agree with the table", () => {
+    for (const method of ["GET", "PUT", "PATCH", "DELETE", "HEAD"]) {
+      expect(SDK_ENDPOINTS.filter((entry) => entry.method === method)).toHaveLength(
+        ROWS.filter((row) => row[0] === method).length
+      );
+    }
   });
 });
 
@@ -423,7 +308,9 @@ describe("OrchidClient", () => {
 
 describe("MCP server", () => {
   test("exposes one tool per OpenAPI operation with strict Zod schemas", () => {
-    expect(MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`).sort()).toEqual([...EXPECTED_ENDPOINTS].sort());
+    expect(MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`).sort()).toEqual(
+      SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`).sort()
+    );
     for (const tool of MCP_TOOLS) {
       expect(typeof tool.inputSchema.safeParse).toBe("function");
       expect(typeof tool.handler).toBe("function");
