@@ -377,3 +377,7 @@ export * from "./mcp";
 export { assertSafeJsonPayload } from "./azure-rp-resources";
 export type { Resource, TagValue } from "./azure-rp-resources";
 export * from "./billing-conductor";
+export * from "./batch-kit";
+export * from "./batch-transport";
+export * from "./batch-mcp";
+export * from "./batch-surface";

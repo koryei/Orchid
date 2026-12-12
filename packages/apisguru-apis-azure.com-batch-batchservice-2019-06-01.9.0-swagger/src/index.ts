@@ -1,4 +1,5 @@
 export {
+  API_VERSION,
   ApiError,
   BatchClient,
   SDK_ENDPOINTS,
@@ -29,3 +30,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { TABLE_ROWS, type OperationRow } from "./endpoints/table";
