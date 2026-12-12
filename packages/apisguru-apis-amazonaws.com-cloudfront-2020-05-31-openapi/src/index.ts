@@ -3,11 +3,15 @@
  */
 export {
   API_VERSION,
-  CloudFrontApiError,
   CloudFrontClient,
   DEFAULT_BASE_URL,
   SDK_ENDPOINTS,
   SDK_OPERATIONS,
+  createClient,
+  findOperation,
+} from "./client";
+export {
+  CloudFrontApiError,
   appendQuery,
   assertSafeHeader,
   assertSafeJson,
@@ -15,9 +19,7 @@ export {
   buildOperationHeaders,
   buildOperationPath,
   checkSafeJson,
-  createClient,
   expandPath,
-  findOperation,
   redactSecrets,
   resolveSameOrigin,
 } from "./client";
