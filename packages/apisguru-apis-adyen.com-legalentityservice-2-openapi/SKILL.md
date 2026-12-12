@@ -18,7 +18,7 @@ Use it when you need to talk to the Legal Entity Management API API and want a t
 3. Base URL: `https://kyc-test.adyen.com/lem/v2`.
 4. Authentication: API key (`ApiKeyAuth`), HTTP Basic (`BasicAuth`).
 
-## Operations (25 of 27 shown)
+## Operations (27)
 
 - `post-businessLines` — `POST /businessLines`: Create a business line
 - `get-businessLines-id` — `GET /businessLines/{id}`: Get a business line
@@ -45,6 +45,8 @@ Use it when you need to talk to the Legal Entity Management API API and want a t
 - `get-themes-id` — `GET /themes/{id}`: Get an onboarding link theme
 - `post-transferInstruments` — `POST /transferInstruments`: Create a transfer instrument
 - `get-transferInstruments-id` — `GET /transferInstruments/{id}`: Get a transfer instrument
+- `delete-transferInstruments-id` — `DELETE /transferInstruments/{id}`: Delete a transfer instrument
+- `patch-transferInstruments-id` — `PATCH /transferInstruments/{id}`: Update a transfer instrument
 
 ## Verify
 
