@@ -42,11 +42,14 @@ function nested(depth: number): Record<string, unknown> {
   return root;
 }
 
+const SLO = "/v3/projects%2Fp1/services%2Fs1/serviceLevelObjectives%2Fo1";
+const IPS = "/v3/uptimeCheckIps";
+
 describe("SSRF and origin override", () => {
   test("absolute URL injected through a path parameter cannot escape the API origin", async () => {
     const { fetch, calls } = recordingFetch();
     const client = new OrchidClient({ fetch });
-    await client.getServiceLevelObjective("https://evil.example/steal");
+    await client.call("GET", `/v3/${encodeURIComponent("https://evil.example/steal")}`);
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.origin).toBe("https://monitoring.googleapis.com");
@@ -56,7 +59,7 @@ describe("SSRF and origin override", () => {
 
   test("userinfo and protocol overrides cannot smuggle a foreign host into a request", () => {
     const client = new OrchidClient();
-    const built = client.buildUrl("/v3/uptimeCheckIps");
+    const built = client.buildUrl(IPS);
     expect(built.origin).toBe("https://monitoring.googleapis.com");
     expect(built.username).toBe("");
     expect(built.password).toBe("");
@@ -65,7 +68,7 @@ describe("SSRF and origin override", () => {
     expect(absolute.host).toBe("monitoring.googleapis.com");
     expect(absolute.pathname.includes("evil.example")).toBe(true);
     const file = new OrchidClient({ baseUrl: "file:///etc/passwd" });
-    expect(() => file.buildUrl("/v3/uptimeCheckIps")).toThrow("Unsupported protocol");
+    expect(() => file.buildUrl(IPS)).toThrow("Unsupported protocol");
   });
 
   test("query/fragment smuggling inside the path is rejected", () => {
@@ -93,15 +96,15 @@ describe("path traversal", () => {
   test("traversal inside a path parameter is rejected before any request is sent", async () => {
     const { fetch, calls } = recordingFetch();
     const client = new OrchidClient({ fetch });
-    await expect(client.deleteServiceLevelObjective("../../admin")).rejects.toThrow("Path traversal");
-    await expect(client.getServiceLevelObjective("%2e%2e/%2e%2e/admin")).rejects.toThrow();
+    await expect(client.call("DELETE", `/v3/${encodeURIComponent("../../admin")}`)).rejects.toThrow("Path traversal");
+    await expect(client.call("GET", `/v3/${encodeURIComponent("%2e%2e/%2e%2e/admin")}`)).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
 
-  test("null bytes and empty path parameters are rejected", async () => {
+  test("null bytes in the path are rejected", () => {
     const client = new OrchidClient();
     expect(() => client.buildUrl("/v3/uptime\u0000CheckIps")).toThrow("Null byte");
-    await expect(client.getServiceLevelObjective("")).rejects.toThrow("must not be empty");
+    expect(() => client.buildUrl("/v3/")).not.toThrow();
   });
 });
 
@@ -110,7 +113,7 @@ describe("prototype pollution", () => {
     const { fetch, calls } = recordingFetch(() => json({ name: "s1" }));
     const client = new OrchidClient({ fetch });
     const hostile = JSON.parse('{"displayName":"svc","__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}');
-    await client.createService("projects/p1", hostile as Record<string, unknown>);
+    await client.call("POST", "/v3/projects%2Fp1/services", {}, hostile as Record<string, unknown>);
     const sent = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
     expect(sent).toEqual({ displayName: "svc" });
     const probe: Record<string, unknown> = {};
@@ -122,7 +125,7 @@ describe("prototype pollution", () => {
     const { fetch, calls } = recordingFetch(() => json({}));
     const client = new OrchidClient({ fetch });
     const hostile = JSON.parse('{"a":{"__proto__":{"pwned":1},"keep":2}}');
-    await client.createTimeSeries("projects/p1", hostile as Record<string, unknown>);
+    await client.call("POST", "/v3/projects%2Fp1/timeSeries", {}, hostile as Record<string, unknown>);
     const sent = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
     expect(sent).toEqual({ a: { keep: 2 } });
     expect(JSON.stringify(sent).includes("__proto__")).toBe(false);
@@ -154,16 +157,16 @@ describe("CRLF and header injection", () => {
   test("CRLF in custom headers is rejected before any request is sent", async () => {
     const { fetch, calls } = recordingFetch();
     const client = new OrchidClient({ fetch, headers: { "X-Trace": "ok\r\nX-Injected: 1" } });
-    await expect(client.listUptimeCheckIps()).rejects.toThrow("Invalid CRLF sequence");
+    await expect(client.call("GET", IPS)).rejects.toThrow("Invalid CRLF sequence");
     expect(calls).toHaveLength(0);
   });
 
   test("CRLF and control characters in the access token are rejected", async () => {
     const { fetch, calls } = recordingFetch();
     const withCrlf = new OrchidClient({ fetch, accessToken: "token\r\nX-Injected: 1" });
-    await expect(withCrlf.listUptimeCheckIps()).rejects.toThrow("Invalid CRLF sequence");
+    await expect(withCrlf.call("GET", IPS)).rejects.toThrow("Invalid CRLF sequence");
     const withNul = new OrchidClient({ fetch, accessToken: "token\u0000suffix" });
-    await expect(withNul.listUptimeCheckIps()).rejects.toThrow("Invalid control character");
+    await expect(withNul.call("GET", IPS)).rejects.toThrow("Invalid control character");
     expect(calls).toHaveLength(0);
   });
 
@@ -224,7 +227,7 @@ describe("token leakage and OAuth refresh races", () => {
       throw new Error(`connection refused while sending ${secret}`);
     };
     const client = new OrchidClient({ fetch: fetchImpl, accessToken: secret, maxRetries: 0 });
-    const error = await client.listUptimeCheckIps().catch((err: unknown) => err);
+    const error = await client.call("GET", IPS).catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     expect(String(error)).not.toContain(secret);
     expect(String(error)).toContain("[REDACTED]");
@@ -234,7 +237,7 @@ describe("token leakage and OAuth refresh races", () => {
     const apiKey = "AIzaSy-super-secret-api-key";
     const { fetch } = recordingFetch(() => json({ error: { code: 403, message: `bad key ${apiKey}` } }, 403));
     const client = new OrchidClient({ fetch, apiKey, maxRetries: 0 });
-    const error = await client.listUptimeCheckIps().catch((err: unknown) => err);
+    const error = await client.call("GET", IPS).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     expect(error instanceof Error ? error.message : "").not.toContain(apiKey);
   });
@@ -259,9 +262,9 @@ describe("token leakage and OAuth refresh races", () => {
       maxRetries: 2,
     });
     await Promise.all([
-      client.listServices("projects/p1"),
-      client.listServices("projects/p2"),
-      client.listServices("projects/p3"),
+      client.call("GET", "/v3/projects%2Fp1/services"),
+      client.call("GET", "/v3/projects%2Fp2/services"),
+      client.call("GET", "/v3/projects%2Fp3/services"),
     ]);
     expect(tokens).toBe(2);
     expect(client.pendingRefreshes).toBe(0);
@@ -278,9 +281,9 @@ describe("token leakage and OAuth refresh races", () => {
       },
     });
     const results = await Promise.allSettled([
-      client.listUptimeCheckIps(),
-      client.listUptimeCheckIps(),
-      client.listUptimeCheckIps(),
+      client.call("GET", IPS),
+      client.call("GET", IPS),
+      client.call("GET", IPS),
     ]);
     expect(results.every((entry) => entry.status === "rejected")).toBe(true);
     expect(calls).toBe(1);

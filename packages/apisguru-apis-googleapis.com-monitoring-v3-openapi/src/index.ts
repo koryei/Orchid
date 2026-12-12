@@ -37,6 +37,7 @@ export {
   type NotificationChannel,
   type NotificationChannelDescriptor,
   type PageResponse,
+  type Params,
   type QueryTimeSeriesResponse,
   type QueryValue,
   type RequestOptions,

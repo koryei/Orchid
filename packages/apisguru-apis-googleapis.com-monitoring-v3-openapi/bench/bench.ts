@@ -11,6 +11,11 @@ import { createMcpServer } from "../src/mcp";
 const ITERATIONS = 10_000;
 const DISPATCHES_PER_ITERATION = 2;
 const PAYLOAD = JSON.stringify({ uptimeCheckIps: [{ region: "USA", ipAddress: "1.2.3.4" }] });
+const IPS = "/v3/uptimeCheckIps";
+
+interface UptimeIps {
+  uptimeCheckIps?: { ipAddress?: string }[];
+}
 
 const mockFetch: FetchLike = async () =>
   new Response(PAYLOAD, { status: 200, headers: { "Content-Type": "application/json" } });
@@ -20,13 +25,13 @@ async function run(): Promise<void> {
   const server = createMcpServer(client);
 
   for (let warmup = 0; warmup < 100; warmup += 1) {
-    await client.listUptimeCheckIps({ pageSize: 5 });
+    await client.call<UptimeIps>("GET", IPS, { pageSize: 5 });
     await server.callTool("uptime_check_ips_list", { pageSize: 5 });
   }
 
   const started = performance.now();
   for (let i = 0; i < ITERATIONS; i += 1) {
-    const response = await client.listUptimeCheckIps({ pageSize: 5, pageToken: `tok-${i % 7}` });
+    const response = await client.call<UptimeIps>("GET", IPS, { pageSize: 5, pageToken: `tok-${i % 7}` });
     if (response.uptimeCheckIps?.[0]?.ipAddress !== "1.2.3.4") {
       throw new Error("unexpected SDK payload");
     }
