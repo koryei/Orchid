@@ -7,6 +7,7 @@
  * shared and the bundle stays tiny.
  */
 import { OPS } from "./endpoints";
+import { UNSAFE_KEYS, headerPair, own, pathSegment, redactSecrets, sanitizeBody } from "./guard";
 import type {
   Advisor,
   AdvisorsResultList,
@@ -114,7 +115,6 @@ const API_VERSION = "2018-06-01";
 const MAX_RETRY_DELAY_MS = 2_000;
 const MAX_DEPTH = 256;
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const FIXED = "subscriptionId,resourceGroupName,serverName,locationName,operationId";
 
 type Dict = Record<string, unknown>;
@@ -152,7 +152,7 @@ function sanitize(value: unknown, depth = 0): unknown {
   if (value !== null && typeof value === "object") {
     const out: Dict = {};
     for (const [key, entry] of Object.entries(value as Dict)) {
-      if (!UNSAFE.has(key)) {
+      if (!UNSAFE_KEYS.has(key)) {
         out[key] = sanitize(entry, depth + 1);
       }
     }
@@ -172,14 +172,23 @@ function retryAfter(value: string | null): number | null {
   return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
+/** Every interpolated path parameter must be an own, non-empty string. */
+function pathValue(values: Params, key: string): unknown {
+  const direct = own(values, key);
+  if (direct !== undefined) {
+    return direct;
+  }
+  return FIXED.includes(key) ? undefined : own(values, "resourceName");
+}
+
 /** Interpolate every templated segment of a path template. */
 function fillPath(template: string, values: Params): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const raw = (values as Dict)[key] ?? (FIXED.includes(key) ? undefined : values.resourceName);
+    const raw = pathValue(values, key);
     if (typeof raw !== "string" || raw.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(raw);
+    return pathSegment(raw, key);
   });
 }
 
@@ -189,6 +198,16 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, op
   path,
   operationId,
 }));
+
+/** Defaults merged over the caller's options. */
+type Settings = Required<Omit<ClientOptions, "accessToken" | "headers" | "fetch">> &
+  Pick<ClientOptions, "accessToken" | "headers" | "fetch">;
+
+/** Reject CRLF header injection before a value reaches `Headers`. */
+function headerValue(name: string, value: string): string {
+  headerPair(name, value);
+  return value;
+}
 
 /**
  * Typed client for the Azure Database for MariaDB management API.
@@ -251,10 +270,6 @@ export interface OrchidClient {
   waitStatisticsGet(params?: Params, options?: RequestOptions): Promise<WaitStatistic>;
 }
 
-/** Defaults merged over the caller's options. */
-type Settings = Required<Omit<ClientOptions, "accessToken" | "headers" | "fetch">> &
-  Pick<ClientOptions, "accessToken" | "headers" | "fetch">;
-
 /** Table-driven client: one shared request pipeline for every operation. */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -282,9 +297,18 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    if (url.origin !== new URL(base).origin) {
+      throw new Error("Origin override rejected: URL escaped the configured base origin");
+    }
+    if (query !== undefined) {
+      for (const key of Object.keys(query)) {
+        if (UNSAFE_KEYS.has(key)) {
+          throw new Error(`Prototype-polluting query key rejected: ${key}`);
+        }
+        const value = own(query, key) as QueryValue;
+        if (value !== undefined && value !== null && value !== "") {
+          url.searchParams.set(key, String(value));
+        }
       }
     }
     return url;
@@ -294,8 +318,8 @@ export class OrchidClient {
   send<T>(method: string, path: string, params: Params = {}, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(fillPath(path, params), {
       "api-version": params.apiVersion ?? this.config.apiVersion,
-      sessionId: params.sessionId,
-      databaseName: params.databaseName,
+      sessionId: own(params, "sessionId") as QueryValue,
+      databaseName: own(params, "databaseName") as QueryValue,
     });
     for (const queryId of params.queryIds ?? []) {
       url.searchParams.append("queryIds", queryId);
@@ -315,15 +339,18 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forward, { once: true });
       let delay = baseDelayMs * 2 ** attempt;
       try {
-        const headers = new Headers(extra);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(extra ?? {})) {
+          headers.set(headerValue(name, value), value);
+        }
         headers.set("Accept", "application/json");
         if (accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${headerValue(accessToken)}`);
+          headers.set("Authorization", `Bearer ${headerValue("Authorization", accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(sanitizeBody(body));
         }
 
         const response = await this.fetchFn(url, init);
@@ -344,7 +371,7 @@ export class OrchidClient {
           return parsed as T;
         }
         const failure = new ApiError(
-          `HTTP ${response.status} for ${method} ${url.pathname}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${url.pathname}`, accessToken),
           response.status,
           parsed
         );
@@ -357,7 +384,8 @@ export class OrchidClient {
           throw error instanceof ApiError ? error : abortError(options.signal as AbortSignal);
         }
         if (attempt === maxRetries) {
-          throw error;
+          const message = error instanceof Error ? error.message : "Request failed";
+          throw new Error(redactSecrets(message, accessToken));
         }
         delay = baseDelayMs * (attempt + 1);
       } finally {
@@ -367,14 +395,6 @@ export class OrchidClient {
       await sleep(delay, options.signal);
     }
   }
-}
-
-/** Reject CRLF header injection before a value reaches `Headers`. */
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 /** Signature of one generated operation method. */

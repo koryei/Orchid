@@ -1,5 +1,6 @@
 import { z } from "zod";
 import * as P from "./paths";
+import { bodyProblem, redactSecrets } from "./guard";
 import {
   ApiError,
   OrchidClient,
@@ -43,26 +44,47 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-mariadb-2018-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_IDENTIFIER = 512;
+const MAX_API_VERSION = 32;
+const MAX_QUERY_IDS = 64;
 
 type Call = (params: Params, options?: RequestOptions) => Promise<unknown>;
 
-const apiVersion = z.string().min(1).optional().describe("api-version query parameter (default 2018-06-01)");
+const apiVersion = z
+  .string()
+  .min(1)
+  .max(MAX_API_VERSION)
+  .optional()
+  .describe("api-version query parameter (default 2018-06-01)");
+
+const identifier = z.string().min(1).max(MAX_IDENTIFIER);
 
 const FIXED: Readonly<Record<string, z.ZodString>> = {
-  subscriptionId: z.string().min(1).describe("Azure subscription identifier"),
-  resourceGroupName: z.string().min(1).describe("Resource group that contains the server"),
-  serverName: z.string().min(1).describe("MariaDB server name"),
-  locationName: z.string().min(1).describe("Azure location, e.g. westus"),
-  operationId: z.string().min(1).describe("Long running operation identifier"),
+  subscriptionId: identifier.describe("Azure subscription identifier"),
+  resourceGroupName: identifier.describe("Resource group that contains the server"),
+  serverName: identifier.describe("MariaDB server name"),
+  locationName: identifier.describe("Azure location, e.g. westus"),
+  operationId: identifier.describe("Long running operation identifier"),
 };
 
 const NAMED: Readonly<Record<string, z.ZodString>> = {
-  advisorName: z.string().min(1).describe("Advisor name"),
-  recommendedActionName: z.string().min(1).describe("Recommended action name"),
+  advisorName: identifier.describe("Advisor name"),
+  recommendedActionName: identifier.describe("Recommended action name"),
 };
 
-const childName = z.string().min(1).describe("Name of the addressed child resource");
-const jsonBody = z.record(z.unknown()).describe("JSON request body");
+const childName = identifier.describe("Name of the addressed child resource");
+
+/** Bounded JSON body: rejects unsafe keys, deep nesting and huge payloads. */
+const jsonBody = z
+  .record(z.unknown())
+  .superRefine((value, ctx) => {
+    const problem = bodyProblem(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  })
+  .describe("JSON request body");
+
 const BODY_OPS = new Set(["checkNameAvailabilityExecute", "topQueryStatisticsListByServer", "waitStatisticsListByServer"]);
 
 function fieldFor(placeholder: string): z.ZodTypeAny {
@@ -83,13 +105,17 @@ function schemaFor(method: string, path: string, operationId: string): z.ZodType
     shape[inputKey(placeholder)] = fieldFor(placeholder);
   }
   if (path === P.QUERY_TEXTS_PATH) {
-    shape.queryIds = z.array(z.string().min(1)).min(1).describe("Query identifiers");
+    shape.queryIds = z
+      .array(identifier)
+      .min(1)
+      .max(MAX_QUERY_IDS)
+      .describe("Query identifiers");
   }
   if (path === P.RECOMMENDED_ACTION_SESSION_PATH) {
-    shape.databaseName = z.string().min(1).describe("Database name");
+    shape.databaseName = identifier.describe("Database name");
   }
   if (path === P.RECOMMENDED_ACTIONS_PATH) {
-    shape.sessionId = z.string().min(1).optional().describe("Recommendation action session identifier");
+    shape.sessionId = identifier.optional().describe("Recommendation action session identifier");
   }
   if (method === "PUT" || method === "PATCH" || BODY_OPS.has(operationId)) {
     shape.body = jsonBody;
@@ -120,14 +146,20 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: `Invalid input: ${redactSecrets(detail.join("; "))}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
+}
+
+/** Raw JSON body of a tool call, inspected before Zod normalises its keys. */
+function rawBody(input: unknown): unknown {
+  return input !== null && typeof input === "object" ? (input as Record<string, unknown>).body : undefined;
 }
 
 function defineTool(client: OrchidClient, method: string, path: string, operationId: string): McpTool {
@@ -142,11 +174,16 @@ function defineTool(client: OrchidClient, method: string, path: string, operatio
     operationId,
     inputSchema: schema,
     handler: async (input) => {
+      const candidate = rawBody(input);
+      const problem = candidate === undefined ? null : bodyProblem(candidate);
+      if (problem !== null) {
+        return errorResult(new Error(`Invalid input: body: ${problem}`));
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);
       }
-      if (call === undefined) {
+      if (typeof call !== "function") {
         return errorResult(new Error(`Unsupported operation: ${operationId}`));
       }
       try {
