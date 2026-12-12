@@ -3,6 +3,10 @@
  * (`apisguru-apis-amazonaws.com-workspaces-web-2020-07-08-openapi`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of the route table below and dispatches through a
+ * single generic request function: the method, the path template and the
+ * `#`-suffixed query slot of a row fully describe how the call is shaped, so no
+ * per-endpoint request code is needed and the bundle stays small.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -13,11 +17,10 @@ export interface EndpointSpec {
 }
 
 /**
- * Compact route table: `[method, path template]`.
+ * Route table: `[method, path template]`.
  *
- * Every typed method dispatches through this table by index, so each path
- * template exists exactly once in the bundle and the operation id is derived
- * from the pair instead of being stored as a literal.
+ * A `#name` suffix marks a path whose `name` value travels as a query
+ * parameter (the documented AWS shape for ARN-carrying query slots).
  */
 const ROUTES: readonly (readonly [string, string])[] = [
   ["PUT", "/portals/{portalArn}/browserSettings#browserSettingsArn"],
@@ -300,6 +303,13 @@ export interface Pagination {
   readonly nextToken?: string;
 }
 
+/**
+ * Operation input: the attribute map of the request, which must also carry the
+ * path parameter named by the method signature.
+ */
+export type Input<K extends string = never> = Readonly<Record<string, unknown>> &
+  ([K] extends [never] ? object : { readonly [P in K]: string });
+
 /** Constructor options for {@link WorkSpacesWebClient}. */
 export interface ClientOptions {
   /** API root, defaults to `https://workspaces-web.{region}.amazonaws.com`. */
@@ -347,7 +357,10 @@ const DEFAULT_REGION = "us-east-1";
 const RETRYABLE = new Set<number>([429, 500, 502, 503, 504]);
 const CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
-const SLOT = /\{([^}]+)\}/;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const SECRETS = /(Authorization|X-Amz-Security-Token|X-Amz-Credential)(\s*[:=]\s*)\S+/gi;
+const KEY_ID = /\b(AKIA|ASIA)[A-Z0-9]{12,}\b/g;
+const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
 
 interface SendOptions {
   readonly pathParams?: Readonly<Record<string, PathParam>>;
@@ -368,7 +381,7 @@ function headerValue(value: string): string {
 }
 
 function headerName(name: string): string {
-  if (/[\s\r\n]/.test(name) || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+  if (/[\s\r\n]/.test(name) || !HEADER_NAME.test(name)) {
     throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
   return name;
@@ -434,10 +447,7 @@ function sanitizeBody(value: unknown, depth = 0): unknown {
 }
 
 function redactSecrets(text: string): string {
-  return text
-    .replace(/(Authorization|X-Amz-Security-Token|X-Amz-Credential)(\s*[:=]\s*)\S+/gi, "$1$2[REDACTED]")
-    .replace(/\b(AKIA|ASIA)[A-Z0-9]{12,}\b/g, "[REDACTED]")
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
+  return text.replace(SECRETS, "$1$2[REDACTED]").replace(KEY_ID, "[REDACTED]").replace(BEARER, "Bearer [REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -466,8 +476,23 @@ function errorCode(body: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function page(input: Pagination): Readonly<Record<string, QueryValue>> {
-  return { maxResults: input.maxResults, nextToken: input.nextToken };
+/** Pagination query of the list operations, from the input attributes. */
+function page(input: Readonly<Record<string, unknown>>): Readonly<Record<string, QueryValue>> {
+  return {
+    maxResults: input.maxResults as QueryValue,
+    nextToken: input.nextToken as QueryValue,
+  };
+}
+
+/** Copy of the input attributes without the path parameter. */
+function rest(input: Readonly<Record<string, unknown>>, key: string | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const name of Object.keys(input)) {
+    if (name !== key) {
+      out[name] = input[name];
+    }
+  }
+  return out;
 }
 
 /**
@@ -562,668 +587,394 @@ export class WorkSpacesWebClient {
   }
 
   /** `AssociateBrowserSettings` - associates a browser settings resource with a web portal. */
-  associateBrowserSettings(
-    input: { readonly portalArn: string; readonly browserSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<AssociateResponse> {
-    return this.call(0, input.portalArn, { browserSettingsArn: input.browserSettingsArn }, undefined, options);
+  associateBrowserSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<AssociateResponse> {
+    return this.call(0, "portalArn", i, o);
   }
 
   /** `AssociateIpAccessSettings` - associates an IP access settings resource with a web portal. */
-  associateIpAccessSettings(
-    input: { readonly portalArn: string; readonly ipAccessSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<AssociateResponse> {
-    return this.call(1, input.portalArn, { ipAccessSettingsArn: input.ipAccessSettingsArn }, undefined, options);
+  associateIpAccessSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<AssociateResponse> {
+    return this.call(1, "portalArn", i, o);
   }
 
   /** `AssociateNetworkSettings` - associates a network settings resource with a web portal. */
-  associateNetworkSettings(
-    input: { readonly portalArn: string; readonly networkSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<AssociateResponse> {
-    return this.call(2, input.portalArn, { networkSettingsArn: input.networkSettingsArn }, undefined, options);
+  associateNetworkSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<AssociateResponse> {
+    return this.call(2, "portalArn", i, o);
   }
 
   /** `AssociateTrustStore` - associates a trust store with a web portal. */
-  associateTrustStore(
-    input: { readonly portalArn: string; readonly trustStoreArn: string },
-    options: RequestOptions = {}
-  ): Promise<AssociateResponse> {
-    return this.call(3, input.portalArn, { trustStoreArn: input.trustStoreArn }, undefined, options);
+  associateTrustStore(i: Input<"portalArn">, o: RequestOptions = {}): Promise<AssociateResponse> {
+    return this.call(3, "portalArn", i, o);
   }
 
   /** `AssociateUserAccessLoggingSettings` - associates user access logging settings with a web portal. */
   associateUserAccessLoggingSettings(
-    input: { readonly portalArn: string; readonly userAccessLoggingSettingsArn: string },
-    options: RequestOptions = {}
+    i: Input<"portalArn">,
+    o: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.call(
-      4,
-      input.portalArn,
-      { userAccessLoggingSettingsArn: input.userAccessLoggingSettingsArn },
-      undefined,
-      options
-    );
+    return this.call(4, "portalArn", i, o);
   }
 
   /** `AssociateUserSettings` - associates a user settings resource with a web portal. */
-  associateUserSettings(
-    input: { readonly portalArn: string; readonly userSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<AssociateResponse> {
-    return this.call(5, input.portalArn, { userSettingsArn: input.userSettingsArn }, undefined, options);
+  associateUserSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<AssociateResponse> {
+    return this.call(5, "portalArn", i, o);
   }
 
   /** `CreateBrowserSettings` - creates a browser settings resource. */
-  createBrowserSettings(
-    input: {
-      readonly browserPolicy: string;
-      readonly additionalEncryptionContext?: StringMap;
-      readonly clientToken?: string;
-      readonly customerManagedKey?: string;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(6, undefined, undefined, input, options);
+  createBrowserSettings(i: Input = {}, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(6, undefined, i, o);
   }
 
   /** `ListBrowserSettings` - retrieves a list of browser settings. */
   listBrowserSettings(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly browserSettings?: readonly BrowserSettingsSummary[]; readonly nextToken?: string }> {
-    return this.call(7, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ browserSettings?: readonly BrowserSettingsSummary[]; nextToken?: string }> {
+    return this.call(7, undefined, i, o);
   }
 
   /** `CreateIdentityProvider` - creates an identity provider resource. */
-  createIdentityProvider(
-    input: {
-      readonly identityProviderDetails: StringMap;
-      readonly identityProviderName: string;
-      readonly identityProviderType: IdentityProviderType;
-      readonly portalArn: string;
-      readonly clientToken?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(8, undefined, undefined, input, options);
+  createIdentityProvider(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(8, undefined, i, o);
   }
 
   /** `CreateIpAccessSettings` - creates an IP access settings resource. */
-  createIpAccessSettings(
-    input: {
-      readonly ipRules: readonly IpRule[];
-      readonly additionalEncryptionContext?: StringMap;
-      readonly clientToken?: string;
-      readonly customerManagedKey?: string;
-      readonly description?: string;
-      readonly displayName?: string;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(9, undefined, undefined, input, options);
+  createIpAccessSettings(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(9, undefined, i, o);
   }
 
   /** `ListIpAccessSettings` - retrieves a list of IP access settings. */
   listIpAccessSettings(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly ipAccessSettings?: readonly IpAccessSettingsSummary[]; readonly nextToken?: string }> {
-    return this.call(10, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ ipAccessSettings?: readonly IpAccessSettingsSummary[]; nextToken?: string }> {
+    return this.call(10, undefined, i, o);
   }
 
   /** `CreateNetworkSettings` - creates a network settings resource. */
-  createNetworkSettings(
-    input: {
-      readonly securityGroupIds: readonly string[];
-      readonly subnetIds: readonly string[];
-      readonly vpcId: string;
-      readonly clientToken?: string;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(11, undefined, undefined, input, options);
+  createNetworkSettings(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(11, undefined, i, o);
   }
 
   /** `ListNetworkSettings` - retrieves a list of network settings. */
   listNetworkSettings(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly networkSettings?: readonly NetworkSettingsSummary[]; readonly nextToken?: string }> {
-    return this.call(12, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ networkSettings?: readonly NetworkSettingsSummary[]; nextToken?: string }> {
+    return this.call(12, undefined, i, o);
   }
 
   /** `CreatePortal` - creates a web portal. */
-  createPortal(
-    input: {
-      readonly additionalEncryptionContext?: StringMap;
-      readonly authenticationType?: AuthenticationType;
-      readonly clientToken?: string;
-      readonly customerManagedKey?: string;
-      readonly displayName?: string;
-      readonly tags?: readonly Tag[];
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(13, undefined, undefined, input, options);
+  createPortal(i: Input = {}, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(13, undefined, i, o);
   }
 
   /** `ListPortals` - retrieves a list of web portals. */
   listPortals(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly portals?: readonly PortalSummary[]; readonly nextToken?: string }> {
-    return this.call(14, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ portals?: readonly PortalSummary[]; nextToken?: string }> {
+    return this.call(14, undefined, i, o);
   }
 
   /** `CreateTrustStore` - creates a trust store holding CA certificates. */
-  createTrustStore(
-    input: {
-      readonly certificateList: readonly string[];
-      readonly clientToken?: string;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(15, undefined, undefined, input, options);
+  createTrustStore(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(15, undefined, i, o);
   }
 
   /** `ListTrustStores` - retrieves a list of trust stores. */
   listTrustStores(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly trustStores?: readonly TrustStoreSummary[]; readonly nextToken?: string }> {
-    return this.call(16, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ trustStores?: readonly TrustStoreSummary[]; nextToken?: string }> {
+    return this.call(16, undefined, i, o);
   }
 
   /** `CreateUserAccessLoggingSettings` - creates a user access logging settings resource. */
-  createUserAccessLoggingSettings(
-    input: {
-      readonly kinesisStreamArn: string;
-      readonly clientToken?: string;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(17, undefined, undefined, input, options);
+  createUserAccessLoggingSettings(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(17, undefined, i, o);
   }
 
   /** `ListUserAccessLoggingSettings` - retrieves a list of user access logging settings. */
   listUserAccessLoggingSettings(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly userAccessLoggingSettings?: readonly UserAccessLoggingSettingsSummary[];
-    readonly nextToken?: string;
-  }> {
-    return this.call(18, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ userAccessLoggingSettings?: readonly UserAccessLoggingSettingsSummary[]; nextToken?: string }> {
+    return this.call(18, undefined, i, o);
   }
 
   /** `CreateUserSettings` - creates a user settings resource. */
-  createUserSettings(
-    input: {
-      readonly copyAllowed: EnabledType;
-      readonly downloadAllowed: EnabledType;
-      readonly pasteAllowed: EnabledType;
-      readonly printAllowed: EnabledType;
-      readonly uploadAllowed: EnabledType;
-      readonly clientToken?: string;
-      readonly disconnectTimeoutInMinutes?: number;
-      readonly idleDisconnectTimeoutInMinutes?: number;
-      readonly tags?: readonly Tag[];
-    },
-    options: RequestOptions = {}
-  ): Promise<CreatedResource> {
-    return this.call(19, undefined, undefined, input, options);
+  createUserSettings(i: Input, o: RequestOptions = {}): Promise<CreatedResource> {
+    return this.call(19, undefined, i, o);
   }
 
   /** `ListUserSettings` - retrieves a list of user settings. */
   listUserSettings(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly userSettings?: readonly UserSettingsSummary[]; readonly nextToken?: string }> {
-    return this.call(20, undefined, page(input), undefined, options);
+    i: Input = {},
+    o: RequestOptions = {}
+  ): Promise<{ userSettings?: readonly UserSettingsSummary[]; nextToken?: string }> {
+    return this.call(20, undefined, i, o);
   }
 
   /** `DeleteBrowserSettings` - deletes browser settings. */
-  deleteBrowserSettings(
-    input: { readonly browserSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(21, input.browserSettingsArn, undefined, undefined, options);
+  deleteBrowserSettings(i: Input<"browserSettingsArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(21, "browserSettingsArn", i, o);
   }
 
   /** `GetBrowserSettings` - gets browser settings. */
   getBrowserSettings(
-    input: { readonly browserSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly browserSettings?: BrowserSettings }> {
-    return this.call(22, input.browserSettingsArn, undefined, undefined, options);
+    i: Input<"browserSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ browserSettings?: BrowserSettings }> {
+    return this.call(22, "browserSettingsArn", i, o);
   }
 
   /** `UpdateBrowserSettings` - updates browser settings. */
   updateBrowserSettings(
-    input: {
-      readonly browserSettingsArn: string;
-      readonly browserPolicy?: string;
-      readonly clientToken?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly browserSettings?: BrowserSettings }> {
-    return this.call(
-      23,
-      input.browserSettingsArn,
-      undefined,
-      { browserPolicy: input.browserPolicy, clientToken: input.clientToken },
-      options
-    );
+    i: Input<"browserSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ browserSettings?: BrowserSettings }> {
+    return this.call(23, "browserSettingsArn", i, o);
   }
 
   /** `DeleteIdentityProvider` - deletes the identity provider. */
-  deleteIdentityProvider(
-    input: { readonly identityProviderArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(24, input.identityProviderArn, undefined, undefined, options);
+  deleteIdentityProvider(i: Input<"identityProviderArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(24, "identityProviderArn", i, o);
   }
 
   /** `GetIdentityProvider` - gets the identity provider. */
   getIdentityProvider(
-    input: { readonly identityProviderArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly identityProvider?: IdentityProvider }> {
-    return this.call(25, input.identityProviderArn, undefined, undefined, options);
+    i: Input<"identityProviderArn">,
+    o: RequestOptions = {}
+  ): Promise<{ identityProvider?: IdentityProvider }> {
+    return this.call(25, "identityProviderArn", i, o);
   }
 
   /** `UpdateIdentityProvider` - updates the identity provider. */
   updateIdentityProvider(
-    input: {
-      readonly identityProviderArn: string;
-      readonly clientToken?: string;
-      readonly identityProviderDetails?: StringMap;
-      readonly identityProviderName?: string;
-      readonly identityProviderType?: IdentityProviderType;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly identityProvider?: IdentityProvider }> {
-    return this.call(
-      26,
-      input.identityProviderArn,
-      undefined,
-      {
-        clientToken: input.clientToken,
-        identityProviderDetails: input.identityProviderDetails,
-        identityProviderName: input.identityProviderName,
-        identityProviderType: input.identityProviderType,
-      },
-      options
-    );
+    i: Input<"identityProviderArn">,
+    o: RequestOptions = {}
+  ): Promise<{ identityProvider?: IdentityProvider }> {
+    return this.call(26, "identityProviderArn", i, o);
   }
 
   /** `DeleteIpAccessSettings` - deletes IP access settings. */
-  deleteIpAccessSettings(
-    input: { readonly ipAccessSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(27, input.ipAccessSettingsArn, undefined, undefined, options);
+  deleteIpAccessSettings(i: Input<"ipAccessSettingsArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(27, "ipAccessSettingsArn", i, o);
   }
 
   /** `GetIpAccessSettings` - gets the IP access settings. */
   getIpAccessSettings(
-    input: { readonly ipAccessSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly ipAccessSettings?: IpAccessSettings }> {
-    return this.call(28, input.ipAccessSettingsArn, undefined, undefined, options);
+    i: Input<"ipAccessSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ ipAccessSettings?: IpAccessSettings }> {
+    return this.call(28, "ipAccessSettingsArn", i, o);
   }
 
   /** `UpdateIpAccessSettings` - updates IP access settings. */
   updateIpAccessSettings(
-    input: {
-      readonly ipAccessSettingsArn: string;
-      readonly clientToken?: string;
-      readonly description?: string;
-      readonly displayName?: string;
-      readonly ipRules?: readonly IpRule[];
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly ipAccessSettings?: IpAccessSettings }> {
-    return this.call(
-      29,
-      input.ipAccessSettingsArn,
-      undefined,
-      {
-        clientToken: input.clientToken,
-        description: input.description,
-        displayName: input.displayName,
-        ipRules: input.ipRules,
-      },
-      options
-    );
+    i: Input<"ipAccessSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ ipAccessSettings?: IpAccessSettings }> {
+    return this.call(29, "ipAccessSettingsArn", i, o);
   }
 
   /** `DeleteNetworkSettings` - deletes network settings. */
-  deleteNetworkSettings(
-    input: { readonly networkSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(30, input.networkSettingsArn, undefined, undefined, options);
+  deleteNetworkSettings(i: Input<"networkSettingsArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(30, "networkSettingsArn", i, o);
   }
 
   /** `GetNetworkSettings` - gets the network settings. */
   getNetworkSettings(
-    input: { readonly networkSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly networkSettings?: NetworkSettings }> {
-    return this.call(31, input.networkSettingsArn, undefined, undefined, options);
+    i: Input<"networkSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ networkSettings?: NetworkSettings }> {
+    return this.call(31, "networkSettingsArn", i, o);
   }
 
   /** `UpdateNetworkSettings` - updates network settings. */
   updateNetworkSettings(
-    input: {
-      readonly networkSettingsArn: string;
-      readonly clientToken?: string;
-      readonly securityGroupIds?: readonly string[];
-      readonly subnetIds?: readonly string[];
-      readonly vpcId?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly networkSettings?: NetworkSettings }> {
-    return this.call(
-      32,
-      input.networkSettingsArn,
-      undefined,
-      {
-        clientToken: input.clientToken,
-        securityGroupIds: input.securityGroupIds,
-        subnetIds: input.subnetIds,
-        vpcId: input.vpcId,
-      },
-      options
-    );
+    i: Input<"networkSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ networkSettings?: NetworkSettings }> {
+    return this.call(32, "networkSettingsArn", i, o);
   }
 
   /** `DeletePortal` - deletes a web portal. */
-  deletePortal(input: { readonly portalArn: string }, options: RequestOptions = {}): Promise<void> {
-    return this.call(33, input.portalArn, undefined, undefined, options);
+  deletePortal(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(33, "portalArn", i, o);
   }
 
   /** `GetPortal` - gets the web portal. */
-  getPortal(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly portal?: Portal }> {
-    return this.call(34, input.portalArn, undefined, undefined, options);
+  getPortal(i: Input<"portalArn">, o: RequestOptions = {}): Promise<{ portal?: Portal }> {
+    return this.call(34, "portalArn", i, o);
   }
 
   /** `UpdatePortal` - updates a web portal. */
-  updatePortal(
-    input: {
-      readonly portalArn: string;
-      readonly authenticationType?: AuthenticationType;
-      readonly displayName?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly portal?: Portal }> {
-    return this.call(
-      35,
-      input.portalArn,
-      undefined,
-      { authenticationType: input.authenticationType, displayName: input.displayName },
-      options
-    );
+  updatePortal(i: Input<"portalArn">, o: RequestOptions = {}): Promise<{ portal?: Portal }> {
+    return this.call(35, "portalArn", i, o);
   }
 
   /** `DeleteTrustStore` - deletes the trust store. */
-  deleteTrustStore(
-    input: { readonly trustStoreArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(36, input.trustStoreArn, undefined, undefined, options);
+  deleteTrustStore(i: Input<"trustStoreArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(36, "trustStoreArn", i, o);
   }
 
   /** `GetTrustStore` - gets the trust store. */
-  getTrustStore(
-    input: { readonly trustStoreArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly trustStore?: TrustStore }> {
-    return this.call(37, input.trustStoreArn, undefined, undefined, options);
+  getTrustStore(i: Input<"trustStoreArn">, o: RequestOptions = {}): Promise<{ trustStore?: TrustStore }> {
+    return this.call(37, "trustStoreArn", i, o);
   }
 
   /** `UpdateTrustStore` - updates the trust store. */
   updateTrustStore(
-    input: {
-      readonly trustStoreArn: string;
-      readonly certificatesToAdd?: readonly string[];
-      readonly certificatesToDelete?: readonly string[];
-      readonly clientToken?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly trustStoreArn?: string }> {
-    return this.call(
-      38,
-      input.trustStoreArn,
-      undefined,
-      {
-        certificatesToAdd: input.certificatesToAdd,
-        certificatesToDelete: input.certificatesToDelete,
-        clientToken: input.clientToken,
-      },
-      options
-    );
+    i: Input<"trustStoreArn">,
+    o: RequestOptions = {}
+  ): Promise<{ trustStoreArn?: string }> {
+    return this.call(38, "trustStoreArn", i, o);
   }
 
   /** `DeleteUserAccessLoggingSettings` - deletes user access logging settings. */
   deleteUserAccessLoggingSettings(
-    input: { readonly userAccessLoggingSettingsArn: string },
-    options: RequestOptions = {}
+    i: Input<"userAccessLoggingSettingsArn">,
+    o: RequestOptions = {}
   ): Promise<void> {
-    return this.call(39, input.userAccessLoggingSettingsArn, undefined, undefined, options);
+    return this.call(39, "userAccessLoggingSettingsArn", i, o);
   }
 
   /** `GetUserAccessLoggingSettings` - gets user access logging settings. */
   getUserAccessLoggingSettings(
-    input: { readonly userAccessLoggingSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly userAccessLoggingSettings?: UserAccessLoggingSettings }> {
-    return this.call(40, input.userAccessLoggingSettingsArn, undefined, undefined, options);
+    i: Input<"userAccessLoggingSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ userAccessLoggingSettings?: UserAccessLoggingSettings }> {
+    return this.call(40, "userAccessLoggingSettingsArn", i, o);
   }
 
   /** `UpdateUserAccessLoggingSettings` - updates the user access logging settings. */
   updateUserAccessLoggingSettings(
-    input: {
-      readonly userAccessLoggingSettingsArn: string;
-      readonly clientToken?: string;
-      readonly kinesisStreamArn?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly userAccessLoggingSettings?: UserAccessLoggingSettings }> {
-    return this.call(
-      41,
-      input.userAccessLoggingSettingsArn,
-      undefined,
-      { clientToken: input.clientToken, kinesisStreamArn: input.kinesisStreamArn },
-      options
-    );
+    i: Input<"userAccessLoggingSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ userAccessLoggingSettings?: UserAccessLoggingSettings }> {
+    return this.call(41, "userAccessLoggingSettingsArn", i, o);
   }
 
   /** `DeleteUserSettings` - deletes user settings. */
-  deleteUserSettings(
-    input: { readonly userSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(42, input.userSettingsArn, undefined, undefined, options);
+  deleteUserSettings(i: Input<"userSettingsArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(42, "userSettingsArn", i, o);
   }
 
   /** `GetUserSettings` - gets user settings. */
   getUserSettings(
-    input: { readonly userSettingsArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly userSettings?: UserSettings }> {
-    return this.call(43, input.userSettingsArn, undefined, undefined, options);
+    i: Input<"userSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ userSettings?: UserSettings }> {
+    return this.call(43, "userSettingsArn", i, o);
   }
 
   /** `UpdateUserSettings` - updates the user settings. */
   updateUserSettings(
-    input: {
-      readonly userSettingsArn: string;
-      readonly clientToken?: string;
-      readonly copyAllowed?: EnabledType;
-      readonly disconnectTimeoutInMinutes?: number;
-      readonly downloadAllowed?: EnabledType;
-      readonly idleDisconnectTimeoutInMinutes?: number;
-      readonly pasteAllowed?: EnabledType;
-      readonly printAllowed?: EnabledType;
-      readonly uploadAllowed?: EnabledType;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly userSettings?: UserSettings }> {
-    return this.call(
-      44,
-      input.userSettingsArn,
-      undefined,
-      {
-        clientToken: input.clientToken,
-        copyAllowed: input.copyAllowed,
-        disconnectTimeoutInMinutes: input.disconnectTimeoutInMinutes,
-        downloadAllowed: input.downloadAllowed,
-        idleDisconnectTimeoutInMinutes: input.idleDisconnectTimeoutInMinutes,
-        pasteAllowed: input.pasteAllowed,
-        printAllowed: input.printAllowed,
-        uploadAllowed: input.uploadAllowed,
-      },
-      options
-    );
+    i: Input<"userSettingsArn">,
+    o: RequestOptions = {}
+  ): Promise<{ userSettings?: UserSettings }> {
+    return this.call(44, "userSettingsArn", i, o);
   }
 
   /** `DisassociateBrowserSettings` - disassociates browser settings from a web portal. */
-  disassociateBrowserSettings(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(45, input.portalArn, undefined, undefined, options);
+  disassociateBrowserSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(45, "portalArn", i, o);
   }
 
   /** `DisassociateIpAccessSettings` - disassociates IP access settings from a web portal. */
-  disassociateIpAccessSettings(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(46, input.portalArn, undefined, undefined, options);
+  disassociateIpAccessSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(46, "portalArn", i, o);
   }
 
   /** `DisassociateNetworkSettings` - disassociates network settings from a web portal. */
-  disassociateNetworkSettings(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(47, input.portalArn, undefined, undefined, options);
+  disassociateNetworkSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(47, "portalArn", i, o);
   }
 
   /** `DisassociateTrustStore` - disassociates a trust store from a web portal. */
-  disassociateTrustStore(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(48, input.portalArn, undefined, undefined, options);
+  disassociateTrustStore(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(48, "portalArn", i, o);
   }
 
   /** `DisassociateUserAccessLoggingSettings` - disassociates user access logging settings from a web portal. */
-  disassociateUserAccessLoggingSettings(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(49, input.portalArn, undefined, undefined, options);
+  disassociateUserAccessLoggingSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(49, "portalArn", i, o);
   }
 
   /** `DisassociateUserSettings` - disassociates user settings from a web portal. */
-  disassociateUserSettings(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(50, input.portalArn, undefined, undefined, options);
+  disassociateUserSettings(i: Input<"portalArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(50, "portalArn", i, o);
   }
 
   /** `GetPortalServiceProviderMetadata` - gets the service provider metadata. */
   getPortalServiceProviderMetadata(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly portalArn?: string; readonly serviceProviderSamlMetadata?: string }> {
-    return this.call(51, input.portalArn, undefined, undefined, options);
+    i: Input<"portalArn">,
+    o: RequestOptions = {}
+  ): Promise<{ portalArn?: string; serviceProviderSamlMetadata?: string }> {
+    return this.call(51, "portalArn", i, o);
   }
 
   /** `GetTrustStoreCertificate` - gets the trust store certificate. */
   getTrustStoreCertificate(
-    input: { readonly trustStoreArn: string; readonly thumbprint: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly certificate?: Certificate; readonly trustStoreArn?: string }> {
-    return this.call(52, input.trustStoreArn, { thumbprint: input.thumbprint }, undefined, options);
+    i: Input<"trustStoreArn">,
+    o: RequestOptions = {}
+  ): Promise<{ certificate?: Certificate; trustStoreArn?: string }> {
+    return this.call(52, "trustStoreArn", i, o);
   }
 
   /** `ListIdentityProviders` - retrieves a list of identity providers for a web portal. */
   listIdentityProviders(
-    input: { readonly portalArn: string } & Pagination,
-    options: RequestOptions = {}
-  ): Promise<{ readonly identityProviders?: readonly IdentityProviderSummary[]; readonly nextToken?: string }> {
-    return this.call(53, input.portalArn, page(input), undefined, options);
+    i: Input<"portalArn">,
+    o: RequestOptions = {}
+  ): Promise<{ identityProviders?: readonly IdentityProviderSummary[]; nextToken?: string }> {
+    return this.call(53, "portalArn", i, o);
   }
 
   /** `ListTagsForResource` - retrieves a list of tags for a resource. */
-  listTagsForResource(
-    input: { readonly resourceArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tags?: readonly Tag[] }> {
-    return this.call(54, input.resourceArn, undefined, undefined, options);
+  listTagsForResource(i: Input<"resourceArn">, o: RequestOptions = {}): Promise<{ tags?: readonly Tag[] }> {
+    return this.call(54, "resourceArn", i, o);
   }
 
   /** `TagResource` - adds or overwrites one or more tags for the specified resource. */
-  tagResource(
-    input: { readonly resourceArn: string; readonly tags: readonly Tag[]; readonly clientToken?: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(
-      55,
-      input.resourceArn,
-      undefined,
-      { tags: input.tags, clientToken: input.clientToken },
-      options
-    );
+  tagResource(i: Input<"resourceArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(55, "resourceArn", i, o);
   }
 
   /** `ListTrustStoreCertificates` - retrieves a list of trust store certificates. */
   listTrustStoreCertificates(
-    input: { readonly trustStoreArn: string } & Pagination,
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly certificateList?: readonly CertificateSummary[];
-    readonly nextToken?: string;
-    readonly trustStoreArn?: string;
-  }> {
-    return this.call(56, input.trustStoreArn, page(input), undefined, options);
+    i: Input<"trustStoreArn">,
+    o: RequestOptions = {}
+  ): Promise<{ certificateList?: readonly CertificateSummary[]; nextToken?: string; trustStoreArn?: string }> {
+    return this.call(56, "trustStoreArn", i, o);
   }
 
   /** `UntagResource` - removes one or more tags from the specified resource. */
-  untagResource(
-    input: { readonly resourceArn: string; readonly tagKeys: readonly string[] },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call(57, input.resourceArn, { tagKeys: input.tagKeys }, undefined, options);
+  untagResource(i: Input<"resourceArn">, o: RequestOptions = {}): Promise<void> {
+    return this.call(57, "resourceArn", i, o);
   }
 
+  /**
+   * Dispatch one route row: the row supplies the method and path template, the
+   * `key` names the path parameter, and a `#slot` in the template moves that
+   * value into the query string.
+   */
   private call<T>(
     route: number,
-    pathValue?: PathParam,
-    query?: Readonly<Record<string, QueryValue>>,
-    body?: unknown,
-    options: RequestOptions = {}
+    key: string | undefined,
+    input: Readonly<Record<string, unknown>>,
+    options: RequestOptions
   ): Promise<T> {
     const [method = "", path = ""] = ROUTES[route] ?? [];
-    const key = pathValue === undefined ? undefined : SLOT.exec(path)?.[1];
+    const hash = path.indexOf("#");
+    const slot = hash < 0 ? undefined : path.slice(hash + 1);
+    const value = key === undefined ? undefined : input[key];
+    const query =
+      slot === undefined ? page(input) : ({ [slot]: input[slot] } as Record<string, QueryValue>);
+    const body =
+      slot === undefined && method !== "GET" && method !== "DELETE" ? rest(input, key) : undefined;
     return this.send<T>(method, path, {
-      pathParams: key === undefined || pathValue === undefined ? undefined : { [key]: pathValue },
+      pathParams: key === undefined || value === undefined ? undefined : { [key]: value as PathParam },
       query,
       body,
       headers: options.headers,
