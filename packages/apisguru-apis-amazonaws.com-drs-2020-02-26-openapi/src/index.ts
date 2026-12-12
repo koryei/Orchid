@@ -6,76 +6,18 @@ export {
   DrsClient,
   DrsTimeoutError,
   SDK_ENDPOINTS,
+  bodyOf,
   buildRequestUrl,
   createClient,
+  dispatchOperation,
+  operationArgs,
+  pathParamNames,
+  queryOf,
+  runOperation,
 } from "./client";
 
-export type {
-  Arn,
-  AssociateSourceNetworkStackRequest,
-  CreateExtendedSourceServerRequest,
-  CreateLaunchConfigurationTemplateRequest,
-  CreateReplicationConfigurationTemplateRequest,
-  CreateSourceNetworkRequest,
-  DeleteJobRequest,
-  DeleteLaunchConfigurationTemplateRequest,
-  DeleteReplicationConfigurationTemplateRequest,
-  DeleteSourceNetworkRequest,
-  DescribeJobLogItemsRequest,
-  DescribeJobsRequest,
-  DescribeLaunchConfigurationTemplatesRequest,
-  DescribeRecoveryInstancesRequest,
-  DescribeRecoverySnapshotsRequest,
-  DescribeReplicationConfigurationTemplatesRequest,
-  DescribeSourceNetworksRequest,
-  DescribeSourceServersRequest,
-  DrsClientConfig,
-  EndpointSpec,
-  ExportSourceNetworkCfnTemplateRequest,
-  ISO8601DatetimeString,
-  Job,
-  JobID,
-  JsonObject,
-  LaunchConfiguration,
-  LaunchConfigurationTemplate,
-  LaunchConfigurationTemplateID,
-  LaunchDisposition,
-  Licensing,
-  ListExtensibleSourceServersRequest,
-  PITPolicyRule,
-  PaginationToken,
-  QueryOptions,
-  RecoveryInstance,
-  RecoveryInstanceID,
-  RecoverySnapshot,
-  ReplicationConfiguration,
-  ReplicationConfigurationReplicatedDisk,
-  ReplicationConfigurationTemplate,
-  ReplicationConfigurationTemplateID,
-  RequestOptions,
-  SignableRequest,
-  Signer,
-  SourceNetwork,
-  SourceNetworkID,
-  SourceServer,
-  SourceServerID,
-  StartFailbackLaunchRequest,
-  StartRecoveryRequest,
-  StartRecoveryRequestSourceServer,
-  StartSourceNetworkRecoveryRequest,
-  StartSourceNetworkRecoveryRequestNetworkEntry,
-  StartSourceNetworkReplicationRequest,
-  StopSourceNetworkReplicationRequest,
-  TagResourceRequest,
-  TagsMap,
-  TargetInstanceTypeRightSizingMethod,
-  TerminateRecoveryInstancesRequest,
-  UpdateFailbackReplicationConfigurationRequest,
-  UpdateLaunchConfigurationRequest,
-  UpdateLaunchConfigurationTemplateRequest,
-  UpdateReplicationConfigurationRequest,
-  UpdateReplicationConfigurationTemplateRequest,
-} from "./client";
+export type * from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/types";
+export type * from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/requests";
 
 export {
   DEFAULT_RETRY_POLICY,
@@ -87,9 +29,13 @@ export {
   redactHeaders,
   redactUrl,
   withRetry,
-} from "./transport";
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/transport";
 
-export type { RetryContext, RetryOptions, RetryPolicy } from "./transport";
+export type {
+  RetryContext,
+  RetryOptions,
+  RetryPolicy,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/transport";
 
 export {
   MAX_JSON_DEPTH,
@@ -102,11 +48,18 @@ export {
   assertSafeRegion,
   isControlFree,
   redactSecrets,
-} from "./guards";
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/guards";
 
-export { SingleFlightTokenProvider, TokenError } from "./auth";
+export {
+  SingleFlightTokenProvider,
+  TokenError,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/auth";
 
-export type { OAuthToken, TokenProvider, TokenProviderOptions } from "./auth";
+export type {
+  OAuthToken,
+  TokenProvider,
+  TokenProviderOptions,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi/auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
