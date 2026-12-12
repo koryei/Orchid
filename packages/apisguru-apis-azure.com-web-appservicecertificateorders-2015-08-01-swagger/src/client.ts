@@ -14,109 +14,68 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CertificateRegistration/certificateOrders",
-    operationId: "AppServiceCertificateOrders_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CertificateRegistration/validateCertificateRegistrationInformation",
-    operationId: "AppServiceCertificateOrders_ValidatePurchaseInformation",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders",
-    operationId: "AppServiceCertificateOrders_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates",
-    operationId: "AppServiceCertificateOrders_ListCertificates",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_DeleteCertificate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_GetCertificate",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_UpdateCertificate",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_CreateOrUpdateCertificate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/reissue",
-    operationId: "AppServiceCertificateOrders_Reissue",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/renew",
-    operationId: "AppServiceCertificateOrders_Renew",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/resendEmail",
-    operationId: "AppServiceCertificateOrders_ResendEmail",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/resendRequestEmails",
-    operationId: "AppServiceCertificateOrders_ResendRequestEmails",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/retrieveSiteSeal",
-    operationId: "AppServiceCertificateOrders_RetrieveSiteSeal",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/verifyDomainOwnership",
-    operationId: "AppServiceCertificateOrders_VerifyDomainOwnership",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{name}/retrieveCertificateActions",
-    operationId: "AppServiceCertificateOrders_RetrieveCertificateActions",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{name}/retrieveEmailHistory",
-    operationId: "AppServiceCertificateOrders_RetrieveCertificateEmailHistory",
-  },
+const P = "/subscriptions/{subscriptionId}";
+const O = "/providers/Microsoft.CertificateRegistration/certificateOrders";
+const G = `${P}/resourceGroups/{resourceGroupName}`;
+const GO = `${G}${O}`;
+const ORDER = `${GO}/{certificateOrderName}`;
+const CERT = `${ORDER}/certificates/{name}`;
+const NAMED = `${GO}/{name}`;
+
+/** Path prefixes shared by the operations of the document. */
+const BASES: readonly string[] = [P, `${P}${O}`, GO, ORDER, CERT, NAMED];
+
+/**
+ * `[name, HTTP method, base index, suffix, placeholder order, has body]`.
+ *
+ * The placeholder order is a string of argument indexes: for `"201"` the first
+ * `{placeholder}` of the path is the third argument, the second is the first
+ * and the third is the second.
+ */
+type Route = readonly [
+  name: string,
+  method: string,
+  base: number,
+  suffix: string,
+  order: string,
+  body: boolean,
 ];
+
+const ROUTES: readonly Route[] = [
+  ["list", "GET", 1, "", "0", false],
+  [
+    "validatePurchaseInformation",
+    "POST",
+    0,
+    O.replace("certificateOrders", "validateCertificateRegistrationInformation"),
+    "0",
+    true,
+  ],
+  ["listByResourceGroup", "GET", 2, "", "10", false],
+  ["delete", "DELETE", 3, "", "201", false],
+  ["get", "GET", 3, "", "201", false],
+  ["update", "PATCH", 3, "", "201", true],
+  ["createOrUpdate", "PUT", 3, "", "201", true],
+  ["listCertificates", "GET", 3, "/certificates", "201", false],
+  ["deleteCertificate", "DELETE", 4, "", "3012", false],
+  ["getCertificate", "GET", 4, "", "3012", false],
+  ["updateCertificate", "PATCH", 4, "", "3012", true],
+  ["createOrUpdateCertificate", "PUT", 4, "", "3012", true],
+  ["reissue", "POST", 3, "/reissue", "201", true],
+  ["renew", "POST", 3, "/renew", "201", true],
+  ["resendEmail", "POST", 3, "/resendEmail", "201", false],
+  ["resendRequestEmails", "POST", 3, "/resendRequestEmails", "201", true],
+  ["retrieveSiteSeal", "POST", 3, "/retrieveSiteSeal", "201", true],
+  ["verifyDomainOwnership", "POST", 3, "/verifyDomainOwnership", "201", false],
+  ["retrieveCertificateActions", "POST", 5, "/retrieveCertificateActions", "201", false],
+  ["retrieveCertificateEmailHistory", "POST", 5, "/retrieveEmailHistory", "201", false],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, base, suffix]) => {
+  const path = `${BASES[base] ?? ""}${suffix}`;
+  return { method, path, operationId: `${method} ${path}` };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -395,8 +354,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-08-01";
-const PROVIDER = "/providers/Microsoft.CertificateRegistration";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 502, 503, 504];
 
 /** Maximum accepted header value length. */
 const MAX_HEADER_LENGTH = 8_192;
@@ -406,11 +364,10 @@ function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  const lowered = value.toLowerCase();
   if (
     value.includes("..") ||
     value.includes("\\") ||
-    /%2e|%2f|%5c|%00/.test(lowered) ||
+    /%2e|%2f|%5c|%00/.test(value.toLowerCase()) ||
     /[\u0000-\u001f\u007f]/.test(value)
   ) {
     throw new Error(`Invalid path parameter: ${label}`);
@@ -451,29 +408,17 @@ function decode<T>(text: string): T {
   return sanitizeJsonValue(parsed) as T;
 }
 
-function subscriptionPath(subscriptionId: string): string {
-  return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
-}
+/** Arguments without a body: path parameters, then options. */
+type NoBody = [string, string, string, RequestOptions?];
 
-function orderPath(
-  resourceGroupName: string,
-  certificateOrderName: string,
-  subscriptionId: string
-): string {
-  const group = encodeSegment(resourceGroupName, "resourceGroupName");
-  const order = encodeSegment(certificateOrderName, "certificateOrderName");
-  return `${subscriptionPath(subscriptionId)}/resourceGroups/${group}${PROVIDER}/certificateOrders/${order}`;
-}
+/** Arguments with a body: path parameters, body, options. */
+type WithBody<B> = [string, string, string, B, RequestOptions?];
 
-function certificatePath(
-  resourceGroupName: string,
-  certificateOrderName: string,
-  name: string,
-  subscriptionId: string
-): string {
-  const certificate = encodeSegment(name, "name");
-  return `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/certificates/${certificate}`;
-}
+/** Four-segment certificate operations without a body. */
+type CertNoBody = [string, string, string, string, RequestOptions?];
+
+/** Four-segment certificate operations with a body. */
+type CertWithBody<B> = [string, string, string, string, B, RequestOptions?];
 
 /**
  * Typed client for the Azure App Service Certificate Orders API.
@@ -525,244 +470,25 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET` all certificate orders in a subscription. */
-  async list(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrderCollection> {
-    const path = `${subscriptionPath(subscriptionId)}${PROVIDER}/certificateOrders`;
-    return this.json<AppServiceCertificateOrderCollection>("GET", path, undefined, options);
-  }
-
-  /** `POST` validate information for a certificate order. */
-  async validatePurchaseInformation(
-    subscriptionId: string,
-    body: AppServiceCertificateOrder,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${subscriptionPath(subscriptionId)}${PROVIDER}/validateCertificateRegistrationInformation`;
-    await this.send("POST", path, body, options);
-  }
-
-  /** `GET` certificate orders in a resource group. */
-  async listByResourceGroup(
-    resourceGroupName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrderCollection> {
-    const group = encodeSegment(resourceGroupName, "resourceGroupName");
-    const path = `${subscriptionPath(subscriptionId)}/resourceGroups/${group}${PROVIDER}/certificateOrders`;
-    return this.json<AppServiceCertificateOrderCollection>("GET", path, undefined, options);
-  }
-
-  /** `GET` a certificate order. */
-  async get(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    const path = orderPath(resourceGroupName, certificateOrderName, subscriptionId);
-    return this.json<AppServiceCertificateOrder>("GET", path, undefined, options);
-  }
-
-  /** `PUT` create or update a certificate purchase order. */
-  async createOrUpdate(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: AppServiceCertificateOrder,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    const path = orderPath(resourceGroupName, certificateOrderName, subscriptionId);
-    return this.json<AppServiceCertificateOrder>("PUT", path, body, options);
-  }
-
-  /** `PATCH` create or update a certificate purchase order. */
-  async update(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: AppServiceCertificateOrderPatchResource,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    const path = orderPath(resourceGroupName, certificateOrderName, subscriptionId);
-    return this.json<AppServiceCertificateOrder>("PATCH", path, body, options);
-  }
-
-  /** `DELETE` an existing certificate order. */
-  async delete(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = orderPath(resourceGroupName, certificateOrderName, subscriptionId);
-    await this.send("DELETE", path, undefined, options);
-  }
-
-  /** `GET` all certificates associated with a certificate order. */
-  async listCertificates(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateCollection> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/certificates`;
-    return this.json<AppServiceCertificateCollection>("GET", path, undefined, options);
-  }
-
-  /** `GET` the certificate associated with a certificate order. */
-  async getCertificate(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    name: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    const path = certificatePath(resourceGroupName, certificateOrderName, name, subscriptionId);
-    return this.json<AppServiceCertificateResource>("GET", path, undefined, options);
-  }
-
-  /** `PUT` create or update a certificate associated with a key vault secret. */
-  async createOrUpdateCertificate(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    name: string,
-    subscriptionId: string,
-    body: AppServiceCertificateResource,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    const path = certificatePath(resourceGroupName, certificateOrderName, name, subscriptionId);
-    return this.json<AppServiceCertificateResource>("PUT", path, body, options);
-  }
-
-  /** `PATCH` update a certificate associated with a key vault secret. */
-  async updateCertificate(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    name: string,
-    subscriptionId: string,
-    body: AppServiceCertificatePatchResource,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    const path = certificatePath(resourceGroupName, certificateOrderName, name, subscriptionId);
-    return this.json<AppServiceCertificateResource>("PATCH", path, body, options);
-  }
-
-  /** `DELETE` the certificate associated with a certificate order. */
-  async deleteCertificate(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    name: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = certificatePath(resourceGroupName, certificateOrderName, name, subscriptionId);
-    await this.send("DELETE", path, undefined, options);
-  }
-
-  /** `POST` reissue an existing certificate order. */
-  async reissue(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: ReissueCertificateOrderRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/reissue`;
-    await this.send("POST", path, body, options);
-  }
-
-  /** `POST` renew an existing certificate order. */
-  async renew(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: RenewCertificateOrderRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/renew`;
-    await this.send("POST", path, body, options);
-  }
-
-  /** `POST` resend the certificate email. */
-  async resendEmail(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/resendEmail`;
-    await this.send("POST", path, undefined, options);
-  }
-
-  /** `POST` resend the certificate request emails. */
-  async resendRequestEmails(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: EmailAddress,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/resendRequestEmails`;
-    await this.send("POST", path, body, options);
-  }
-
-  /** `POST` retrieve the site seal for a certificate order. */
-  async retrieveSiteSeal(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    body: SiteSealRequest,
-    options: RequestOptions = {}
-  ): Promise<SiteSeal> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/retrieveSiteSeal`;
-    return this.json<SiteSeal>("POST", path, body, options);
-  }
-
-  /** `POST` verify the domain ownership for a certificate order. */
-  async verifyDomainOwnership(
-    resourceGroupName: string,
-    certificateOrderName: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = `${orderPath(resourceGroupName, certificateOrderName, subscriptionId)}/verifyDomainOwnership`;
-    await this.send("POST", path, undefined, options);
-  }
-
-  /** `POST` retrieve the list of certificate actions. */
-  async retrieveCertificateActions(
-    resourceGroupName: string,
-    name: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<CertificateOrderAction[]> {
-    const order = encodeSegment(name, "name");
-    const path = `${orderPath(resourceGroupName, order, subscriptionId)}/retrieveCertificateActions`;
-    return this.json<CertificateOrderAction[]>("POST", path, undefined, options);
-  }
-
-  /** `POST` retrieve the certificate email history. */
-  async retrieveCertificateEmailHistory(
-    resourceGroupName: string,
-    name: string,
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<CertificateEmail[]> {
-    const order = encodeSegment(name, "name");
-    const path = `${orderPath(resourceGroupName, order, subscriptionId)}/retrieveEmailHistory`;
-    return this.json<CertificateEmail[]>("POST", path, undefined, options);
-  }
-
-  private async json<T>(
-    method: string,
-    path: string,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const response = await this.send(method, path, body, options);
+  /**
+   * Dispatches one route of the table. Arguments are the path parameters in
+   * placeholder order, then the body (only for body routes), then options.
+   */
+  async call<T>(index: number, a: readonly unknown[]): Promise<T> {
+    const route = ROUTES[index];
+    if (route === undefined) {
+      throw new Error(`Unknown operation index: ${index}`);
+    }
+    const order = route[4];
+    let i = 0;
+    const path = `${BASES[route[2]] ?? ""}${route[3]}`.replace(/\{(\w+)\}/g, (_match, key: string) => {
+      const value = a[Number(order[i] ?? "0")];
+      i += 1;
+      return encodeSegment(typeof value === "string" ? value : "", key);
+    });
+    const body = route[5] ? a[order.length] : undefined;
+    const options = a[order.length + (route[5] ? 1 : 0)] as RequestOptions | undefined;
+    const response = await this.send(route[1], path, body, options ?? {});
     return decode<T>(await response.text());
   }
 
@@ -820,7 +546,7 @@ export class OrchidClient {
             parsed = text;
           }
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -849,6 +575,49 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed surface of every operation, bound to the compact route table. */
+export interface OrchidClient {
+  list(...a: [string, RequestOptions?]): Promise<AppServiceCertificateOrderCollection>;
+  validatePurchaseInformation(
+    ...a: [string, AppServiceCertificateOrder, RequestOptions?]
+  ): Promise<void>;
+  listByResourceGroup(
+    ...a: [string, string, RequestOptions?]
+  ): Promise<AppServiceCertificateOrderCollection>;
+  get(...a: NoBody): Promise<AppServiceCertificateOrder>;
+  createOrUpdate(...a: WithBody<AppServiceCertificateOrder>): Promise<AppServiceCertificateOrder>;
+  update(
+    ...a: WithBody<AppServiceCertificateOrderPatchResource>
+  ): Promise<AppServiceCertificateOrder>;
+  delete(...a: NoBody): Promise<void>;
+  listCertificates(...a: NoBody): Promise<AppServiceCertificateCollection>;
+  getCertificate(...a: CertNoBody): Promise<AppServiceCertificateResource>;
+  createOrUpdateCertificate(
+    ...a: CertWithBody<AppServiceCertificateResource>
+  ): Promise<AppServiceCertificateResource>;
+  updateCertificate(
+    ...a: CertWithBody<AppServiceCertificatePatchResource>
+  ): Promise<AppServiceCertificateResource>;
+  deleteCertificate(...a: CertNoBody): Promise<void>;
+  reissue(...a: WithBody<ReissueCertificateOrderRequest>): Promise<void>;
+  renew(...a: WithBody<RenewCertificateOrderRequest>): Promise<void>;
+  resendEmail(...a: NoBody): Promise<void>;
+  resendRequestEmails(...a: WithBody<EmailAddress>): Promise<void>;
+  retrieveSiteSeal(...a: WithBody<SiteSealRequest>): Promise<SiteSeal>;
+  verifyDomainOwnership(...a: NoBody): Promise<void>;
+  retrieveCertificateActions(...a: NoBody): Promise<CertificateOrderAction[]>;
+  retrieveCertificateEmailHistory(...a: NoBody): Promise<CertificateEmail[]>;
+}
+
+for (const [index, [name]] of ROUTES.entries()) {
+  (OrchidClient.prototype as unknown as Record<string, unknown>)[name] = function (
+    this: OrchidClient,
+    ...a: unknown[]
+  ): Promise<unknown> {
+    return this.call(index, a);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
