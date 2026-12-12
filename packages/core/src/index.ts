@@ -381,3 +381,17 @@ export * from "./batch-kit";
 export * from "./batch-transport";
 export * from "./batch-mcp";
 export * from "./batch-surface";
+
+export {
+  buildUrl as buildArmUrl,
+  encodeScope,
+  encodeSegment,
+  expandPath as expandArmPath,
+  parseBody as parseArmBody,
+  pathParamNames as templateParamNames,
+  sendRequest,
+} from "./consumption-kit";
+export type { KitFetch, QueryValue as ArmQueryValue, RequestEngineConfig } from "./consumption-kit";
+export { abortError, withAbort } from "./abort-kit";
+export { OAuthTokenProvider } from "./oauth-token-provider";
+export type { OAuthToken, OAuthTokenProviderOptions, TokenRefresher } from "./oauth-token-provider";
