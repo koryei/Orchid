@@ -1,0 +1,6 @@
+function dispatch(client: OrchidClient, endpoint: EndpointSpec, payload: RequestInput): Promise<McpToolResult> {
+  return client.request(endpoint.method, endpoint.path, payload).then(
+    (response) => textResult(response.data ?? { status: response.status }),
+    errorResult
+  );
+}
