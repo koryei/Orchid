@@ -80,6 +80,8 @@ export {
   assertInputBudget,
   createMcpServer,
   createMcpTools,
+  errorResult,
+  textResult,
   type McpServer,
   type McpTextContent,
   type McpTool,

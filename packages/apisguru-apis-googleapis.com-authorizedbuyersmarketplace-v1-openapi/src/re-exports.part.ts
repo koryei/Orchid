@@ -1,7 +1,4 @@
-/**
- * Public barrel for the path-template and query-string surface of the SDK,
- * consumed by `src/index.ts`.
- */
+/** Public barrel of the path-template surface, kept for deep imports. */
 export {
   CONTROL,
   PLACEHOLDER,
@@ -11,4 +8,3 @@ export {
   expandPath,
   pathKeys,
 } from "./buildurl.part";
-export type { PathParams, QueryValue } from "./row";
