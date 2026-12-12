@@ -1,13 +1,14 @@
 /**
  * Semantic MCP server for Amazon Fraud Detector (2019-11-15).
  *
- * Every OpenAPI operation is exposed as exactly one MCP tool with a typed Zod
- * input schema and an executable handler wired to the zero-dependency SDK.
+ * Every OpenAPI operation is one MCP tool with a Zod input schema generated
+ * from a one-line row and a handler wired to the zero-dependency SDK.
  */
 import { z } from "zod";
 import {
   FraudDetectorClient,
   TARGET_PREFIX,
+  QUERY_PARAM_NAMES,
   type ApiResult,
   type JsonObject,
   type OperationId,
@@ -103,503 +104,99 @@ const KINDS: Readonly<Record<string, z.ZodTypeAny>> = {
   dataBlobMap,
 };
 
+/** One row: `operationId|summary|field:kind,field?:kind,...`. */
+const ROWS: readonly string[] = [
+  "BatchCreateVariable|Creates a batch of variables.|variableEntries:variableEntries,tags?:tags",
+  "BatchGetVariable|Gets a batch of variables by name.|names:strList",
+  "CancelBatchImportJob|Cancels an in-progress batch import job.|jobId:str",
+  "CancelBatchPredictionJob|Cancels the specified batch prediction job.|jobId:str",
+  "CreateBatchImportJob|Creates a batch import job from an S3 input to an S3 output.|jobId:str,inputPath:str,outputPath:str,eventTypeName:str,iamRoleArn:str,tags?:tags",
+  "CreateBatchPredictionJob|Creates a batch prediction job for an event type and detector.|jobId:str,inputPath:str,outputPath:str,eventTypeName:str,detectorName:str,detectorVersion?:str,iamRoleArn:str,tags?:tags",
+  "CreateDetectorVersion|Creates a draft detector version from rules and models.|detectorId:str,description?:str,externalModelEndpoints?:strList,rules:ruleList,modelVersions?:modelVersions,ruleExecutionMode?:str,tags?:tags",
+  "CreateList|Creates a list of input data for a variable.|name:str,elements?:strList,variableType?:str,description?:str,tags?:tags",
+  "CreateModel|Creates a model of the specified model type.|modelId:str,modelType:str,description?:str,eventTypeName:str,tags?:tags",
+  "CreateModelVersion|Creates a version of a model for training.|modelId:str,modelType:str,trainingDataSource:str,trainingDataSchema:trainingDataSchema,externalEventsDetail?:externalEventsDetail,ingestedEventsDetail?:ingestedEventsDetail,tags?:tags",
+  "CreateRule|Creates a rule for the specified detector.|ruleId:str,detectorId:str,description?:str,expression:str,language:str,outcomes:strList,tags?:tags",
+  "CreateVariable|Creates a variable used by event types and rules.|name:str,dataType:str,dataSource:str,defaultValue:str,description?:str,variableType?:str,tags?:tags",
+  "DeleteBatchImportJob|Deletes a batch import job record.|jobId:str",
+  "DeleteBatchPredictionJob|Deletes a batch prediction job.|jobId:str",
+  "DeleteDetector|Deletes a detector after its versions and rules are removed.|detectorId:str",
+  "DeleteDetectorVersion|Deletes a non-active detector version.|detectorId:str,detectorVersionId:str",
+  "DeleteEntityType|Deletes an entity type that is not used by an event type.|name:str",
+  "DeleteEvent|Deletes the specified event.|eventId:str,eventTypeName:str,deleteAuditHistory?:bool",
+  "DeleteEventType|Deletes an event type that is not in use.|name:str",
+  "DeleteEventsByEventType|Deletes all events of a particular event type.|eventTypeName:str",
+  "DeleteExternalModel|Removes a SageMaker model from Fraud Detector.|modelEndpoint:str",
+  "DeleteLabel|Deletes a label that is not in use.|name:str",
+  "DeleteList|Deletes a list that is not used in a rule.|name:str",
+  "DeleteModel|Deletes a model that is not associated with a detector version.|modelId:str,modelType:str",
+  "DeleteModelVersion|Deletes a model version that is not in use.|modelId:str,modelType:str,modelVersionNumber:str",
+  "DeleteOutcome|Deletes an outcome that is not used in a rule version.|name:str",
+  "DeleteRule|Deletes a rule that is not used by a detector version.|rule:rule",
+  "DeleteVariable|Deletes a variable that is not in use.|name:str",
+  "DescribeDetector|Gets all versions for a specified detector.|detectorId:str,nextToken?:str,maxResults?:num",
+  "DescribeModelVersions|Gets model version details for a model type, id or version.|modelId?:str,modelVersionNumber?:str,modelType?:str,nextToken?:str,maxResults?:num",
+  "GetBatchImportJobs|Gets all batch import jobs or one job by ID.|jobId?:str,maxResults?:num,nextToken?:str",
+  "GetBatchPredictionJobs|Gets all batch prediction jobs or one job by ID.|jobId?:str,maxResults?:num,nextToken?:str",
+  "GetDeleteEventsByEventTypeStatus|Retrieves the status of a DeleteEventsByEventType action.|eventTypeName:str",
+  "GetDetectorVersion|Gets a particular detector version.|detectorId:str,detectorVersionId:str",
+  "GetDetectors|Gets all detectors or a single detector by ID.|detectorId?:str,nextToken?:str,maxResults?:num",
+  "GetEntityTypes|Gets all entity types or one by name.|name?:str,nextToken?:str,maxResults?:num",
+  "GetEvent|Retrieves details of a stored event.|eventId:str,eventTypeName:str",
+  "GetEventPrediction|Evaluates an event against a detector version.|detectorId:str,detectorVersionId?:str,eventId:str,eventTypeName:str,entities:entities,eventTimestamp:str,eventVariables:map,externalModelEndpointDataBlobs?:dataBlobMap",
+  "GetEventPredictionMetadata|Gets details of a past fraud prediction.|eventId:str,eventTypeName:str,detectorId:str,detectorVersionId:str,predictionTimestamp:str",
+  "GetEventTypes|Gets all event types or one by name.|name?:str,nextToken?:str,maxResults?:num",
+  "GetExternalModels|Gets details of imported SageMaker models.|modelEndpoint?:str,nextToken?:str,maxResults?:num",
+  "GetKMSEncryptionKey|Gets the KMS key used to encrypt Fraud Detector content.|",
+  "GetLabels|Gets all labels or one label by name.|name?:str,nextToken?:str,maxResults?:num",
+  "GetListElements|Gets all the elements in the specified list.|name:str,nextToken?:str,maxResults?:num",
+  "GetListsMetadata|Gets metadata of all lists or of one list.|name?:str,nextToken?:str,maxResults?:num",
+  "GetModelVersion|Gets the details of a model version.|modelId:str,modelType:str,modelVersionNumber:str",
+  "GetModels|Gets one or more models.|modelId?:str,modelType?:str,nextToken?:str,maxResults?:num",
+  "GetOutcomes|Gets one or more outcomes.|name?:str,nextToken?:str,maxResults?:num",
+  "GetRules|Gets rules of a detector, optionally a single rule version.|ruleId?:str,detectorId:str,ruleVersion?:str,nextToken?:str,maxResults?:num",
+  "GetVariables|Gets all variables or a specific variable.|name?:str,nextToken?:str,maxResults?:num",
+  "ListEventPredictions|Lists past predictions filtered by detector, event or time range.|eventId?:filterCondition,eventType?:filterCondition,detectorId?:filterCondition,detectorVersionId?:filterCondition,predictionTimeRange?:predictionTimeRange,nextToken?:str,maxResults?:num",
+  "ListTagsForResource|Lists all tags associated with a resource.|resourceARN:str,nextToken?:str,maxResults?:num",
+  "PutDetector|Creates or updates a detector.|detectorId:str,description?:str,eventTypeName:str,tags?:tags",
+  "PutEntityType|Creates or updates an entity type.|name:str,description?:str,tags?:tags",
+  "PutEventType|Creates or updates an event type.|name:str,description?:str,eventVariables:strList,labels?:strList,entityTypes:strList,eventIngestion?:str,tags?:tags,eventOrchestration?:eventOrchestration",
+  "PutExternalModel|Creates or updates a SageMaker model endpoint.|modelEndpoint:str,modelSource:str,invokeModelEndpointRoleArn:str,inputConfiguration:modelInputConfiguration,outputConfiguration:modelOutputConfiguration,modelEndpointStatus:str,tags?:tags",
+  "PutKMSEncryptionKey|Specifies the KMS key used to encrypt content.|kmsEncryptionKeyArn:str",
+  "PutLabel|Creates or updates a label.|name:str,description?:str,tags?:tags",
+  "PutOutcome|Creates or updates an outcome.|name:str,description?:str,tags?:tags",
+  "SendEvent|Stores events without generating fraud predictions.|eventId:str,eventTypeName:str,eventTimestamp:str,eventVariables:map,assignedLabel?:str,labelTimestamp?:str,entities:entities",
+  "TagResource|Assigns tags to a resource.|resourceARN:str,tags:tags",
+  "UntagResource|Removes tags from a resource.|resourceARN:str,tagKeys:strList",
+  "UpdateDetectorVersion|Updates a draft detector version.|detectorId:str,detectorVersionId:str,externalModelEndpoints:strList,rules:ruleList,description?:str,modelVersions?:modelVersions,ruleExecutionMode?:str",
+  "UpdateDetectorVersionMetadata|Updates a detector version description.|detectorId:str,detectorVersionId:str,description:str",
+  "UpdateDetectorVersionStatus|Promotes or demotes a detector version status.|detectorId:str,detectorVersionId:str,status:str",
+  "UpdateEventLabel|Updates the specified event with a new label.|eventId:str,eventTypeName:str,assignedLabel:str,labelTimestamp:str",
+  "UpdateList|Updates a list, appending, replacing or removing elements.|name:str,elements?:strList,description?:str,updateMode?:str,variableType?:str",
+  "UpdateModel|Updates a model description.|modelId:str,modelType:str,description?:str",
+  "UpdateModelVersion|Retrains a model version and produces a minor version.|modelId:str,modelType:str,majorVersionNumber:str,externalEventsDetail?:externalEventsDetail,ingestedEventsDetail?:ingestedEventsDetail,tags?:tags",
+  "UpdateModelVersionStatus|Updates the status of a model version.|modelId:str,modelType:str,modelVersionNumber:str,status:str",
+  "UpdateRuleMetadata|Updates a rule's metadata.|rule:rule,description:str",
+  "UpdateRuleVersion|Updates a rule version, creating a new rule version.|rule:rule,description?:str,expression:str,language:str,outcomes:strList,tags?:tags",
+  "UpdateVariable|Updates a variable.|name:str,defaultValue?:str,description?:str,variableType?:str",
+];
+
 interface OperationSpec {
   readonly id: OperationId;
   readonly summary: string;
   readonly fields: readonly string[];
 }
 
-const OPERATIONS: readonly OperationSpec[] = [
-  {
-    id: "BatchCreateVariable",
-    summary: "Creates a batch of variables.",
-    fields: ["variableEntries:variableEntries", "tags?:tags"],
-  },
-  {
-    id: "BatchGetVariable",
-    summary: "Gets a batch of variables by name.",
-    fields: ["names:strList"],
-  },
-  {
-    id: "CancelBatchImportJob",
-    summary: "Cancels an in-progress batch import job.",
-    fields: ["jobId:str"],
-  },
-  {
-    id: "CancelBatchPredictionJob",
-    summary: "Cancels the specified batch prediction job.",
-    fields: ["jobId:str"],
-  },
-  {
-    id: "CreateBatchImportJob",
-    summary: "Creates a batch import job from an S3 input to an S3 output.",
-    fields: [
-      "jobId:str",
-      "inputPath:str",
-      "outputPath:str",
-      "eventTypeName:str",
-      "iamRoleArn:str",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "CreateBatchPredictionJob",
-    summary: "Creates a batch prediction job for an event type and detector.",
-    fields: [
-      "jobId:str",
-      "inputPath:str",
-      "outputPath:str",
-      "eventTypeName:str",
-      "detectorName:str",
-      "detectorVersion?:str",
-      "iamRoleArn:str",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "CreateDetectorVersion",
-    summary: "Creates a draft detector version from rules and models.",
-    fields: [
-      "detectorId:str",
-      "description?:str",
-      "externalModelEndpoints?:strList",
-      "rules:ruleList",
-      "modelVersions?:modelVersions",
-      "ruleExecutionMode?:str",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "CreateList",
-    summary: "Creates a list of input data for a variable.",
-    fields: ["name:str", "elements?:strList", "variableType?:str", "description?:str", "tags?:tags"],
-  },
-  {
-    id: "CreateModel",
-    summary: "Creates a model of the specified model type.",
-    fields: ["modelId:str", "modelType:str", "description?:str", "eventTypeName:str", "tags?:tags"],
-  },
-  {
-    id: "CreateModelVersion",
-    summary: "Creates a version of a model for training.",
-    fields: [
-      "modelId:str",
-      "modelType:str",
-      "trainingDataSource:str",
-      "trainingDataSchema:trainingDataSchema",
-      "externalEventsDetail?:externalEventsDetail",
-      "ingestedEventsDetail?:ingestedEventsDetail",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "CreateRule",
-    summary: "Creates a rule for the specified detector.",
-    fields: [
-      "ruleId:str",
-      "detectorId:str",
-      "description?:str",
-      "expression:str",
-      "language:str",
-      "outcomes:strList",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "CreateVariable",
-    summary: "Creates a variable used by event types and rules.",
-    fields: [
-      "name:str",
-      "dataType:str",
-      "dataSource:str",
-      "defaultValue:str",
-      "description?:str",
-      "variableType?:str",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "DeleteBatchImportJob",
-    summary: "Deletes a batch import job record.",
-    fields: ["jobId:str"],
-  },
-  {
-    id: "DeleteBatchPredictionJob",
-    summary: "Deletes a batch prediction job.",
-    fields: ["jobId:str"],
-  },
-  {
-    id: "DeleteDetector",
-    summary: "Deletes a detector after its versions and rules are removed.",
-    fields: ["detectorId:str"],
-  },
-  {
-    id: "DeleteDetectorVersion",
-    summary: "Deletes a non-active detector version.",
-    fields: ["detectorId:str", "detectorVersionId:str"],
-  },
-  {
-    id: "DeleteEntityType",
-    summary: "Deletes an entity type that is not used by an event type.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DeleteEvent",
-    summary: "Deletes the specified event.",
-    fields: ["eventId:str", "eventTypeName:str", "deleteAuditHistory?:bool"],
-  },
-  {
-    id: "DeleteEventType",
-    summary: "Deletes an event type that is not in use.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DeleteEventsByEventType",
-    summary: "Deletes all events of a particular event type.",
-    fields: ["eventTypeName:str"],
-  },
-  {
-    id: "DeleteExternalModel",
-    summary: "Removes a SageMaker model from Fraud Detector.",
-    fields: ["modelEndpoint:str"],
-  },
-  {
-    id: "DeleteLabel",
-    summary: "Deletes a label that is not in use.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DeleteList",
-    summary: "Deletes a list that is not used in a rule.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DeleteModel",
-    summary: "Deletes a model that is not associated with a detector version.",
-    fields: ["modelId:str", "modelType:str"],
-  },
-  {
-    id: "DeleteModelVersion",
-    summary: "Deletes a model version that is not in use.",
-    fields: ["modelId:str", "modelType:str", "modelVersionNumber:str"],
-  },
-  {
-    id: "DeleteOutcome",
-    summary: "Deletes an outcome that is not used in a rule version.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DeleteRule",
-    summary: "Deletes a rule that is not used by a detector version.",
-    fields: ["rule:rule"],
-  },
-  {
-    id: "DeleteVariable",
-    summary: "Deletes a variable that is not in use.",
-    fields: ["name:str"],
-  },
-  {
-    id: "DescribeDetector",
-    summary: "Gets all versions for a specified detector.",
-    fields: ["detectorId:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "DescribeModelVersions",
-    summary: "Gets model version details for a model type, id or version.",
-    fields: [
-      "modelId?:str",
-      "modelVersionNumber?:str",
-      "modelType?:str",
-      "nextToken?:str",
-      "maxResults?:num",
-    ],
-  },
-  {
-    id: "GetBatchImportJobs",
-    summary: "Gets all batch import jobs or one job by ID.",
-    fields: ["jobId?:str", "maxResults?:num", "nextToken?:str"],
-  },
-  {
-    id: "GetBatchPredictionJobs",
-    summary: "Gets all batch prediction jobs or one job by ID.",
-    fields: ["jobId?:str", "maxResults?:num", "nextToken?:str"],
-  },
-  {
-    id: "GetDeleteEventsByEventTypeStatus",
-    summary: "Retrieves the status of a DeleteEventsByEventType action.",
-    fields: ["eventTypeName:str"],
-  },
-  {
-    id: "GetDetectorVersion",
-    summary: "Gets a particular detector version.",
-    fields: ["detectorId:str", "detectorVersionId:str"],
-  },
-  {
-    id: "GetDetectors",
-    summary: "Gets all detectors or a single detector by ID.",
-    fields: ["detectorId?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetEntityTypes",
-    summary: "Gets all entity types or one by name.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetEvent",
-    summary: "Retrieves details of a stored event.",
-    fields: ["eventId:str", "eventTypeName:str"],
-  },
-  {
-    id: "GetEventPrediction",
-    summary: "Evaluates an event against a detector version.",
-    fields: [
-      "detectorId:str",
-      "detectorVersionId?:str",
-      "eventId:str",
-      "eventTypeName:str",
-      "entities:entities",
-      "eventTimestamp:str",
-      "eventVariables:map",
-      "externalModelEndpointDataBlobs?:dataBlobMap",
-    ],
-  },
-  {
-    id: "GetEventPredictionMetadata",
-    summary: "Gets details of a past fraud prediction.",
-    fields: [
-      "eventId:str",
-      "eventTypeName:str",
-      "detectorId:str",
-      "detectorVersionId:str",
-      "predictionTimestamp:str",
-    ],
-  },
-  {
-    id: "GetEventTypes",
-    summary: "Gets all event types or one by name.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetExternalModels",
-    summary: "Gets details of imported SageMaker models.",
-    fields: ["modelEndpoint?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetKMSEncryptionKey",
-    summary: "Gets the KMS key used to encrypt Fraud Detector content.",
-    fields: [],
-  },
-  {
-    id: "GetLabels",
-    summary: "Gets all labels or one label by name.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetListElements",
-    summary: "Gets all the elements in the specified list.",
-    fields: ["name:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetListsMetadata",
-    summary: "Gets metadata of all lists or of one list.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetModelVersion",
-    summary: "Gets the details of a model version.",
-    fields: ["modelId:str", "modelType:str", "modelVersionNumber:str"],
-  },
-  {
-    id: "GetModels",
-    summary: "Gets one or more models.",
-    fields: ["modelId?:str", "modelType?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetOutcomes",
-    summary: "Gets one or more outcomes.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetRules",
-    summary: "Gets rules of a detector, optionally a single rule version.",
-    fields: ["ruleId?:str", "detectorId:str", "ruleVersion?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "GetVariables",
-    summary: "Gets all variables or a specific variable.",
-    fields: ["name?:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "ListEventPredictions",
-    summary: "Lists past predictions filtered by detector, event or time range.",
-    fields: [
-      "eventId?:filterCondition",
-      "eventType?:filterCondition",
-      "detectorId?:filterCondition",
-      "detectorVersionId?:filterCondition",
-      "predictionTimeRange?:predictionTimeRange",
-      "nextToken?:str",
-      "maxResults?:num",
-    ],
-  },
-  {
-    id: "ListTagsForResource",
-    summary: "Lists all tags associated with a resource.",
-    fields: ["resourceARN:str", "nextToken?:str", "maxResults?:num"],
-  },
-  {
-    id: "PutDetector",
-    summary: "Creates or updates a detector.",
-    fields: ["detectorId:str", "description?:str", "eventTypeName:str", "tags?:tags"],
-  },
-  {
-    id: "PutEntityType",
-    summary: "Creates or updates an entity type.",
-    fields: ["name:str", "description?:str", "tags?:tags"],
-  },
-  {
-    id: "PutEventType",
-    summary: "Creates or updates an event type.",
-    fields: [
-      "name:str",
-      "description?:str",
-      "eventVariables:strList",
-      "labels?:strList",
-      "entityTypes:strList",
-      "eventIngestion?:str",
-      "tags?:tags",
-      "eventOrchestration?:eventOrchestration",
-    ],
-  },
-  {
-    id: "PutExternalModel",
-    summary: "Creates or updates a SageMaker model endpoint.",
-    fields: [
-      "modelEndpoint:str",
-      "modelSource:str",
-      "invokeModelEndpointRoleArn:str",
-      "inputConfiguration:modelInputConfiguration",
-      "outputConfiguration:modelOutputConfiguration",
-      "modelEndpointStatus:str",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "PutKMSEncryptionKey",
-    summary: "Specifies the KMS key used to encrypt content.",
-    fields: ["kmsEncryptionKeyArn:str"],
-  },
-  {
-    id: "PutLabel",
-    summary: "Creates or updates a label.",
-    fields: ["name:str", "description?:str", "tags?:tags"],
-  },
-  {
-    id: "PutOutcome",
-    summary: "Creates or updates an outcome.",
-    fields: ["name:str", "description?:str", "tags?:tags"],
-  },
-  {
-    id: "SendEvent",
-    summary: "Stores events without generating fraud predictions.",
-    fields: [
-      "eventId:str",
-      "eventTypeName:str",
-      "eventTimestamp:str",
-      "eventVariables:map",
-      "assignedLabel?:str",
-      "labelTimestamp?:str",
-      "entities:entities",
-    ],
-  },
-  {
-    id: "TagResource",
-    summary: "Assigns tags to a resource.",
-    fields: ["resourceARN:str", "tags:tags"],
-  },
-  {
-    id: "UntagResource",
-    summary: "Removes tags from a resource.",
-    fields: ["resourceARN:str", "tagKeys:strList"],
-  },
-  {
-    id: "UpdateDetectorVersion",
-    summary: "Updates a draft detector version.",
-    fields: [
-      "detectorId:str",
-      "detectorVersionId:str",
-      "externalModelEndpoints:strList",
-      "rules:ruleList",
-      "description?:str",
-      "modelVersions?:modelVersions",
-      "ruleExecutionMode?:str",
-    ],
-  },
-  {
-    id: "UpdateDetectorVersionMetadata",
-    summary: "Updates a detector version description.",
-    fields: ["detectorId:str", "detectorVersionId:str", "description:str"],
-  },
-  {
-    id: "UpdateDetectorVersionStatus",
-    summary: "Promotes or demotes a detector version status.",
-    fields: ["detectorId:str", "detectorVersionId:str", "status:str"],
-  },
-  {
-    id: "UpdateEventLabel",
-    summary: "Updates the specified event with a new label.",
-    fields: ["eventId:str", "eventTypeName:str", "assignedLabel:str", "labelTimestamp:str"],
-  },
-  {
-    id: "UpdateList",
-    summary: "Updates a list, appending, replacing or removing elements.",
-    fields: ["name:str", "elements?:strList", "description?:str", "updateMode?:str", "variableType?:str"],
-  },
-  {
-    id: "UpdateModel",
-    summary: "Updates a model description.",
-    fields: ["modelId:str", "modelType:str", "description?:str"],
-  },
-  {
-    id: "UpdateModelVersion",
-    summary: "Retrains a model version and produces a minor version.",
-    fields: [
-      "modelId:str",
-      "modelType:str",
-      "majorVersionNumber:str",
-      "externalEventsDetail?:externalEventsDetail",
-      "ingestedEventsDetail?:ingestedEventsDetail",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "UpdateModelVersionStatus",
-    summary: "Updates the status of a model version.",
-    fields: ["modelId:str", "modelType:str", "modelVersionNumber:str", "status:str"],
-  },
-  {
-    id: "UpdateRuleMetadata",
-    summary: "Updates a rule's metadata.",
-    fields: ["rule:rule", "description:str"],
-  },
-  {
-    id: "UpdateRuleVersion",
-    summary: "Updates a rule version, creating a new rule version.",
-    fields: [
-      "rule:rule",
-      "description?:str",
-      "expression:str",
-      "language:str",
-      "outcomes:strList",
-      "tags?:tags",
-    ],
-  },
-  {
-    id: "UpdateVariable",
-    summary: "Updates a variable.",
-    fields: ["name:str", "defaultValue?:str", "description?:str", "variableType?:str"],
-  },
-];
+function parseRow(row: string): OperationSpec {
+  const [id = "", summary = "", fields = ""] = row.split("|");
+  return {
+    id: id as OperationId,
+    summary,
+    fields: fields.length === 0 ? [] : fields.split(","),
+  };
+}
+
+const OPERATIONS: readonly OperationSpec[] = ROWS.map(parseRow);
 
 function pathOf(id: OperationId): string {
   return `/#X-Amz-Target=${TARGET_PREFIX}.${id}`;
@@ -676,6 +273,9 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+/** Query parameter names re-exported for tool consumers. */
+export { QUERY_PARAM_NAMES };
 
 /** Response body type re-exported for tool consumers. */
 export type FraudDetectorResult = ApiResult;
