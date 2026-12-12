@@ -1,6 +1,6 @@
 # StorageManagement
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Azure Storage Management API.
 
@@ -22,6 +22,77 @@ It gives you two ways to call the same API:
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
 
+The SDK itself has no runtime dependencies. `zod` is used only by the MCP server, to validate tool input.
+
+## Quick start
+
+Install the package, then create a client with an Azure access token (see [Authentication](#authentication)):
+
+```ts
+import { OrchidClient } from "@orchid/apisguru-apis-azure.com-storage-2017-10-01-swagger";
+
+const client = new OrchidClient({ accessToken: token });
+
+// List the storage accounts in a subscription.
+const accounts = await client.storageAccountsList({ subscriptionId: subscriptionId });
+
+for (const account of accounts.value ?? []) {
+  console.log(account.name, account.location);
+}
+
+// Read one account, then list its access keys.
+const account = await client.storageAccountsGetProperties({
+  subscriptionId,
+  resourceGroupName: "my-resource-group",
+  accountName: "mystorageaccount",
+});
+
+const keys = await client.storageAccountsListKeys({
+  subscriptionId,
+  resourceGroupName: "my-resource-group",
+  accountName: "mystorageaccount",
+});
+```
+
+`createClient(options)` is a shortcut for `new OrchidClient(options)`.
+
+The same client backs the MCP server, whose tools take plain JSON input:
+
+```ts
+import { OrchidClient, createMcpServer } from "@orchid/apisguru-apis-azure.com-storage-2017-10-01-swagger";
+
+const server = createMcpServer(new OrchidClient({ accessToken: token }));
+const result = await server.callTool("storage_accounts_list", { subscriptionId });
+console.log(result.content[0]?.text);
+```
+
+## Authentication
+
+The API uses OAuth 2.0. Obtain a bearer token for the `https://management.azure.com` resource and pass it as `accessToken`. Every request then sends `Authorization: Bearer <token>`.
+Call `client.setAccessToken(token)` to rotate the token, or `client.refreshAccessToken(exchange)` to fetch a new one; concurrent callers share a single in-flight refresh.
+
+## Client options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `baseUrl` | `https://management.azure.com` | API root. Must be an absolute URL without embedded credentials. |
+| `apiVersion` | `2017-10-01` | Default `api-version` query parameter. |
+| `accessToken` | none | Bearer token sent with each request. |
+| `headers` | none | Extra headers merged into every request. |
+| `timeoutMs` | `15000` | Timeout per attempt, in milliseconds. |
+| `maxRetries` | `2` | Retries for 429, 502, 503, 504 and network failures. |
+| `baseDelayMs` | `50` | Base backoff delay, in milliseconds. |
+| `fetch` | `globalThis.fetch` | Injectable `fetch` implementation, handy in tests. |
+
+Responses are retried with exponential backoff; a `Retry-After` header is honoured for 429 and 5xx responses (capped at 2 seconds).
+Any call can be cancelled with an `AbortSignal`: pass `{ signal }` as the second argument.
+
+## Errors
+
+- `ApiError` is thrown for a non-2xx response. It carries `status` and the parsed `body`.
+- `SecurityError` is thrown before any request for hostile input: path traversal, CRLF header injection, prototype-polluting payload keys, credentials in the URL, or a cross-origin URL (SSRF).
+- `redact(text)` replaces anything that looks like a credential with `[REDACTED]`.
+
 ## Operations (14)
 
 | Method | Path | Operation | What it does |
@@ -40,6 +111,9 @@ It gives you two ways to call the same API:
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListServiceSas` | `StorageAccountsListServiceSAS` | List service SAS credentials of a specific resource. |
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/listKeys` | `StorageAccountsListKeys` | Lists the access keys for the specified storage account. |
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/regenerateKey` | `StorageAccountsRegenerateKey` | Regenerates one of the access keys for the specified storage account. |
+
+Each SDK method is named after its operation, in camelCase: `OperationsList` becomes `client.operationsList(params)`.
+The MCP tool names are the snake_case form: `operations_list`, `storage_accounts_list_keys`, and so on.
 
 ## Check it yourself
 
