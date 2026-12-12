@@ -23,39 +23,67 @@ const P_LOCAL_GATEWAY = `${P_LOCAL_GATEWAYS}/{localNetworkGatewayName}`;
 const P_GATEWAYS = `${ARM}/virtualNetworkGateways`;
 const P_GATEWAY = `${P_GATEWAYS}/{virtualNetworkGatewayName}`;
 
-/** 100% of the operations defined in the Virtual Network Gateway OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: P_CONNECTIONS, operationId: "VirtualNetworkGatewayConnections_List" },
-  { method: "DELETE", path: P_CONNECTION, operationId: "VirtualNetworkGatewayConnections_Delete" },
-  { method: "GET", path: P_CONNECTION, operationId: "VirtualNetworkGatewayConnections_Get" },
-  { method: "PATCH", path: P_CONNECTION, operationId: "VirtualNetworkGatewayConnections_UpdateTags" },
-  { method: "PUT", path: P_CONNECTION, operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate" },
-  { method: "GET", path: P_SHARED_KEY, operationId: "VirtualNetworkGatewayConnections_GetSharedKey" },
-  { method: "PUT", path: P_SHARED_KEY, operationId: "VirtualNetworkGatewayConnections_SetSharedKey" },
-  { method: "POST", path: `${P_SHARED_KEY}/reset`, operationId: "VirtualNetworkGatewayConnections_ResetSharedKey" },
-  { method: "POST", path: `${P_CONNECTION}/vpndeviceconfigurationscript`, operationId: "VirtualNetworkGateways_VpnDeviceConfigurationScript" },
-  { method: "GET", path: P_LOCAL_GATEWAYS, operationId: "LocalNetworkGateways_List" },
-  { method: "DELETE", path: P_LOCAL_GATEWAY, operationId: "LocalNetworkGateways_Delete" },
-  { method: "GET", path: P_LOCAL_GATEWAY, operationId: "LocalNetworkGateways_Get" },
-  { method: "PATCH", path: P_LOCAL_GATEWAY, operationId: "LocalNetworkGateways_UpdateTags" },
-  { method: "PUT", path: P_LOCAL_GATEWAY, operationId: "LocalNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: P_GATEWAYS, operationId: "VirtualNetworkGateways_List" },
-  { method: "DELETE", path: P_GATEWAY, operationId: "VirtualNetworkGateways_Delete" },
-  { method: "GET", path: P_GATEWAY, operationId: "VirtualNetworkGateways_Get" },
-  { method: "PATCH", path: P_GATEWAY, operationId: "VirtualNetworkGateways_UpdateTags" },
-  { method: "PUT", path: P_GATEWAY, operationId: "VirtualNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: `${P_GATEWAY}/connections`, operationId: "VirtualNetworkGateways_ListConnections" },
-  { method: "POST", path: `${P_GATEWAY}/generatevpnclientpackage`, operationId: "VirtualNetworkGateways_Generatevpnclientpackage" },
-  { method: "POST", path: `${P_GATEWAY}/generatevpnprofile`, operationId: "VirtualNetworkGateways_GenerateVpnProfile" },
-  { method: "POST", path: `${P_GATEWAY}/getAdvertisedRoutes`, operationId: "VirtualNetworkGateways_GetAdvertisedRoutes" },
-  { method: "POST", path: `${P_GATEWAY}/getBgpPeerStatus`, operationId: "VirtualNetworkGateways_GetBgpPeerStatus" },
-  { method: "POST", path: `${P_GATEWAY}/getLearnedRoutes`, operationId: "VirtualNetworkGateways_GetLearnedRoutes" },
-  { method: "POST", path: `${P_GATEWAY}/getvpnclientipsecparameters`, operationId: "VirtualNetworkGateways_GetVpnclientIpsecParameters" },
-  { method: "POST", path: `${P_GATEWAY}/getvpnprofilepackageurl`, operationId: "VirtualNetworkGateways_GetVpnProfilePackageUrl" },
-  { method: "POST", path: `${P_GATEWAY}/reset`, operationId: "VirtualNetworkGateways_Reset" },
-  { method: "POST", path: `${P_GATEWAY}/setvpnclientipsecparameters`, operationId: "VirtualNetworkGateways_SetVpnclientIpsecParameters" },
-  { method: "POST", path: `${P_GATEWAY}/supportedvpndevices`, operationId: "VirtualNetworkGateways_SupportedVpnDevices" },
+const CN = "virtualNetworkGatewayConnectionName";
+const LN = "localNetworkGatewayName";
+const GN = "virtualNetworkGatewayName";
+
+/** Mode flags of a table row: JSON body, or a long-running outcome instead of a decoded payload. */
+const BODY = 1;
+const OUTCOME = 2;
+
+/**
+ * One operation row: HTTP method, path template, operationId, public method
+ * name, optional path parameter, optional query parameter and mode flags.
+ */
+type OpRow = readonly [
+  method: string,
+  path: string,
+  operationId: string,
+  name: string,
+  param?: string | 0,
+  query?: string | 0,
+  mode?: number,
 ];
+
+const OPS: readonly OpRow[] = [
+  ["GET", P_CONNECTIONS, "VirtualNetworkGatewayConnections_List", "listConnections"],
+  ["DELETE", P_CONNECTION, "VirtualNetworkGatewayConnections_Delete", "deleteConnection", CN, 0, OUTCOME],
+  ["GET", P_CONNECTION, "VirtualNetworkGatewayConnections_Get", "getConnection", CN],
+  ["PATCH", P_CONNECTION, "VirtualNetworkGatewayConnections_UpdateTags", "updateConnectionTags", CN, 0, BODY],
+  ["PUT", P_CONNECTION, "VirtualNetworkGatewayConnections_CreateOrUpdate", "createOrUpdateConnection", CN, 0, BODY],
+  ["GET", P_SHARED_KEY, "VirtualNetworkGatewayConnections_GetSharedKey", "getSharedKey", CN],
+  ["PUT", P_SHARED_KEY, "VirtualNetworkGatewayConnections_SetSharedKey", "setSharedKey", CN, 0, BODY],
+  ["POST", `${P_SHARED_KEY}/reset`, "VirtualNetworkGatewayConnections_ResetSharedKey", "resetSharedKey", CN, 0, BODY | OUTCOME],
+  ["POST", `${P_CONNECTION}/vpndeviceconfigurationscript`, "VirtualNetworkGateways_VpnDeviceConfigurationScript", "vpnDeviceConfigurationScript", CN, 0, BODY],
+  ["GET", P_LOCAL_GATEWAYS, "LocalNetworkGateways_List", "listLocalNetworkGateways"],
+  ["DELETE", P_LOCAL_GATEWAY, "LocalNetworkGateways_Delete", "deleteLocalNetworkGateway", LN, 0, OUTCOME],
+  ["GET", P_LOCAL_GATEWAY, "LocalNetworkGateways_Get", "getLocalNetworkGateway", LN],
+  ["PATCH", P_LOCAL_GATEWAY, "LocalNetworkGateways_UpdateTags", "updateLocalNetworkGatewayTags", LN, 0, BODY],
+  ["PUT", P_LOCAL_GATEWAY, "LocalNetworkGateways_CreateOrUpdate", "createOrUpdateLocalNetworkGateway", LN, 0, BODY],
+  ["GET", P_GATEWAYS, "VirtualNetworkGateways_List", "listGateways"],
+  ["DELETE", P_GATEWAY, "VirtualNetworkGateways_Delete", "deleteGateway", GN, 0, OUTCOME],
+  ["GET", P_GATEWAY, "VirtualNetworkGateways_Get", "getGateway", GN],
+  ["PATCH", P_GATEWAY, "VirtualNetworkGateways_UpdateTags", "updateGatewayTags", GN, 0, BODY],
+  ["PUT", P_GATEWAY, "VirtualNetworkGateways_CreateOrUpdate", "createOrUpdateGateway", GN, 0, BODY],
+  ["GET", `${P_GATEWAY}/connections`, "VirtualNetworkGateways_ListConnections", "listGatewayConnections", GN],
+  ["POST", `${P_GATEWAY}/generatevpnclientpackage`, "VirtualNetworkGateways_Generatevpnclientpackage", "generateVpnClientPackage", GN, 0, BODY | OUTCOME],
+  ["POST", `${P_GATEWAY}/generatevpnprofile`, "VirtualNetworkGateways_GenerateVpnProfile", "generateVpnProfile", GN, 0, BODY | OUTCOME],
+  ["POST", `${P_GATEWAY}/getAdvertisedRoutes`, "VirtualNetworkGateways_GetAdvertisedRoutes", "getAdvertisedRoutes", GN, "peer", OUTCOME],
+  ["POST", `${P_GATEWAY}/getBgpPeerStatus`, "VirtualNetworkGateways_GetBgpPeerStatus", "getBgpPeerStatus", GN, "peer", OUTCOME],
+  ["POST", `${P_GATEWAY}/getLearnedRoutes`, "VirtualNetworkGateways_GetLearnedRoutes", "getLearnedRoutes", GN, 0, OUTCOME],
+  ["POST", `${P_GATEWAY}/getvpnclientipsecparameters`, "VirtualNetworkGateways_GetVpnclientIpsecParameters", "getVpnclientIpsecParameters", GN],
+  ["POST", `${P_GATEWAY}/getvpnprofilepackageurl`, "VirtualNetworkGateways_GetVpnProfilePackageUrl", "getVpnProfilePackageUrl", GN, 0, OUTCOME],
+  ["POST", `${P_GATEWAY}/reset`, "VirtualNetworkGateways_Reset", "resetGateway", GN, "gatewayVip", OUTCOME],
+  ["POST", `${P_GATEWAY}/setvpnclientipsecparameters`, "VirtualNetworkGateways_SetVpnclientIpsecParameters", "setVpnclientIpsecParameters", GN, 0, BODY | OUTCOME],
+  ["POST", `${P_GATEWAY}/supportedvpndevices`, "VirtualNetworkGateways_SupportedVpnDevices", "supportedVpnDevices", GN],
+];
+
+/** 100% of the operations defined in the Virtual Network Gateway OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -278,7 +306,6 @@ const MAX_DEPTH = 64;
 const MAX_NODES = 100_000;
 const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const POLLUTING: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const SECRET_KEY = /sharedkey|authorizationkey|secret|token|password|authorization/i;
 const SECRET_SHAPE = /bearer\s+[^\s"',;]+/gi;
 const UNSAFE_SEGMENT = /(^|[/\\])\.\.?([/\\]|$)|\.\.|%2e|%2f|%5c|\\|\u0000|[\r\n]/i;
@@ -289,6 +316,13 @@ interface RawResult {
   readonly status: number;
   readonly headers: Headers;
   readonly data: unknown;
+}
+
+/** Mutable accumulator for the per-call transport options. */
+interface CallDraft {
+  query?: Record<string, QueryValue>;
+  body?: unknown;
+  signal?: AbortSignal;
 }
 
 /** Reject CR/LF and control characters that would split or smuggle a header. */
@@ -318,11 +352,6 @@ function abortError(): Error {
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
 }
-
-const scope = (subscriptionId: string, resourceGroupName: string): Record<string, string> => ({
-  subscriptionId,
-  resourceGroupName,
-});
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
@@ -373,24 +402,6 @@ export function redactSecrets(value: unknown): unknown {
   return value;
 }
 
-function parseBody(text: string, contentType: string, ok: boolean): unknown {
-  if (text.length === 0) return undefined;
-  if (!contentType.toLowerCase().includes("json")) return text;
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) throw new ApiError("Malformed JSON response", 200, text);
-    return text;
-  }
-}
-
-async function readBounded(response: Response, maxBytes: number): Promise<string> {
-  if (maxBytes <= 0) return "";
-  const raw = new Uint8Array(await response.arrayBuffer());
-  if (raw.byteLength > maxBytes) throw new Error("Response body exceeds size limit");
-  return new TextDecoder().decode(raw);
-}
-
 /** Reject userinfo, fragments and non-network protocols before any request is made. */
 function assertSafeBase(base: string): URL {
   let parsed: URL;
@@ -409,23 +420,66 @@ function assertSafeBase(base: string): URL {
   return parsed;
 }
 
+/** Normalized transport settings (short keys keep the bundle small). */
 interface Transport {
-  readonly token: string | undefined;
-  readonly tokenProvider: TokenProvider | undefined;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly timeoutMs: number;
-  readonly maxRetries: number;
-  readonly baseDelayMs: number;
-  readonly maxBytes: number;
-  readonly fetch: FetchLike;
+  readonly k: string | undefined;
+  readonly p: TokenProvider | undefined;
+  readonly h: Readonly<Record<string, string>>;
+  readonly to: number;
+  readonly r: number;
+  readonly d: number;
+  readonly m: number;
+  readonly f: FetchLike;
 }
+
+/** Decoded payload type of every table-driven operation. */
+interface OpResults {
+  listConnections: VirtualNetworkGatewayConnectionListResult;
+  deleteConnection: OperationOutcome;
+  getConnection: VirtualNetworkGatewayConnection;
+  updateConnectionTags: VirtualNetworkGatewayConnection;
+  createOrUpdateConnection: VirtualNetworkGatewayConnection;
+  getSharedKey: ConnectionSharedKey;
+  setSharedKey: ConnectionSharedKey;
+  resetSharedKey: OperationOutcome<ConnectionResetSharedKey>;
+  vpnDeviceConfigurationScript: string;
+  listLocalNetworkGateways: LocalNetworkGatewayListResult;
+  deleteLocalNetworkGateway: OperationOutcome;
+  getLocalNetworkGateway: LocalNetworkGateway;
+  updateLocalNetworkGatewayTags: LocalNetworkGateway;
+  createOrUpdateLocalNetworkGateway: LocalNetworkGateway;
+  listGateways: VirtualNetworkGatewayListResult;
+  deleteGateway: OperationOutcome;
+  getGateway: VirtualNetworkGateway;
+  updateGatewayTags: VirtualNetworkGateway;
+  createOrUpdateGateway: VirtualNetworkGateway;
+  listGatewayConnections: VirtualNetworkGatewayListConnectionsResult;
+  generateVpnClientPackage: OperationOutcome<string>;
+  generateVpnProfile: OperationOutcome<string>;
+  getAdvertisedRoutes: OperationOutcome<GatewayRouteListResult>;
+  getBgpPeerStatus: OperationOutcome<BgpPeerStatusListResult>;
+  getLearnedRoutes: OperationOutcome<GatewayRouteListResult>;
+  getVpnclientIpsecParameters: VpnClientIPsecParameters;
+  getVpnProfilePackageUrl: OperationOutcome<string>;
+  resetGateway: OperationOutcome<VirtualNetworkGateway>;
+  setVpnclientIpsecParameters: OperationOutcome<VpnClientIPsecParameters>;
+  supportedVpnDevices: string;
+}
+
+type OpName = keyof OpResults;
+
+/** One generated client method per table row: scope, then parameters, then request options. */
+type OpMethods = {
+  [K in OpName]: (subscriptionId: string, resourceGroupName: string, ...rest: unknown[]) => Promise<OpResults[K]>;
+};
+
+type Dispatch = (subscriptionId: string, resourceGroupName: string, ...rest: unknown[]) => Promise<unknown>;
 
 /**
  * Typed client for the Azure Virtual Network Gateway management API.
  *
- * @example
- * const client = new VirtualNetworkGatewayClient({ token: process.env.AZURE_TOKEN });
- * const gateways = await client.listGateways("sub-id", "rg1");
+ * Every operation is one row of {@link OPS} dispatched through a single
+ * request function, so the transport and its safety checks exist only once.
  */
 export class VirtualNetworkGatewayClient {
   readonly baseUrl: string;
@@ -437,27 +491,40 @@ export class VirtualNetworkGatewayClient {
     this.baseUrl = assertSafeBase(options.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.t = {
-      token: options.token,
-      tokenProvider: options.tokenProvider,
-      headers: options.headers ?? {},
-      timeoutMs: options.timeoutMs ?? 15_000,
-      maxRetries: options.maxRetries ?? 2,
-      baseDelayMs: options.baseDelayMs ?? 50,
-      maxBytes: options.maxResponseBytes ?? MAX_RESPONSE_BYTES,
-      fetch: options.fetch ?? globalThis.fetch,
+      k: options.token,
+      p: options.tokenProvider,
+      h: options.headers ?? {},
+      to: options.timeoutMs ?? 15_000,
+      r: options.maxRetries ?? 2,
+      d: options.baseDelayMs ?? 50,
+      m: options.maxResponseBytes ?? MAX_RESPONSE_BYTES,
+      f: options.fetch ?? globalThis.fetch,
     };
+    const methods = this as unknown as Record<string, Dispatch>;
+    for (const [method, path, , name, param, query, mode] of OPS) {
+      methods[name] = (subscriptionId, resourceGroupName, ...rest) => {
+        const params: Record<string, string> = { subscriptionId, resourceGroupName };
+        if (param !== undefined) params[param] = rest.shift() as string;
+        const call: CallDraft = {};
+        if (query) {
+          const value = rest.shift() as QueryValue;
+          if (value !== undefined && value !== null) call.query = { [query]: value };
+        }
+        if (mode !== undefined && (mode & BODY) !== 0) call.body = rest.shift();
+        const perCall = rest.shift() as RequestOptions | undefined;
+        if (perCall !== undefined) call.signal = perCall.signal;
+        return mode !== undefined && (mode & OUTCOME) !== 0
+          ? this.outcome(method, path, params, call)
+          : this.call(method, path, params, call);
+      };
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Endpoint path must be rooted and relative");
     if (UNSAFE_SEGMENT.test(path)) throw new Error("Path traversal segment rejected");
-    const base = assertSafeBase(this.baseUrl);
-    const url = new URL(`${base.origin}${path}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== base.origin) throw new Error("URL origin mismatch (SSRF blocked)");
+    const url = new URL(`${assertSafeBase(this.baseUrl).origin}${path}`);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (POLLUTING.has(key)) throw new Error("Prototype pollution key rejected");
       if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
@@ -473,11 +540,10 @@ export class VirtualNetworkGatewayClient {
    * (never cached) so the next caller retries instead of inheriting the error.
    */
   private async currentToken(): Promise<string | undefined> {
-    const provider = this.t.tokenProvider;
-    if (provider === undefined) return this.t.token;
+    if (this.t.p === undefined) return this.t.k;
     if (this.pendingToken === null) {
       this.pendingToken = Promise.resolve()
-        .then(() => provider())
+        .then(() => (this.t.p as TokenProvider)())
         .finally(() => {
           this.pendingToken = null;
         });
@@ -515,22 +581,21 @@ export class VirtualNetworkGatewayClient {
   }
 
   private async sendRaw(method: string, path: string, options: CallOptions): Promise<RawResult> {
-    const verb = method.toUpperCase();
-    if (!METHODS.has(verb)) throw new Error(`Unsupported HTTP method: ${method}`);
+    const t = this.t;
     const body = options.body;
-    if (body !== undefined) assertSafeValue(body, this.t.maxBytes);
+    if (body !== undefined) assertSafeValue(body, t.m);
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const callerSignal = options.signal;
     for (let attempt = 0; ; attempt += 1) {
       if (isAborted(callerSignal)) throw abortError();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.t.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), t.to);
       const forward = (): void => controller.abort();
       callerSignal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.t.headers)) {
+        for (const [key, value] of Object.entries(t.h)) {
           headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -539,188 +604,49 @@ export class VirtualNetworkGatewayClient {
         if (bearer !== undefined && bearer.length > 0) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
-        const response = await this.t.fetch(url, {
-          method: verb,
+        const response = await t.f(url, {
+          method,
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const text = await readBounded(response, this.t.maxBytes);
-        const parsed = parseBody(text, response.headers.get("Content-Type") ?? "", response.ok);
+        const raw = new Uint8Array(await response.arrayBuffer());
+        if (raw.byteLength > t.m) throw new Error("Response body exceeds size limit");
+        const text = new TextDecoder().decode(raw);
+        const contentType = (response.headers.get("Content-Type") ?? "").toLowerCase();
+        let parsed: unknown = text;
+        if (text.length === 0) parsed = undefined;
+        else if (contentType.includes("json")) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) throw new ApiError("Malformed JSON response", 200, text);
+          }
+        }
         if (response.ok) return { status: response.status, headers: response.headers, data: parsed };
-        if (RETRYABLE.has(response.status) && attempt < this.t.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < t.r) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : t.d * (attempt + 1)
+          );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, redactSecrets(parsed));
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, redactSecrets(parsed));
       } catch (error) {
         if (error instanceof ApiError) throw error;
         if (isAborted(callerSignal)) throw abortError();
-        if (attempt >= this.t.maxRetries) throw error;
-        await sleep(this.t.baseDelayMs * (attempt + 1));
+        if (attempt >= t.r) throw error;
+        await sleep(t.d * (attempt + 1));
       } finally {
         clearTimeout(timer);
         callerSignal?.removeEventListener("abort", forward);
       }
     }
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 2_000);
-    return this.t.baseDelayMs * (attempt + 1);
-  }
-
-  /** `GET .../connections` */
-  listConnections(s: string, r: string, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayConnectionListResult>("GET", P_CONNECTIONS, scope(s, r), { signal: o.signal });
-  }
-
-  /** `DELETE .../connections/{name}` */
-  deleteConnection(s: string, r: string, c: string, o: RequestOptions = {}) {
-    return this.outcome("DELETE", P_CONNECTION, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { signal: o.signal });
-  }
-
-  /** `GET .../connections/{name}` */
-  getConnection(s: string, r: string, c: string, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayConnection>("GET", P_CONNECTION, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { signal: o.signal });
-  }
-
-  /** `PATCH .../connections/{name}` */
-  updateConnectionTags(s: string, r: string, c: string, body: TagsObject, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayConnection>("PATCH", P_CONNECTION, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { body, signal: o.signal });
-  }
-
-  /** `PUT .../connections/{name}` */
-  createOrUpdateConnection(s: string, r: string, c: string, body: VirtualNetworkGatewayConnection, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayConnection>("PUT", P_CONNECTION, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { body, signal: o.signal });
-  }
-
-  /** `GET .../connections/{name}/sharedkey` */
-  getSharedKey(s: string, r: string, c: string, o: RequestOptions = {}) {
-    return this.call<ConnectionSharedKey>("GET", P_SHARED_KEY, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { signal: o.signal });
-  }
-
-  /** `PUT .../connections/{name}/sharedkey` */
-  setSharedKey(s: string, r: string, c: string, body: ConnectionSharedKey, o: RequestOptions = {}) {
-    return this.call<ConnectionSharedKey>("PUT", P_SHARED_KEY, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { body, signal: o.signal });
-  }
-
-  /** `POST .../connections/{name}/sharedkey/reset` */
-  resetSharedKey(s: string, r: string, c: string, body: ConnectionResetSharedKey, o: RequestOptions = {}) {
-    return this.outcome<ConnectionResetSharedKey>("POST", `${P_SHARED_KEY}/reset`, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { body, signal: o.signal });
-  }
-
-  /** `POST .../connections/{name}/vpndeviceconfigurationscript` */
-  vpnDeviceConfigurationScript(s: string, r: string, c: string, body: VpnDeviceScriptParameters, o: RequestOptions = {}) {
-    return this.call<string>("POST", `${P_CONNECTION}/vpndeviceconfigurationscript`, { ...scope(s, r), virtualNetworkGatewayConnectionName: c }, { body, signal: o.signal });
-  }
-
-  /** `GET .../localNetworkGateways` */
-  listLocalNetworkGateways(s: string, r: string, o: RequestOptions = {}) {
-    return this.call<LocalNetworkGatewayListResult>("GET", P_LOCAL_GATEWAYS, scope(s, r), { signal: o.signal });
-  }
-
-  /** `DELETE .../localNetworkGateways/{name}` */
-  deleteLocalNetworkGateway(s: string, r: string, l: string, o: RequestOptions = {}) {
-    return this.outcome("DELETE", P_LOCAL_GATEWAY, { ...scope(s, r), localNetworkGatewayName: l }, { signal: o.signal });
-  }
-
-  /** `GET .../localNetworkGateways/{name}` */
-  getLocalNetworkGateway(s: string, r: string, l: string, o: RequestOptions = {}) {
-    return this.call<LocalNetworkGateway>("GET", P_LOCAL_GATEWAY, { ...scope(s, r), localNetworkGatewayName: l }, { signal: o.signal });
-  }
-
-  /** `PATCH .../localNetworkGateways/{name}` */
-  updateLocalNetworkGatewayTags(s: string, r: string, l: string, body: TagsObject, o: RequestOptions = {}) {
-    return this.call<LocalNetworkGateway>("PATCH", P_LOCAL_GATEWAY, { ...scope(s, r), localNetworkGatewayName: l }, { body, signal: o.signal });
-  }
-
-  /** `PUT .../localNetworkGateways/{name}` */
-  createOrUpdateLocalNetworkGateway(s: string, r: string, l: string, body: LocalNetworkGateway, o: RequestOptions = {}) {
-    return this.call<LocalNetworkGateway>("PUT", P_LOCAL_GATEWAY, { ...scope(s, r), localNetworkGatewayName: l }, { body, signal: o.signal });
-  }
-
-  /** `GET .../virtualNetworkGateways` */
-  listGateways(s: string, r: string, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayListResult>("GET", P_GATEWAYS, scope(s, r), { signal: o.signal });
-  }
-
-  /** `DELETE .../virtualNetworkGateways/{name}` */
-  deleteGateway(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.outcome("DELETE", P_GATEWAY, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `GET .../virtualNetworkGateways/{name}` */
-  getGateway(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGateway>("GET", P_GATEWAY, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `PATCH .../virtualNetworkGateways/{name}` */
-  updateGatewayTags(s: string, r: string, g: string, body: TagsObject, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGateway>("PATCH", P_GATEWAY, { ...scope(s, r), virtualNetworkGatewayName: g }, { body, signal: o.signal });
-  }
-
-  /** `PUT .../virtualNetworkGateways/{name}` */
-  createOrUpdateGateway(s: string, r: string, g: string, body: VirtualNetworkGateway, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGateway>("PUT", P_GATEWAY, { ...scope(s, r), virtualNetworkGatewayName: g }, { body, signal: o.signal });
-  }
-
-  /** `GET .../virtualNetworkGateways/{name}/connections` */
-  listGatewayConnections(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.call<VirtualNetworkGatewayListConnectionsResult>("GET", `${P_GATEWAY}/connections`, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/generatevpnclientpackage` */
-  generateVpnClientPackage(s: string, r: string, g: string, body: VpnClientParameters, o: RequestOptions = {}) {
-    return this.outcome<string>("POST", `${P_GATEWAY}/generatevpnclientpackage`, { ...scope(s, r), virtualNetworkGatewayName: g }, { body, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/generatevpnprofile` */
-  generateVpnProfile(s: string, r: string, g: string, body: VpnClientParameters, o: RequestOptions = {}) {
-    return this.outcome<string>("POST", `${P_GATEWAY}/generatevpnprofile`, { ...scope(s, r), virtualNetworkGatewayName: g }, { body, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/getAdvertisedRoutes` */
-  getAdvertisedRoutes(s: string, r: string, g: string, peer: string, o: RequestOptions = {}) {
-    return this.outcome<GatewayRouteListResult>("POST", `${P_GATEWAY}/getAdvertisedRoutes`, { ...scope(s, r), virtualNetworkGatewayName: g }, { query: { peer }, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/getBgpPeerStatus` */
-  getBgpPeerStatus(s: string, r: string, g: string, peer?: string, o: RequestOptions = {}) {
-    return this.outcome<BgpPeerStatusListResult>("POST", `${P_GATEWAY}/getBgpPeerStatus`, { ...scope(s, r), virtualNetworkGatewayName: g }, { query: { peer }, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/getLearnedRoutes` */
-  getLearnedRoutes(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.outcome<GatewayRouteListResult>("POST", `${P_GATEWAY}/getLearnedRoutes`, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/getvpnclientipsecparameters` */
-  getVpnclientIpsecParameters(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.call<VpnClientIPsecParameters>("POST", `${P_GATEWAY}/getvpnclientipsecparameters`, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/getvpnprofilepackageurl` */
-  getVpnProfilePackageUrl(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.outcome<string>("POST", `${P_GATEWAY}/getvpnprofilepackageurl`, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/reset` */
-  resetGateway(s: string, r: string, g: string, gatewayVip?: string, o: RequestOptions = {}) {
-    return this.outcome<VirtualNetworkGateway>("POST", `${P_GATEWAY}/reset`, { ...scope(s, r), virtualNetworkGatewayName: g }, { query: { gatewayVip }, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/setvpnclientipsecparameters` */
-  setVpnclientIpsecParameters(s: string, r: string, g: string, body: VpnClientIPsecParameters, o: RequestOptions = {}) {
-    return this.outcome<VpnClientIPsecParameters>("POST", `${P_GATEWAY}/setvpnclientipsecparameters`, { ...scope(s, r), virtualNetworkGatewayName: g }, { body, signal: o.signal });
-  }
-
-  /** `POST .../virtualNetworkGateways/{name}/supportedvpndevices` */
-  supportedVpnDevices(s: string, r: string, g: string, o: RequestOptions = {}) {
-    return this.call<string>("POST", `${P_GATEWAY}/supportedvpndevices`, { ...scope(s, r), virtualNetworkGatewayName: g }, { signal: o.signal });
-  }
 }
+
+/** One typed method per operation row, generated from {@link OPS}. */
+export interface VirtualNetworkGatewayClient extends OpMethods {}
 
 /** Convenience factory mirroring `new VirtualNetworkGatewayClient(options)`. */
 export function createClient(options: ClientOptions = {}): VirtualNetworkGatewayClient {
