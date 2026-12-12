@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
-import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
+import { MCP_TOOLS, createMcpServer, createMcpTools, schemaFor } from "../src/mcp";
+import { ROWS, REGISTRY_PATH, paramNames, pathArgsOf } from "../src/table";
 
 interface Recorded {
   url: string;
@@ -61,6 +62,20 @@ describe("SDK endpoint manifest", () => {
     );
     expect(SDK_ENDPOINTS.every((e) => e.operationId.length > 0)).toBe(true);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test("table rows drive the manifest and the path helpers", () => {
+    expect(SDK_ENDPOINTS).toHaveLength(ROWS.length);
+    expect(ROWS.every((row) => typeof row.call === "string" && row.call.length > 0)).toBe(true);
+    expect(paramNames(REGISTRY_PATH)).toEqual(["subscriptionId", "resourceGroupName", "registryName"]);
+    expect(pathArgsOf(REGISTRY_PATH)).toEqual({
+      positional: ["resourceGroupName", "registryName"],
+      hasSubscription: true,
+    });
+    expect(pathArgsOf("/providers/Microsoft.ContainerRegistry/operations")).toEqual({
+      positional: [],
+      hasSubscription: false,
+    });
   });
 });
 
@@ -324,6 +339,20 @@ describe("OrchidClient", () => {
     await expect(client.getRegistry("rg", "..")).rejects.toThrow("Invalid path segment");
     await expect(client.getRegistry("rg", "")).rejects.toThrow("Invalid path segment");
   });
+
+  test("buildUrl blocks cross-origin paths and drops empty query values", () => {
+    const client = new OrchidClient({ baseUrl: "https://management.azure.com/" });
+    const url = client.buildUrl("/providers/Microsoft.ContainerRegistry/registries", {
+      "api-version": "2017-10-01",
+      empty: "",
+      missing: undefined,
+      count: 2,
+    });
+    expect(url.toString()).toBe(
+      "https://management.azure.com/providers/Microsoft.ContainerRegistry/registries?api-version=2017-10-01&count=2"
+    );
+    expect(() => client.buildUrl("//evil.test/steal")).toThrow("URL origin mismatch");
+  });
 });
 
 describe("MCP server", () => {
@@ -336,6 +365,19 @@ describe("MCP server", () => {
       expect(typeof tool.handler).toBe("function");
       expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
     }
+  });
+
+  test("schemas are generated from each row's path and body fields", () => {
+    const get = ROWS.find((row) => row.operationId === "Registries_Get");
+    const create = ROWS.find((row) => row.operationId === "Registries_Create");
+    if (!get || !create) {
+      throw new Error("rows missing");
+    }
+    expect(schemaFor(get).safeParse({ resourceGroupName: "rg", registryName: "myRegistry" }).success).toBe(true);
+    expect(schemaFor(get).safeParse({ resourceGroupName: "rg", registryName: "a" }).success).toBe(false);
+    expect(
+      schemaFor(create).safeParse({ resourceGroupName: "rg", registryName: "myRegistry", location: "westus" }).success
+    ).toBe(false);
   });
 
   test("registries_list handler executes the SDK call", async () => {
