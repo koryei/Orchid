@@ -36,6 +36,86 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-openstates.org-2021.11.12-openapi";
 const SERVER_VERSION = "2021.11.12";
 
+/** Keys that would let a payload rewrite object prototypes. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_INPUT_DEPTH = 8;
+const MAX_INPUT_NODES = 5_000;
+const MAX_INPUT_TEXT = 4_096;
+const MAX_INPUT_ARRAY = 200;
+const MAX_QUERY_TEXT = 512;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Raised when an MCP payload is structurally hostile (too deep, too big, polluting). */
+export class UnsafeInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeInputError";
+  }
+}
+
+/**
+ * Walk an untrusted payload before schema validation: reject prototype-polluting
+ * keys, exotic prototypes, control characters, oversized strings and deep nesting.
+ */
+export function assertSafeInput(value: unknown, depth = 0, budget = { nodes: 0 }): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new UnsafeInputError("Input nesting is too deep");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_INPUT_NODES) {
+    throw new UnsafeInputError("Input is too large");
+  }
+  if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_INPUT_TEXT) {
+      throw new UnsafeInputError("Input string is too long");
+    }
+    if (CONTROL_CHARS.test(value)) {
+      throw new UnsafeInputError("Input string contains control characters");
+    }
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_INPUT_ARRAY) {
+      throw new UnsafeInputError("Input array is too long");
+    }
+    for (const item of value) {
+      assertSafeInput(item, depth + 1, budget);
+    }
+    return;
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const proto = Object.getPrototypeOf(record) as unknown;
+    if (proto !== Object.prototype && proto !== null) {
+      throw new UnsafeInputError("Input object has an unexpected prototype");
+    }
+    for (const key of Object.keys(record)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new UnsafeInputError(`Forbidden input key: ${key}`);
+      }
+      assertSafeInput(record[key], depth + 1, budget);
+    }
+    return;
+  }
+  throw new UnsafeInputError("Unsupported input type");
+}
+
+/** A bounded, control-character-free string. */
+const printable = (label: string, max: number): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]*$/, `${label} must not contain control characters`);
+
+const shortText = (label: string): z.ZodString => printable(label, MAX_QUERY_TEXT);
+
 /**
  * Identifier segment shared by path parameters.
  * Jurisdiction names contain spaces and OCD IDs contain slashes, so both are allowed.
@@ -60,9 +140,11 @@ const ocdId = (label: string, prefix: string): z.ZodTypeAny =>
     .refine((value) => !value.includes(".."), `${label} must not contain path traversal`)
     .describe(`${label} (example: ${prefix}12345678-0000-1111-2222-333344445555)`);
 
-const apikey = z.string().min(1).optional().describe("API key as a query parameter.");
+const apikey = shortText("apikey").optional().describe("API key as a query parameter.");
 const page = z.number().int().min(1).optional().describe("Page number, starting at 1.");
 const perPage = z.number().int().min(1).max(200).optional().describe("Results per page.");
+const idList = (label: string): z.ZodTypeAny =>
+  z.array(printable(label, 255)).max(50).optional().describe(label);
 
 const billInclude = z
   .array(
@@ -79,26 +161,31 @@ const billInclude = z
       "related_bills",
     ])
   )
+  .max(20)
   .optional()
   .describe("Additional bill information to embed in the response.");
 
 const committeeInclude = z
   .array(z.enum(["memberships", "links", "sources"]))
+  .max(10)
   .optional()
   .describe("Additional committee information to embed in the response.");
 
 const eventInclude = z
   .array(z.enum(["links", "sources", "media", "documents", "participants", "agenda"]))
+  .max(10)
   .optional()
   .describe("Additional event information to embed in the response.");
 
 const jurisdictionInclude = z
   .array(z.enum(["organizations", "legislative_sessions", "latest_runs"]))
+  .max(10)
   .optional()
   .describe("Additional jurisdiction information to embed in the response.");
 
 const personInclude = z
   .array(z.enum(["other_names", "other_identifiers", "links", "sources", "offices"]))
+  .max(10)
   .optional()
   .describe("Additional person information to embed in the response.");
 
@@ -106,15 +193,15 @@ const emptySchema = z.object({}).strict();
 
 const billsSearchSchema = z
   .object({
-    jurisdiction: z.string().min(1).optional().describe("Jurisdiction name or ID."),
-    session: z.string().min(1).optional().describe("Legislative session identifier."),
-    chamber: z.string().min(1).optional().describe("Chamber of origination."),
-    identifier: z.array(z.string().min(1)).optional().describe("Bill identifiers to match."),
-    classification: z.string().min(1).optional().describe("Bill classification, e.g. bill."),
-    subject: z.array(z.string().min(1)).optional().describe("Subjects to match."),
-    updated_since: z.string().min(1).optional().describe("Only bills updated since this date."),
-    created_since: z.string().min(1).optional().describe("Only bills created since this date."),
-    action_since: z.string().min(1).optional().describe("Only bills with an action since this date."),
+    jurisdiction: shortText("jurisdiction").optional().describe("Jurisdiction name or ID."),
+    session: shortText("session").optional().describe("Legislative session identifier."),
+    chamber: shortText("chamber").optional().describe("Chamber of origination."),
+    identifier: idList("Bill identifiers to match."),
+    classification: shortText("classification").optional().describe("Bill classification, e.g. bill."),
+    subject: idList("Subjects to match."),
+    updated_since: shortText("updated_since").optional().describe("Only bills updated since this date."),
+    created_since: shortText("created_since").optional().describe("Only bills created since this date."),
+    action_since: shortText("action_since").optional().describe("Only bills with an action since this date."),
     sort: z
       .enum([
         "updated_asc",
@@ -126,9 +213,11 @@ const billsSearchSchema = z
       ])
       .optional()
       .describe("Sort order for results."),
-    sponsor: z.string().min(1).optional().describe("Sponsor name or person ID."),
-    sponsor_classification: z.string().min(1).optional().describe("Sponsorship classification."),
-    q: z.string().min(1).optional().describe("Full text search term."),
+    sponsor: shortText("sponsor").optional().describe("Sponsor name or person ID."),
+    sponsor_classification: shortText("sponsor_classification")
+      .optional()
+      .describe("Sponsorship classification."),
+    q: shortText("q").optional().describe("Full text search term."),
     include: billInclude,
     page,
     per_page: perPage,
@@ -153,12 +242,12 @@ const billSchema = z
 
 const committeesSchema = z
   .object({
-    jurisdiction: z.string().min(1).optional().describe("Jurisdiction name or ID."),
+    jurisdiction: shortText("jurisdiction").optional().describe("Jurisdiction name or ID."),
     classification: z
       .enum(["committee", "subcommittee"])
       .optional()
       .describe("Committee classification."),
-    parent: z.string().min(1).optional().describe("ocd-organization ID of the parent committee."),
+    parent: shortText("parent").optional().describe("ocd-organization ID of the parent committee."),
     chamber: z
       .enum(["legislature", "executive", "lower", "upper", "government"])
       .optional()
@@ -180,10 +269,10 @@ const committeeSchema = z
 
 const eventsSchema = z
   .object({
-    jurisdiction: z.string().min(1).optional().describe("Jurisdiction name or ID."),
+    jurisdiction: shortText("jurisdiction").optional().describe("Jurisdiction name or ID."),
     deleted: z.boolean().optional().describe("Include events marked as deleted."),
-    before: z.string().min(1).optional().describe("Only events starting before this datetime."),
-    after: z.string().min(1).optional().describe("Only events starting after this datetime."),
+    before: shortText("before").optional().describe("Only events starting before this datetime."),
+    after: shortText("after").optional().describe("Only events starting after this datetime."),
     require_bills: z.boolean().optional().describe("Only events with associated bills."),
     include: eventInclude,
     page,
@@ -219,14 +308,14 @@ const jurisdictionSchema = z
 
 const peopleSchema = z
   .object({
-    jurisdiction: z.string().min(1).optional().describe("Jurisdiction name or ID."),
-    name: z.string().min(1).optional().describe("Case-insensitive name match."),
-    id: z.array(z.string().min(1)).optional().describe("Person IDs to match."),
+    jurisdiction: shortText("jurisdiction").optional().describe("Jurisdiction name or ID."),
+    name: shortText("name").optional().describe("Case-insensitive name match."),
+    id: idList("Person IDs to match."),
     org_classification: z
       .enum(["legislature", "executive", "lower", "upper", "government"])
       .optional()
       .describe("Current role classification."),
-    district: z.string().min(1).optional().describe("District name."),
+    district: shortText("district").optional().describe("District name."),
     include: personInclude,
     page,
     per_page: perPage,
@@ -236,8 +325,8 @@ const peopleSchema = z
 
 const peopleGeoSchema = z
   .object({
-    lat: z.number().min(-90).max(90).describe("Latitude of the point."),
-    lng: z.number().min(-180).max(180).describe("Longitude of the point."),
+    lat: z.number().finite().min(-90).max(90).describe("Latitude of the point."),
+    lng: z.number().finite().min(-180).max(180).describe("Longitude of the point."),
     include: personInclude,
     apikey,
   })
@@ -264,6 +353,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);

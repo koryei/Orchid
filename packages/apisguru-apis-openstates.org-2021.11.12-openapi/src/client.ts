@@ -62,6 +62,9 @@ export type QueryParams = Readonly<Record<string, QueryValue>>;
 /** Value accepted as a path parameter. */
 export type PathValue = string | number;
 
+/** Provider for a rotating API key; resolved at most once per in-flight request. */
+export type ApiKeyProvider = () => string | Promise<string>;
+
 /** Enumerations published by the OpenAPI document. */
 export type BillInclude =
   | "sponsorships"
@@ -586,12 +589,16 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** API key sent as the `x-api-key` header. */
   apiKey?: string;
+  /** Rotating API key source, resolved at most once per in-flight request. */
+  apiKeyProvider?: ApiKeyProvider;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Hard cap on a response body in bytes (default 5 MiB). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -615,14 +622,27 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://v3.openstates.org";
+const DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const SEGMENT_SAFE = /[A-Za-z0-9\-._~!$&'()*+,;=:@]/;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PATH_SEGMENT = 512;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Reject header values containing CR, LF, NUL or other control characters. */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
+  return value.trim();
+}
+
+/** Reject header names that are not RFC 7230 tokens (blocks CRLF smuggling). */
+export function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function encodeSegment(part: string): string {
@@ -633,31 +653,58 @@ function encodeSegment(part: string): string {
   return out;
 }
 
-function sanitizePathParam(value: PathValue): string {
+/** Reject traversal, encoded separators, control characters and empty segments. */
+export function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.startsWith("/") || raw.includes("..") || raw.includes("\\") || /[\u0000-\u001f]/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length > MAX_PATH_SEGMENT) {
+    throw new Error("Path parameter too long");
   }
-  if (/%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (
+    raw.startsWith("/") ||
+    raw.includes("..") ||
+    raw.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(raw)
+  ) {
+    throw new Error("Unsafe path parameter");
   }
-  return raw.split("/").map(encodeSegment).join("/");
+  if (/%2e|%2f|%5c|%00|%25/i.test(raw)) {
+    throw new Error("Unsafe path parameter");
+  }
+  const parts = raw.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    throw new Error("Unsafe path parameter");
+  }
+  return parts.map(encodeSegment).join("/");
 }
 
-function appendQuery(url: URL, query: object): void {
+function sanitizeQueryValue(value: string | number | boolean): string {
+  const text = String(value);
+  if (/[\r\n\u0000]/.test(text)) {
+    throw new Error("Invalid control character in query value");
+  }
+  return text;
+}
+
+/** Append a query bag, dropping prototype-polluting keys and unsafe values. */
+export function appendQuery(url: URL, query: object): void {
   for (const [key, value] of Object.entries(query as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key) || /[\r\n\u0000]/.test(key)) {
+      continue;
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
-        url.searchParams.append(key, String(item));
+        if (typeof item === "string" || typeof item === "number") {
+          url.searchParams.append(key, sanitizeQueryValue(item));
+        }
       }
-    } else {
-      url.searchParams.set(key, String(value));
+    } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      url.searchParams.set(key, sanitizeQueryValue(value));
     }
   }
 }
@@ -676,10 +723,18 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
     return text;
   }
+}
+
+/** Strip any secret-looking value from a message before it is surfaced. */
+function redact(message: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length < 4) {
+    return message;
+  }
+  return message.split(secret).join("[redacted]");
 }
 
 /**
@@ -693,18 +748,23 @@ export class OpenStatesClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly apiKey: string | undefined;
+  private readonly apiKeyProvider: ApiKeyProvider | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private inFlightKey: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.headers = options.headers ?? {};
     this.apiKey = options.apiKey;
+    this.apiKeyProvider = options.apiKeyProvider;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -714,8 +774,13 @@ export class OpenStatesClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = Object.prototype.hasOwnProperty.call(pathParams, key)
+        ? pathParams[key]
+        : undefined;
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -726,6 +791,9 @@ export class OpenStatesClient {
     const url = new URL(`${base.origin}${basePath}${relative}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.pathname !== `${basePath}${relative}`) {
+      throw new Error("Path normalization escaped the endpoint (SSRF blocked)");
     }
     if (query !== undefined) {
       appendQuery(url, query);
@@ -747,7 +815,9 @@ export class OpenStatesClient {
     query: BillDetailQuery = {},
     options: RequestOptions = {}
   ): Promise<Bill> {
-    const uuid = openstatesBillId.replace(/^ocd-bill\//, "");
+    const uuid = openstatesBillId.startsWith("ocd-bill/")
+      ? openstatesBillId.slice("ocd-bill/".length)
+      : openstatesBillId;
     return this.request<Bill>(
       "GET",
       "/bills/ocd-bill/{openstates_bill_id}",
@@ -849,6 +919,30 @@ export class OpenStatesClient {
     return this.request<PersonList>("GET", "/people.geo", {}, query, options);
   }
 
+  /**
+   * Resolve the API key once per in-flight request so concurrent calls share a
+   * single refresh instead of racing (and re-issuing) one each.
+   */
+  async resolveApiKey(): Promise<string | undefined> {
+    const provider = this.apiKeyProvider;
+    if (provider === undefined) {
+      return this.apiKey;
+    }
+    if (this.inFlightKey === null) {
+      const pending: Promise<string | undefined> = Promise.resolve()
+        .then(() => provider())
+        .then((value) => (typeof value === "string" ? value : this.apiKey))
+        .catch(() => {
+          throw new Error("Failed to resolve the API key");
+        })
+        .finally(() => {
+          this.inFlightKey = null;
+        });
+      this.inFlightKey = pending;
+    }
+    return this.inFlightKey;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -858,6 +952,7 @@ export class OpenStatesClient {
     parseAs: "json" | "text" = "json"
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    const apiKey = await this.resolveApiKey();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -868,15 +963,15 @@ export class OpenStatesClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
-        if (this.apiKey !== undefined) {
-          headers.set("x-api-key", sanitizeHeaderValue(this.apiKey));
+        if (apiKey !== undefined && apiKey !== "") {
+          headers.set("x-api-key", sanitizeHeaderValue(apiKey));
         }
         headers.set("Accept", parseAs === "json" ? "application/json" : "text/plain");
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
+        const text = await this.readBody(response);
         const parsed = parseAs === "text" && response.ok ? text : parseBody(text, response.ok);
 
         if (response.ok) {
@@ -886,7 +981,11 @@ export class OpenStatesClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, apiKey),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -907,6 +1006,14 @@ export class OpenStatesClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private async readBody(response: Response): Promise<string> {
+    const text = await response.text();
+    if (text.length > this.maxResponseBytes) {
+      throw new ApiError("Response body exceeds the configured limit", response.status, undefined);
+    }
+    return text;
   }
 
   private retryDelay(response: Response, attempt: number): number {
