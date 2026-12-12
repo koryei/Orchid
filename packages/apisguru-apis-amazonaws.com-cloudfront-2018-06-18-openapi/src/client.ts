@@ -1,10 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the Amazon CloudFront API (2018-06-18).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests are REST calls against
- * `https://cloudfront.amazonaws.com`, signed with AWS Signature V4 (the
- * `Authorization` header is supplied by the caller).
+ * Every operation lives in one compact table (`TABLE`); `SDK_ENDPOINTS`, the
+ * client methods and the MCP tools are all derived from it, so the SDK, the
+ * MCP server and the OpenAPI document can never drift apart. Only web
+ * standards are used: fetch, URL, URLSearchParams, Headers, AbortController.
  */
 import {
   SingleFlight,
@@ -75,210 +75,76 @@ export class CloudFrontApiError extends Error {
 /** Default API host: the general CloudFront multi-region endpoint. */
 export const DEFAULT_BASE_URL = "https://cloudfront.amazonaws.com";
 
+const V = "/2018-06-18/";
+const S = "2018_06_18";
+
+/**
+ * One line per operation: `METHOD path-suffix methodName argumentTokens`.
+ *
+ * The version prefix, the operation id suffix and the client method name are
+ * all derived from these columns. Argument tokens, in call order: `b` request
+ * body, `q` page query, `m` If-Match header, `o` request options, `I`/`D`/`W`
+ * the Id, DistributionId and WebACLId path parameters, `R` the tagging
+ * resource, `T`/`U` the Tag/Untag operation and `t` the `WithTags` flag (the
+ * last three take no argument).
+ */
+const TABLE = `POST origin-access-identity/cloudfront createCloudFrontOriginAccessIdentity bo
+GET origin-access-identity/cloudfront listCloudFrontOriginAccessIdentities qo
+POST distribution createDistribution bo
+GET distribution listDistributions qo
+POST distribution#WithTags createDistributionWithTags tbo
+POST field-level-encryption createFieldLevelEncryptionConfig bo
+GET field-level-encryption listFieldLevelEncryptionConfigs qo
+POST field-level-encryption-profile createFieldLevelEncryptionProfile bo
+GET field-level-encryption-profile listFieldLevelEncryptionProfiles qo
+POST distribution/{DistributionId}/invalidation createInvalidation Dbo
+GET distribution/{DistributionId}/invalidation listInvalidations Dqo
+POST public-key createPublicKey bo
+GET public-key listPublicKeys qo
+POST streaming-distribution createStreamingDistribution bo
+GET streaming-distribution listStreamingDistributions qo
+POST streaming-distribution#WithTags createStreamingDistributionWithTags tbo
+DELETE origin-access-identity/cloudfront/{Id} deleteCloudFrontOriginAccessIdentity Imo
+GET origin-access-identity/cloudfront/{Id} getCloudFrontOriginAccessIdentity Io
+DELETE distribution/{Id} deleteDistribution Imo
+GET distribution/{Id} getDistribution Io
+DELETE field-level-encryption/{Id} deleteFieldLevelEncryptionConfig Imo
+GET field-level-encryption/{Id} getFieldLevelEncryption Io
+DELETE field-level-encryption-profile/{Id} deleteFieldLevelEncryptionProfile Imo
+GET field-level-encryption-profile/{Id} getFieldLevelEncryptionProfile Io
+DELETE public-key/{Id} deletePublicKey Imo
+GET public-key/{Id} getPublicKey Io
+DELETE streaming-distribution/{Id} deleteStreamingDistribution Imo
+GET streaming-distribution/{Id} getStreamingDistribution Io
+GET origin-access-identity/cloudfront/{Id}/config getCloudFrontOriginAccessIdentityConfig Io
+PUT origin-access-identity/cloudfront/{Id}/config updateCloudFrontOriginAccessIdentity Ibmo
+GET distribution/{Id}/config getDistributionConfig Io
+PUT distribution/{Id}/config updateDistribution Ibmo
+GET field-level-encryption/{Id}/config getFieldLevelEncryptionConfig Io
+PUT field-level-encryption/{Id}/config updateFieldLevelEncryptionConfig Ibmo
+GET field-level-encryption-profile/{Id}/config getFieldLevelEncryptionProfileConfig Io
+PUT field-level-encryption-profile/{Id}/config updateFieldLevelEncryptionProfile Ibmo
+GET distribution/{DistributionId}/invalidation/{Id} getInvalidation DIo
+GET public-key/{Id}/config getPublicKeyConfig Io
+PUT public-key/{Id}/config updatePublicKey Ibmo
+GET streaming-distribution/{Id}/config getStreamingDistributionConfig Io
+PUT streaming-distribution/{Id}/config updateStreamingDistribution Ibmo
+GET distributionsByWebACLId/{WebACLId} listDistributionsByWebACLId Wqo
+GET tagging#Resource listTagsForResource Ro
+POST tagging#Operation=Tag&Resource tagResource RbTo
+POST tagging#Operation=Untag&Resource untagResource RbUo`.split("\n");
+
+/** The table split into columns: method, path suffix, method name, tokens. */
+const ROWS = TABLE.map((row) => row.split(" "));
+
+const operationId = (name: string): string => name[0]!.toUpperCase() + name.slice(1) + S;
+
 /** Every (method, path) pair defined by the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/2018-06-18/origin-access-identity/cloudfront",
-    operationId: "CreateCloudFrontOriginAccessIdentity2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/origin-access-identity/cloudfront",
-    operationId: "ListCloudFrontOriginAccessIdentities2018_06_18",
-  },
-  { method: "POST", path: "/2018-06-18/distribution", operationId: "CreateDistribution2018_06_18" },
-  { method: "GET", path: "/2018-06-18/distribution", operationId: "ListDistributions2018_06_18" },
-  {
-    method: "POST",
-    path: "/2018-06-18/distribution#WithTags",
-    operationId: "CreateDistributionWithTags2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/field-level-encryption",
-    operationId: "CreateFieldLevelEncryptionConfig2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption",
-    operationId: "ListFieldLevelEncryptionConfigs2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/field-level-encryption-profile",
-    operationId: "CreateFieldLevelEncryptionProfile2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption-profile",
-    operationId: "ListFieldLevelEncryptionProfiles2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/distribution/{DistributionId}/invalidation",
-    operationId: "CreateInvalidation2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/distribution/{DistributionId}/invalidation",
-    operationId: "ListInvalidations2018_06_18",
-  },
-  { method: "POST", path: "/2018-06-18/public-key", operationId: "CreatePublicKey2018_06_18" },
-  { method: "GET", path: "/2018-06-18/public-key", operationId: "ListPublicKeys2018_06_18" },
-  {
-    method: "POST",
-    path: "/2018-06-18/streaming-distribution",
-    operationId: "CreateStreamingDistribution2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/streaming-distribution",
-    operationId: "ListStreamingDistributions2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/streaming-distribution#WithTags",
-    operationId: "CreateStreamingDistributionWithTags2018_06_18",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/origin-access-identity/cloudfront/{Id}",
-    operationId: "DeleteCloudFrontOriginAccessIdentity2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/origin-access-identity/cloudfront/{Id}",
-    operationId: "GetCloudFrontOriginAccessIdentity2018_06_18",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/distribution/{Id}",
-    operationId: "DeleteDistribution2018_06_18",
-  },
-  { method: "GET", path: "/2018-06-18/distribution/{Id}", operationId: "GetDistribution2018_06_18" },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/field-level-encryption/{Id}",
-    operationId: "DeleteFieldLevelEncryptionConfig2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption/{Id}",
-    operationId: "GetFieldLevelEncryption2018_06_18",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/field-level-encryption-profile/{Id}",
-    operationId: "DeleteFieldLevelEncryptionProfile2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption-profile/{Id}",
-    operationId: "GetFieldLevelEncryptionProfile2018_06_18",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/public-key/{Id}",
-    operationId: "DeletePublicKey2018_06_18",
-  },
-  { method: "GET", path: "/2018-06-18/public-key/{Id}", operationId: "GetPublicKey2018_06_18" },
-  {
-    method: "DELETE",
-    path: "/2018-06-18/streaming-distribution/{Id}",
-    operationId: "DeleteStreamingDistribution2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/streaming-distribution/{Id}",
-    operationId: "GetStreamingDistribution2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/origin-access-identity/cloudfront/{Id}/config",
-    operationId: "GetCloudFrontOriginAccessIdentityConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/origin-access-identity/cloudfront/{Id}/config",
-    operationId: "UpdateCloudFrontOriginAccessIdentity2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/distribution/{Id}/config",
-    operationId: "GetDistributionConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/distribution/{Id}/config",
-    operationId: "UpdateDistribution2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption/{Id}/config",
-    operationId: "GetFieldLevelEncryptionConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/field-level-encryption/{Id}/config",
-    operationId: "UpdateFieldLevelEncryptionConfig2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/field-level-encryption-profile/{Id}/config",
-    operationId: "GetFieldLevelEncryptionProfileConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/field-level-encryption-profile/{Id}/config",
-    operationId: "UpdateFieldLevelEncryptionProfile2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/distribution/{DistributionId}/invalidation/{Id}",
-    operationId: "GetInvalidation2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/public-key/{Id}/config",
-    operationId: "GetPublicKeyConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/public-key/{Id}/config",
-    operationId: "UpdatePublicKey2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/streaming-distribution/{Id}/config",
-    operationId: "GetStreamingDistributionConfig2018_06_18",
-  },
-  {
-    method: "PUT",
-    path: "/2018-06-18/streaming-distribution/{Id}/config",
-    operationId: "UpdateStreamingDistribution2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/distributionsByWebACLId/{WebACLId}",
-    operationId: "ListDistributionsByWebACLId2018_06_18",
-  },
-  {
-    method: "GET",
-    path: "/2018-06-18/tagging#Resource",
-    operationId: "ListTagsForResource2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/tagging#Operation=Tag&Resource",
-    operationId: "TagResource2018_06_18",
-  },
-  {
-    method: "POST",
-    path: "/2018-06-18/tagging#Operation=Untag&Resource",
-    operationId: "UntagResource2018_06_18",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => ({
+  method: row[0]!,
+  path: V + row[1]!,
+  operationId: operationId(row[2]!),
+}));
 
 /** One entry of {@link SDK_ENDPOINTS}. */
 export type SdkEndpoint = EndpointSpec;
@@ -288,13 +154,10 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
  *
- * Values are validated first: dot segments, encoded traversal, backslashes and
- * control characters are refused.
- *
  * @throws Error when a placeholder has no matching value or the value is hostile.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
+  return template.replace(TEMPLATE_PARAM, (_m, key: string) => {
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -305,7 +168,7 @@ export function fillPath(template: string, params: Record<string, string>): stri
 
 /**
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
- * empty values are dropped, arrays are repeated, and booleans are stringified.
+ * empty values are dropped, arrays are repeated, booleans are stringified.
  *
  * @throws Error on prototype-pollution keys, nested objects or malformed names.
  */
@@ -337,14 +200,12 @@ export function appendQuery(path: string, params: QueryParams): string {
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
- * userinfo or backslash-smuggled paths that would escape the base origin
- * (SSRF guard).
+ * userinfo or backslash-smuggled paths that would escape the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
@@ -361,6 +222,22 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return url.toString();
 }
 
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function backoff(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 2000);
+  }
+  return 50 * (attempt + 1);
+}
+
 function withIfMatch(ifMatch: string | undefined, options?: RequestOptions): RequestOptions | undefined {
   if (ifMatch === undefined) {
     return options;
@@ -369,41 +246,112 @@ function withIfMatch(ifMatch: string | undefined, options?: RequestOptions): Req
   return { ...options, headers: { ...options?.headers, "If-Match": ifMatch } };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+/** Public surface of {@link CloudFrontClient}: one method per operation. */
+export interface CloudFrontClient {
+  createCloudFrontOriginAccessIdentity(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listCloudFrontOriginAccessIdentities(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createDistribution(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listDistributions(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createDistributionWithTags(body: RequestBody, o?: RequestOptions): Promise<string>;
+  createFieldLevelEncryptionConfig(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listFieldLevelEncryptionConfigs(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createFieldLevelEncryptionProfile(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listFieldLevelEncryptionProfiles(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createInvalidation(distributionId: string, body: RequestBody, o?: RequestOptions): Promise<string>;
+  listInvalidations(distributionId: string, q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createPublicKey(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listPublicKeys(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createStreamingDistribution(body: RequestBody, o?: RequestOptions): Promise<string>;
+  listStreamingDistributions(q?: PageQuery, o?: RequestOptions): Promise<string>;
+  createStreamingDistributionWithTags(body: RequestBody, o?: RequestOptions): Promise<string>;
+  deleteCloudFrontOriginAccessIdentity(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getCloudFrontOriginAccessIdentity(id: string, o?: RequestOptions): Promise<string>;
+  deleteDistribution(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getDistribution(id: string, o?: RequestOptions): Promise<string>;
+  deleteFieldLevelEncryptionConfig(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getFieldLevelEncryption(id: string, o?: RequestOptions): Promise<string>;
+  deleteFieldLevelEncryptionProfile(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getFieldLevelEncryptionProfile(id: string, o?: RequestOptions): Promise<string>;
+  deletePublicKey(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getPublicKey(id: string, o?: RequestOptions): Promise<string>;
+  deleteStreamingDistribution(id: string, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getStreamingDistribution(id: string, o?: RequestOptions): Promise<string>;
+  getCloudFrontOriginAccessIdentityConfig(id: string, o?: RequestOptions): Promise<string>;
+  updateCloudFrontOriginAccessIdentity(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getDistributionConfig(id: string, o?: RequestOptions): Promise<string>;
+  updateDistribution(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getFieldLevelEncryptionConfig(id: string, o?: RequestOptions): Promise<string>;
+  updateFieldLevelEncryptionConfig(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getFieldLevelEncryptionProfileConfig(id: string, o?: RequestOptions): Promise<string>;
+  updateFieldLevelEncryptionProfile(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getInvalidation(distributionId: string, id: string, o?: RequestOptions): Promise<string>;
+  getPublicKeyConfig(id: string, o?: RequestOptions): Promise<string>;
+  updatePublicKey(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  getStreamingDistributionConfig(id: string, o?: RequestOptions): Promise<string>;
+  updateStreamingDistribution(id: string, body: RequestBody, ifMatch?: string, o?: RequestOptions): Promise<string>;
+  listDistributionsByWebACLId(webACLId: string, q?: PageQuery, o?: RequestOptions): Promise<string>;
+  listTagsForResource(resource: string, o?: RequestOptions): Promise<string>;
+  tagResource(resource: string, body: RequestBody, o?: RequestOptions): Promise<string>;
+  untagResource(resource: string, body: RequestBody, o?: RequestOptions): Promise<string>;
 }
 
 /**
  * Client for the Amazon CloudFront API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff, credential
- * refresh and redaction) live in one place so each endpoint method stays a
- * thin, typed wrapper.
+ * refresh and redaction) live in one place; the per-operation methods are
+ * generated from {@link TABLE} and stay thin wrappers around {@link send}.
  */
 export class CloudFrontClient {
-  private readonly baseUrl: string;
+  private readonly base: string;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
   private readonly tokenProvider: (() => Promise<string> | string) | undefined;
-  private readonly refreshFlight = new SingleFlight();
+  private readonly flight = new SingleFlight();
+
+  static {
+    const proto = CloudFrontClient.prototype as unknown as Record<
+      string,
+      (...args: unknown[]) => Promise<string>
+    >;
+    ROWS.forEach((row, index) => {
+      const tokens = row[3] ?? "";
+      proto[row[2]!] = function (this: CloudFrontClient, ...args: unknown[]): Promise<string> {
+        const params: Record<string, string> = {};
+        let body: RequestBody | undefined;
+        let query: QueryParams | undefined;
+        let options: RequestOptions | undefined;
+        let ifMatch: string | undefined;
+        let arg = 0;
+        for (const token of tokens) {
+          if (token === "t") {
+            query = { WithTags: true };
+            continue;
+          }
+          if (token === "T" || token === "U") {
+            (query ??= {}).Operation = token === "T" ? "Tag" : "Untag";
+            continue;
+          }
+          const value = args[arg++];
+          if (token === "b") body = value as RequestBody;
+          else if (token === "q") query = value as QueryParams;
+          else if (token === "m") ifMatch = value as string;
+          else if (token === "o") options = value as RequestOptions;
+          else if (token === "I") params.Id = value as string;
+          else if (token === "D") params.DistributionId = value as string;
+          else if (token === "W") params.WebACLId = value as string;
+          else if (token === "R") (query ??= {}).Resource = value as string;
+        }
+        return this.send(index, params, body, query, withIfMatch(ifMatch, options));
+      };
+    });
+  }
 
   constructor(config: CloudFrontClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.base = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "text/xml", ...config.headers };
     for (const [name, value] of Object.entries(this.defaultHeaders)) {
       assertSafeHeader(name, value);
@@ -417,7 +365,7 @@ export class CloudFrontClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
+    return resolveSameOrigin(this.base, path);
   }
 
   private async authHeader(): Promise<Record<string, string>> {
@@ -425,7 +373,7 @@ export class CloudFrontClient {
     if (provider === undefined) {
       return {};
     }
-    const token = await this.refreshFlight.run(async () => String(await provider()));
+    const token = await this.flight.run(async () => String(await provider()));
     assertSafeHeader("Authorization", `Bearer ${token}`);
     return { Authorization: `Bearer ${token}` };
   }
@@ -438,17 +386,18 @@ export class CloudFrontClient {
   ): Promise<string> {
     const url = this.buildUrl(path);
     let payload: string | undefined;
+    let contentType = "application/json";
     if (body !== undefined) {
       if (typeof body === "string") {
         assertSafePayload(body);
         payload = body;
+        contentType = "text/xml";
       } else {
         assertSafeJson(body);
         payload = JSON.stringify(body);
         assertSafePayload(payload);
       }
     }
-    const contentType = typeof body === "string" ? "text/xml" : "application/json";
     const external = options?.signal ?? this.signal;
     const auth = await this.authHeader();
 
@@ -463,11 +412,7 @@ export class CloudFrontClient {
         if (payload !== undefined) {
           headers.set("Content-Type", contentType);
         }
-        for (const [key, value] of Object.entries(auth)) {
-          assertSafeHeader(key, value);
-          headers.set(key, value);
-        }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries({ ...auth, ...options?.headers })) {
           assertSafeHeader(key, value);
           headers.set(key, value);
         }
@@ -481,8 +426,8 @@ export class CloudFrontClient {
         if (response.ok) {
           return text;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new CloudFrontApiError(
@@ -495,7 +440,7 @@ export class CloudFrontClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoff(attempt, null));
           continue;
         }
         const message = error instanceof Error ? error.message : "request failed";
@@ -505,462 +450,26 @@ export class CloudFrontClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw new Error(redactSecrets(`Request to ${method} ${path} exhausted retries`, []));
+    throw new Error(`Request to ${method} ${path} exhausted retries`);
   }
 
   /**
-   * Builds the request path and dispatches it. Path and query validation run
-   * inside this async function, so hostile input always surfaces as a
-   * rejection instead of a synchronous throw.
+   * Fills the path template of operation `i`, appends the query and sends it.
+   * Validation runs inside this async function, so hostile input always
+   * surfaces as a rejection instead of a synchronous throw.
    */
-  private async send(
-    method: string,
-    template: string,
-    params: Record<string, string>,
+  async send(
+    i: number,
+    params: Record<string, string> = {},
     body?: RequestBody,
-    query: QueryParams = {},
+    query?: QueryParams,
     options?: RequestOptions
   ): Promise<string> {
-    const path = appendQuery(fillPath(template, params), query);
-    return this.request(method, path, body, options);
-  }
-
-  /** Creates a new origin access identity. */
-  createCloudFrontOriginAccessIdentity(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/origin-access-identity/cloudfront", {}, body, {}, options);
-  }
-
-  /** Lists origin access identities. */
-  listCloudFrontOriginAccessIdentities(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/origin-access-identity/cloudfront", {}, undefined, query, options);
-  }
-
-  /** Creates a new web distribution. */
-  createDistribution(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/distribution", {}, body, {}, options);
-  }
-
-  /** Lists web distributions. */
-  listDistributions(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/distribution", {}, undefined, query, options);
-  }
-
-  /** Creates a new web distribution with tags. */
-  createDistributionWithTags(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/distribution#WithTags", {}, body, { WithTags: true }, options);
-  }
-
-  /** Creates a new field-level encryption configuration. */
-  createFieldLevelEncryptionConfig(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/field-level-encryption", {}, body, {}, options);
-  }
-
-  /** Lists field-level encryption configurations. */
-  listFieldLevelEncryptionConfigs(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/field-level-encryption", {}, undefined, query, options);
-  }
-
-  /** Creates a field-level encryption profile. */
-  createFieldLevelEncryptionProfile(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/field-level-encryption-profile", {}, body, {}, options);
-  }
-
-  /** Lists field-level encryption profiles. */
-  listFieldLevelEncryptionProfiles(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/field-level-encryption-profile", {}, undefined, query, options);
-  }
-
-  /** Creates a new invalidation batch for a distribution. */
-  createInvalidation(
-    distributionId: string,
-    body: RequestBody,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "POST",
-      "/2018-06-18/distribution/{DistributionId}/invalidation",
-      { DistributionId: distributionId },
+    const endpoint = SDK_ENDPOINTS[i]!;
+    return this.request(
+      endpoint.method,
+      appendQuery(fillPath(endpoint.path, params), query ?? {}),
       body,
-      {},
-      options
-    );
-  }
-
-  /** Lists invalidation batches of a distribution. */
-  listInvalidations(
-    distributionId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/distribution/{DistributionId}/invalidation",
-      { DistributionId: distributionId },
-      undefined,
-      query,
-      options
-    );
-  }
-
-  /** Adds a public key used for field-level encryption. */
-  createPublicKey(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/public-key", {}, body, {}, options);
-  }
-
-  /** Lists public keys. */
-  listPublicKeys(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/public-key", {}, undefined, query, options);
-  }
-
-  /** Creates a new RTMP streaming distribution. */
-  createStreamingDistribution(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send("POST", "/2018-06-18/streaming-distribution", {}, body, {}, options);
-  }
-
-  /** Lists streaming distributions. */
-  listStreamingDistributions(query: PageQuery = {}, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/streaming-distribution", {}, undefined, query, options);
-  }
-
-  /** Creates a new streaming distribution with tags. */
-  createStreamingDistributionWithTags(body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "POST",
-      "/2018-06-18/streaming-distribution#WithTags",
-      {},
-      body,
-      { WithTags: true },
-      options
-    );
-  }
-
-  /** Deletes an origin access identity. */
-  deleteCloudFrontOriginAccessIdentity(
-    id: string,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/origin-access-identity/cloudfront/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets information about an origin access identity. */
-  getCloudFrontOriginAccessIdentity(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/origin-access-identity/cloudfront/{Id}", { Id: id }, undefined, {}, options);
-  }
-
-  /** Deletes a web distribution. */
-  deleteDistribution(id: string, ifMatch?: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/distribution/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets information about a distribution. */
-  getDistribution(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/distribution/{Id}", { Id: id }, undefined, {}, options);
-  }
-
-  /** Removes a field-level encryption configuration. */
-  deleteFieldLevelEncryptionConfig(
-    id: string,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/field-level-encryption/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets a field-level encryption configuration. */
-  getFieldLevelEncryption(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/field-level-encryption/{Id}", { Id: id }, undefined, {}, options);
-  }
-
-  /** Removes a field-level encryption profile. */
-  deleteFieldLevelEncryptionProfile(
-    id: string,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/field-level-encryption-profile/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets a field-level encryption profile. */
-  getFieldLevelEncryptionProfile(id: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/field-level-encryption-profile/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      options
-    );
-  }
-
-  /** Removes a public key. */
-  deletePublicKey(id: string, ifMatch?: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/public-key/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets a public key. */
-  getPublicKey(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/public-key/{Id}", { Id: id }, undefined, {}, options);
-  }
-
-  /** Deletes a streaming distribution. */
-  deleteStreamingDistribution(id: string, ifMatch?: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "DELETE",
-      "/2018-06-18/streaming-distribution/{Id}",
-      { Id: id },
-      undefined,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets information about a streaming distribution. */
-  getStreamingDistribution(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/streaming-distribution/{Id}", { Id: id }, undefined, {}, options);
-  }
-
-  /** Gets the configuration of an origin access identity. */
-  getCloudFrontOriginAccessIdentityConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/origin-access-identity/cloudfront/{Id}/config",
-      { Id: id },
-      undefined,
-      {},
-      options
-    );
-  }
-
-  /** Updates an origin access identity. */
-  updateCloudFrontOriginAccessIdentity(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/origin-access-identity/cloudfront/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets the configuration of a distribution. */
-  getDistributionConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/distribution/{Id}/config", { Id: id }, undefined, {}, options);
-  }
-
-  /** Updates the configuration of a web distribution. */
-  updateDistribution(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/distribution/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets a field-level encryption configuration document. */
-  getFieldLevelEncryptionConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/field-level-encryption/{Id}/config",
-      { Id: id },
-      undefined,
-      {},
-      options
-    );
-  }
-
-  /** Updates a field-level encryption configuration. */
-  updateFieldLevelEncryptionConfig(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/field-level-encryption/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets a field-level encryption profile configuration. */
-  getFieldLevelEncryptionProfileConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/field-level-encryption-profile/{Id}/config",
-      { Id: id },
-      undefined,
-      {},
-      options
-    );
-  }
-
-  /** Updates a field-level encryption profile. */
-  updateFieldLevelEncryptionProfile(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/field-level-encryption-profile/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets information about an invalidation batch. */
-  getInvalidation(distributionId: string, id: string, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/distribution/{DistributionId}/invalidation/{Id}",
-      { DistributionId: distributionId, Id: id },
-      undefined,
-      {},
-      options
-    );
-  }
-
-  /** Gets the configuration of a public key. */
-  getPublicKeyConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/public-key/{Id}/config", { Id: id }, undefined, {}, options);
-  }
-
-  /** Updates public key information (only the comment can change). */
-  updatePublicKey(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/public-key/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Gets the configuration of a streaming distribution. */
-  getStreamingDistributionConfig(id: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/streaming-distribution/{Id}/config", { Id: id }, undefined, {}, options);
-  }
-
-  /** Updates a streaming distribution. */
-  updateStreamingDistribution(
-    id: string,
-    body: RequestBody,
-    ifMatch?: string,
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "PUT",
-      "/2018-06-18/streaming-distribution/{Id}/config",
-      { Id: id },
-      body,
-      {},
-      withIfMatch(ifMatch, options)
-    );
-  }
-
-  /** Lists the distributions associated with a WAF web ACL. */
-  listDistributionsByWebACLId(
-    webACLId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<string> {
-    return this.send(
-      "GET",
-      "/2018-06-18/distributionsByWebACLId/{WebACLId}",
-      { WebACLId: webACLId },
-      undefined,
-      query,
-      options
-    );
-  }
-
-  /** Lists the tags of a CloudFront resource. */
-  listTagsForResource(resource: string, options?: RequestOptions): Promise<string> {
-    return this.send("GET", "/2018-06-18/tagging#Resource", {}, undefined, { Resource: resource }, options);
-  }
-
-  /** Adds tags to a CloudFront resource. */
-  tagResource(resource: string, body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "POST",
-      "/2018-06-18/tagging#Operation=Tag&Resource",
-      {},
-      body,
-      { Resource: resource, Operation: "Tag" },
-      options
-    );
-  }
-
-  /** Removes tags from a CloudFront resource. */
-  untagResource(resource: string, body: RequestBody, options?: RequestOptions): Promise<string> {
-    return this.send(
-      "POST",
-      "/2018-06-18/tagging#Operation=Untag&Resource",
-      {},
-      body,
-      { Resource: resource, Operation: "Untag" },
       options
     );
   }

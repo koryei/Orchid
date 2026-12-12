@@ -1,0 +1,7 @@
+  test("every tool schema rejects empty input unless it only has optional fields", () => {
+    for (const tool of MCP_TOOLS) {
+      const optionalOnly =
+        tool.method === "GET" && !tool.path.includes("{") && !tool.path.includes("tagging");
+      expect(tool.inputSchema.safeParse({}).success).toBe(optionalOnly);
+    }
+  });
