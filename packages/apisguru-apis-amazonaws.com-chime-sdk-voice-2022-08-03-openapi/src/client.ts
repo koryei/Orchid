@@ -1,3 +1,15 @@
+import { utf8Length } from "./client-head";
+import {
+  MAX_BODY_BYTES,
+  SingleFlight,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePayload,
+  assertSafeSegment,
+  redactText,
+  redactValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -438,6 +450,8 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /** Refreshes the access token; concurrent calls are coalesced. */
+  readonly refreshToken?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -446,31 +460,32 @@ export interface RequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-/** Error thrown for non-2xx responses. */
+/** Error thrown for non-2xx responses; message and body are redacted. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactText(message));
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactValue(body);
   }
 }
 
 const RETRY = [429, 500, 502, 503, 504];
 
-/** Fill `{placeholder}` slots of a path template with values, in order. */
+/** Fill `{placeholder}` slots of a path template with validated values, in order. */
 function fill(template: string, values: readonly (string | undefined)[]): string {
   let n = 0;
-  return template.replace(/\{([^}]+)\}/g, (_m: string, key: string) => {
+  const path = template.replace(/\{([^}]+)\}/g, (_m: string, key: string) => {
     const value = values[n++];
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return assertSafeSegment(key, value);
   });
+  return assertSafePath(path.split("#")[0] ?? path);
 }
 
 function readBody(text: string): unknown {
@@ -526,6 +541,8 @@ export class ChimeVoiceClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
+  private readonly refreshes = new SingleFlight<string>();
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? "us-east-1";
@@ -535,6 +552,7 @@ export class ChimeVoiceClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshToken = options.refreshToken;
   }
 
   /**
@@ -549,14 +567,19 @@ export class ChimeVoiceClient {
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
-    const raw = path.split("#")[0] ?? path;
+    const raw = assertSafePath(path.split("#")[0] ?? path);
     const url = new URL(`${base}${raw.startsWith("/") ? raw : `/${raw}`}`);
-    if (url.origin !== origin.origin) {
+    const basePath = origin.pathname.replace(/\/$/, "");
+    if (url.origin !== origin.origin || !url.pathname.startsWith(basePath)) {
       throw new Error("SSRF blocked");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (/[\r\n\u0000]/.test(text)) {
+          throw new Error("Invalid query parameter");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -569,8 +592,17 @@ export class ChimeVoiceClient {
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return assertSafeSegment(key, value);
     });
+  }
+
+  /** Refresh the access token once, sharing the result with concurrent callers. */
+  refreshAccessToken(): Promise<string> {
+    const refresh = this.refreshToken;
+    if (refresh === undefined) {
+      return Promise.reject(new Error("No token refresh handler configured"));
+    }
+    return this.refreshes.run(refresh);
   }
 
   /** `POST /voice-connectors/{voiceConnectorId}?operation=associate-phone-numbers`. */
@@ -1602,7 +1634,7 @@ export class ChimeVoiceClient {
   private async send<T>(method: string, template: string, args: CallArgs = {}): Promise<T> {
     const path = fill(template, args.p ?? []);
     const url = this.buildUrl(path, args.q);
-    const payload = args.b === undefined ? undefined : JSON.stringify(args.b);
+    const payload = args.b === undefined ? undefined : this.encode(args.b);
     const caller = args.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1616,9 +1648,7 @@ export class ChimeVoiceClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...args.headers })) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error("Invalid CRLF sequence in header value");
-          }
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         headers.set("Accept", "application/json");
@@ -1659,6 +1689,16 @@ export class ChimeVoiceClient {
     }
 
     throw new Error(`${method} ${path}`);
+  }
+
+  /** Reject hostile payloads, then serialize within the body size budget. */
+  private encode(body: unknown): string {
+    assertSafePayload(body);
+    const text = JSON.stringify(body);
+    if (utf8Length(text) > MAX_BODY_BYTES) {
+      throw new Error("Input exceeds maximum size");
+    }
+    return text;
   }
 }
 

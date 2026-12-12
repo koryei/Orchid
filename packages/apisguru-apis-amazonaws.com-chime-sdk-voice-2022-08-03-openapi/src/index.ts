@@ -49,3 +49,18 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_BODY_BYTES,
+  MAX_DEPTH,
+  SingleFlight,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePayload,
+  assertSafeSegment,
+  isUnsafeKey,
+  redactText,
+  redactValue,
+} from "./security";
+
+export { createHardenedMcpServer, guardToolInput } from "./mcp-guard";
