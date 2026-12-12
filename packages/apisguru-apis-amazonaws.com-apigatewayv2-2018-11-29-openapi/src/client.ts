@@ -2,31 +2,25 @@
  * Zero-dependency TypeScript SDK for the Amazon API Gateway V2 API
  * (2018-11-29).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation declared in the OpenAPI document at
- * `specs/valid/apisguru-apis-amazonaws.com-apigatewayv2-2018-11-29-openapi.json`
- * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
+ * Transport (origin locking, retries, timeouts, abort signals) and the
+ * endpoint table live in @factory/core; this file only declares the API's
+ * types and the typed method surface.
  */
-import { assertSafeHeaders, redactSecrets, sanitizeJson } from "./security";
-import { appendQuery, fillPath, resolveSameOrigin, type QueryValue } from "./url";
+import {
+  AbortError,
+  ApiError,
+  Transport,
+  type CallArgs,
+  type EndpointSpec,
+  type JsonObject,
+  type RequestOptions,
+  type TransportConfig,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-apigatewayv2-2018-11-29-openapi/transport";
+import { ENDPOINTS } from "@factory/core/kits/apisguru-apis-amazonaws.com-apigatewayv2-2018-11-29-openapi/endpoints";
+import type { QueryValue } from "@factory/core/kits/apisguru-apis-amazonaws.com-apigatewayv2-2018-11-29-openapi/urls";
 
-/** Loose JSON object shape used for free-form payloads and responses. */
-export interface JsonObject {
-  [key: string]: unknown;
-}
-
-/** Shape of one entry of {@link SDK_ENDPOINTS}. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** Per-request overrides accepted by every SDK method. */
-export interface RequestOptions {
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
+export type { EndpointSpec, JsonObject, RequestOptions };
+export type { QueryValue };
 
 /** Pagination parameters shared by every collection operation. */
 export type PageQuery = {
@@ -63,20 +57,15 @@ export interface ApiGatewayV2ClientConfig {
 }
 
 /** Error thrown for every non-2xx response. */
-export class ApiGatewayV2Error extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
+export class ApiGatewayV2Error extends ApiError {
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(message, status, body);
     this.name = "ApiGatewayV2Error";
-    this.status = status;
-    this.body = body;
   }
 }
 
 /** Error thrown when a caller aborts a request (in flight or while backing off). */
-export class ApiGatewayV2AbortError extends Error {
+export class ApiGatewayV2AbortError extends AbortError {
   constructor(message = "Request aborted") {
     super(message);
     this.name = "ApiGatewayV2AbortError";
@@ -219,279 +208,55 @@ export type UpdateVpcLinkRequest = JsonObject;
 export type CreateDeploymentRequest = JsonObject;
 
 /**
- * Every (method, path) pair exposed by this SDK, in OpenAPI order, encoded as
- * compact `"METHOD path operationId"` rows. This table is the single source of
- * truth: endpoint methods dispatch by their row index, so no path, verb or
- * operation id is ever duplicated in the bundle.
+ * Every (method, path) pair exposed by this SDK, in OpenAPI order. This table
+ * is the single source of truth: endpoint methods dispatch by their row index,
+ * so no path, verb or operation id is ever duplicated in the bundle.
  */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
-  "POST /v2/apis CreateApi;" +
-  "GET /v2/apis GetApis;" +
-  "PUT /v2/apis ImportApi;" +
-  "POST /v2/domainnames/{domainName}/apimappings CreateApiMapping;" +
-  "GET /v2/domainnames/{domainName}/apimappings GetApiMappings;" +
-  "POST /v2/apis/{apiId}/authorizers CreateAuthorizer;" +
-  "GET /v2/apis/{apiId}/authorizers GetAuthorizers;" +
-  "POST /v2/apis/{apiId}/deployments CreateDeployment;" +
-  "GET /v2/apis/{apiId}/deployments GetDeployments;" +
-  "POST /v2/domainnames CreateDomainName;" +
-  "GET /v2/domainnames GetDomainNames;" +
-  "POST /v2/apis/{apiId}/integrations CreateIntegration;" +
-  "GET /v2/apis/{apiId}/integrations GetIntegrations;" +
-  "POST /v2/apis/{apiId}/integrations/{integrationId}/integrationresponses CreateIntegrationResponse;" +
-  "GET /v2/apis/{apiId}/integrations/{integrationId}/integrationresponses GetIntegrationResponses;" +
-  "POST /v2/apis/{apiId}/models CreateModel;" +
-  "GET /v2/apis/{apiId}/models GetModels;" +
-  "POST /v2/apis/{apiId}/routes CreateRoute;" +
-  "GET /v2/apis/{apiId}/routes GetRoutes;" +
-  "POST /v2/apis/{apiId}/routes/{routeId}/routeresponses CreateRouteResponse;" +
-  "GET /v2/apis/{apiId}/routes/{routeId}/routeresponses GetRouteResponses;" +
-  "POST /v2/apis/{apiId}/stages CreateStage;" +
-  "GET /v2/apis/{apiId}/stages GetStages;" +
-  "POST /v2/vpclinks CreateVpcLink;" +
-  "GET /v2/vpclinks GetVpcLinks;" +
-  "DELETE /v2/apis/{apiId}/stages/{stageName}/accesslogsettings DeleteAccessLogSettings;" +
-  "DELETE /v2/apis/{apiId} DeleteApi;" +
-  "GET /v2/apis/{apiId} GetApi;" +
-  "PUT /v2/apis/{apiId} ReimportApi;" +
-  "PATCH /v2/apis/{apiId} UpdateApi;" +
-  "DELETE /v2/domainnames/{domainName}/apimappings/{apiMappingId} DeleteApiMapping;" +
-  "GET /v2/domainnames/{domainName}/apimappings/{apiMappingId} GetApiMapping;" +
-  "PATCH /v2/domainnames/{domainName}/apimappings/{apiMappingId} UpdateApiMapping;" +
-  "DELETE /v2/apis/{apiId}/authorizers/{authorizerId} DeleteAuthorizer;" +
-  "GET /v2/apis/{apiId}/authorizers/{authorizerId} GetAuthorizer;" +
-  "PATCH /v2/apis/{apiId}/authorizers/{authorizerId} UpdateAuthorizer;" +
-  "DELETE /v2/apis/{apiId}/cors DeleteCorsConfiguration;" +
-  "DELETE /v2/apis/{apiId}/deployments/{deploymentId} DeleteDeployment;" +
-  "GET /v2/apis/{apiId}/deployments/{deploymentId} GetDeployment;" +
-  "PATCH /v2/apis/{apiId}/deployments/{deploymentId} UpdateDeployment;" +
-  "DELETE /v2/domainnames/{domainName} DeleteDomainName;" +
-  "GET /v2/domainnames/{domainName} GetDomainName;" +
-  "PATCH /v2/domainnames/{domainName} UpdateDomainName;" +
-  "DELETE /v2/apis/{apiId}/integrations/{integrationId} DeleteIntegration;" +
-  "GET /v2/apis/{apiId}/integrations/{integrationId} GetIntegration;" +
-  "PATCH /v2/apis/{apiId}/integrations/{integrationId} UpdateIntegration;" +
-  "DELETE /v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId} DeleteIntegrationResponse;" +
-  "GET /v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId} GetIntegrationResponse;" +
-  "PATCH /v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId} UpdateIntegrationResponse;" +
-  "DELETE /v2/apis/{apiId}/models/{modelId} DeleteModel;" +
-  "GET /v2/apis/{apiId}/models/{modelId} GetModel;" +
-  "PATCH /v2/apis/{apiId}/models/{modelId} UpdateModel;" +
-  "DELETE /v2/apis/{apiId}/routes/{routeId} DeleteRoute;" +
-  "GET /v2/apis/{apiId}/routes/{routeId} GetRoute;" +
-  "PATCH /v2/apis/{apiId}/routes/{routeId} UpdateRoute;" +
-  "DELETE /v2/apis/{apiId}/routes/{routeId}/requestparameters/{requestParameterKey} DeleteRouteRequestParameter;" +
-  "DELETE /v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId} DeleteRouteResponse;" +
-  "GET /v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId} GetRouteResponse;" +
-  "PATCH /v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId} UpdateRouteResponse;" +
-  "DELETE /v2/apis/{apiId}/stages/{stageName}/routesettings/{routeKey} DeleteRouteSettings;" +
-  "DELETE /v2/apis/{apiId}/stages/{stageName} DeleteStage;" +
-  "GET /v2/apis/{apiId}/stages/{stageName} GetStage;" +
-  "PATCH /v2/apis/{apiId}/stages/{stageName} UpdateStage;" +
-  "DELETE /v2/vpclinks/{vpcLinkId} DeleteVpcLink;" +
-  "GET /v2/vpclinks/{vpcLinkId} GetVpcLink;" +
-  "PATCH /v2/vpclinks/{vpcLinkId} UpdateVpcLink;" +
-  "GET /v2/apis/{apiId}/exports/{specification}#outputType ExportApi;" +
-  "DELETE /v2/apis/{apiId}/stages/{stageName}/cache/authorizers ResetAuthorizersCache;" +
-  "GET /v2/apis/{apiId}/models/{modelId}/template GetModelTemplate;" +
-  "GET /v2/tags/{resource-arn} GetTags;" +
-  "POST /v2/tags/{resource-arn} TagResource;" +
-  "DELETE /v2/tags/{resource-arn}#tagKeys UntagResource"
-)
-  .split(";")
-  .map((row) => {
-    const [method = "", path = "", operationId = ""] = row.split(" ");
-    return { method, path, operationId };
-  });
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS;
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-/** Per-call arguments accepted by {@link ApiGatewayV2Client.call}. */
-interface CallArgs {
-  p?: Record<string, string | number | boolean | undefined>;
-  q?: Record<string, QueryValue>;
-  b?: unknown;
-  o?: RequestOptions;
-}
-
-const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
-
-/** Longest error detail echoed into an error message. */
-const MAX_ERROR_DETAIL = 200;
-
-/** Drops the synthetic `#fragment` marker used to name query-only parameters. */
-function template(path: string): string {
-  return path.replace(/#.*/s, "");
-}
-
-/**
- * Parses a response body, dropping prototype-polluting keys and capping the
- * nesting depth so a hostile payload can never exhaust the stack.
- */
-function parseBody(text: string): unknown {
-  if (text === "") {
-    return undefined;
-  }
-  try {
-    return sanitizeJson(JSON.parse(text) as unknown);
-  } catch {
-    return text;
-  }
-}
-
-/**
- * Serialises a request body, refusing documents that are too deep to be
- * legitimate API Gateway payloads.
- */
-function serializeBody(body: unknown): string {
-  const text = JSON.stringify(body) ?? "";
-  if (text.length > 8 * 1024 * 1024) {
-    throw new Error("Refusing oversized request body");
-  }
-  return text;
-}
-
-/** Redacted, length-capped excerpt of a response body for error messages. */
-function errorDetail(parsed: unknown): string {
-  const text = typeof parsed === "string" ? parsed : JSON.stringify(parsed) ?? "";
-  if (text === "") {
-    return "";
-  }
-  return `: ${redactSecrets(text.slice(0, MAX_ERROR_DETAIL))}`;
-}
-
-/**
- * Waits `ms`, rejecting early with {@link ApiGatewayV2AbortError} if `signal`
- * aborts. Without this, an abort during retry backoff would be ignored and the
- * request would still be retried.
- */
-function delay(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal?.aborted === true) {
-    return Promise.reject(new ApiGatewayV2AbortError());
-  }
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    function onAbort(): void {
-      clearTimeout(timer);
-      reject(new ApiGatewayV2AbortError());
-    }
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2e3);
-  }
-  return baseDelayMs * (attempt + 1);
-}
+export type SdkEndpoint = EndpointSpec;
 
 /**
  * Client for the Amazon API Gateway V2 API.
  *
- * Transport concerns (origin locking, header validation, timeouts, abort
- * signals, retry with backoff) live in {@link ApiGatewayV2Client.request}, so
- * each endpoint method stays a thin typed wrapper over one OpenAPI operation.
+ * Transport concerns live in the shared {@link Transport}, so each endpoint
+ * method stays a thin typed wrapper over one OpenAPI operation.
  */
 export class ApiGatewayV2Client {
-  private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly signal: AbortSignal | undefined;
+  private readonly transport: Transport;
 
   constructor(config: ApiGatewayV2ClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL.replace(DEFAULT_REGION, region)).replace(
-      /\/+$/,
-      ""
-    );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
-    assertSafeHeaders(this.defaultHeaders);
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.baseDelayMs = config.baseDelayMs ?? 50;
-    this.signal = config.signal;
+    const settings: TransportConfig = {
+      baseUrl: (config.baseUrl ?? DEFAULT_BASE_URL.replace(DEFAULT_REGION, region)).replace(/\/+$/, ""),
+      headers: { Accept: "application/json", ...config.headers },
+      fetch: config.fetch ?? globalThis.fetch,
+      timeoutMs: config.timeoutMs ?? 15_000,
+      maxRetries: config.maxRetries ?? 2,
+      baseDelayMs: config.baseDelayMs ?? 50,
+      signal: config.signal,
+    };
+    this.transport = new Transport(settings);
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, template(path));
+    return this.transport.buildUrl(path);
   }
 
-  private call<T>(index: number, args: CallArgs = {}): Promise<T> {
+  private async call<T>(index: number, args: CallArgs = {}): Promise<T> {
     const endpoint = SDK_ENDPOINTS[index];
     if (endpoint === undefined) {
       throw new Error(`Unknown operation: ${index}`);
     }
-    return this.request<T>(endpoint, args);
-  }
-
-  private async request<T>(endpoint: EndpointSpec, args: CallArgs): Promise<T> {
-    const withParams = fillPath(template(endpoint.path), args.p ?? {});
-    const url = resolveSameOrigin(this.baseUrl, appendQuery(withParams, args.q ?? {}));
-    const external = args.o?.signal ?? this.signal;
-    const payload = args.b === undefined ? undefined : serializeBody(args.b);
-    const extraHeaders = args.o?.headers ?? {};
-    assertSafeHeaders(extraHeaders);
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
-      try {
-        const headers = new Headers(this.defaultHeaders);
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, {
-          method: endpoint.method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
-          clearTimeout(timer);
-          external?.removeEventListener("abort", onAbort);
-          await delay(backoffMs(attempt, this.baseDelayMs, response.headers.get("Retry-After")), external);
-          continue;
-        }
-        throw new ApiGatewayV2Error(
-          `HTTP ${response.status} for ${endpoint.operationId}${errorDetail(parsed)}`,
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        lastError = error;
-        if (error instanceof ApiGatewayV2Error) {
-          throw error;
-        }
-        if (external?.aborted === true || attempt >= this.maxRetries) {
-          throw error;
-        }
-        await delay(backoffMs(attempt, this.baseDelayMs, null), external);
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+    try {
+      return await this.transport.request<T>(endpoint, args);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw new ApiGatewayV2Error(error.message, error.status, error.body);
       }
+      throw error;
     }
-    throw lastError;
   }
 
   /** Creates an Api resource (CreateApi). */
@@ -858,4 +623,26 @@ export class ApiGatewayV2Client {
 /** Creates a client with the given configuration. */
 export function createClient(config: ApiGatewayV2ClientConfig = {}): ApiGatewayV2Client {
   return new ApiGatewayV2Client(config);
+}
+
+
+/** Internal dispatcher shape used by the table-driven MCP server. */
+interface Dispatcher {
+  call<T>(index: number, args?: CallArgs): Promise<T>;
+}
+
+/**
+ * Dispatches an operation by its endpoint-table index.
+ *
+ * This is the single generic entry point the MCP server uses: it needs no
+ * per-endpoint wrapper, because the endpoint row already carries the method,
+ * the path and the operation id.
+ */
+export function sendOperation<T>(
+  client: ApiGatewayV2Client,
+  index: number,
+  args: CallArgs = {}
+): Promise<T> {
+  const dispatcher = client as unknown as Dispatcher;
+  return dispatcher.call<T>(index, args);
 }
