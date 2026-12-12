@@ -1,9 +1,12 @@
 export {
   ApiError,
-  VirtualWanClient,
+  DEFAULT_API_VERSION,
+  DEFAULT_BASE_URL,
   SDK_ENDPOINTS,
+  VirtualWanClient,
   assertSafePayload,
   createClient,
+  fillArgs,
   redactSecrets,
   type AddressSpace,
   type BgpSettings,
@@ -57,6 +60,8 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  SERVER_NAME,
+  SERVER_VERSION,
   createMcpServer,
   createMcpTools,
   safeJsonText,
