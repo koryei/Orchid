@@ -44,10 +44,7 @@ export interface StandardQuery {
   readonly [key: string]: QueryValue;
 }
 
-/**
- * Per-operation query parameters merged with the Cloud Healthcare standard
- * query parameters ({@link StandardQuery}).
- */
+/** Per-operation query parameters merged with the Cloud Healthcare standard query parameters. */
 export type Opts<T> = T & StandardQuery;
 
 export interface RequestOptions {
@@ -64,11 +61,7 @@ export interface RefreshContext {
   readonly attempt: number;
 }
 
-/**
- * Obtains a fresh OAuth access token. Called at most once per rejected request
- * and never concurrently: concurrent 401 responses share a single in-flight
- * refresh (single-flight), so a rotating refresh token is never redeemed twice.
- */
+/** Obtains a fresh OAuth access token, shared by all concurrent 401 responses. */
 export type TokenRefresher = (context: RefreshContext) => Promise<string> | string;
 
 export interface ClientConfig {
@@ -94,110 +87,6 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
-}
-
-const DEFAULT_BASE_URL = "https://healthcare.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-const UNSAFE_HEADER_CHARS = /[\r\n\0]/;
-const UNSAFE_PATH_CHARS = /[\r\n\0\\]/;
-const MAX_RETRY_DELAY_MS = 2_000;
-const STANDARD_QUERY_NAMES: readonly string[] = [
-  "$.xgafv",
-  "access_token",
-  "alt",
-  "callback",
-  "fields",
-  "key",
-  "oauth_token",
-  "prettyPrint",
-  "quotaUser",
-  "uploadType",
-  "upload_protocol",
-];
-
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_HEADER_CHARS.test(value)) {
-    throw new Error(`Unsafe characters in header ${name}`);
-  }
-  return value;
-}
-
-function encodePathValue(value: string): string {
-  if (value.length === 0) throw new Error("Empty path parameter");
-  if (UNSAFE_PATH_CHARS.test(value)) throw new Error("Unsafe characters in path parameter");
-  const encoded: string[] = [];
-  for (const segment of value.split("/")) {
-    if (segment.length === 0) throw new Error("Empty path segment");
-    if (segment === "." || segment === "..") throw new Error("Path traversal in path parameter");
-    encoded.push(encodeURIComponent(segment));
-  }
-  return encoded.join("/");
-}
-
-function parseBody(text: string): Json {
-  if (text.length === 0) return null;
-  try {
-    return JSON.parse(text) as Json;
-  } catch {
-    return text;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function abortError(): Error {
-  const error = new Error("The operation was aborted");
-  error.name = "AbortError";
-  return error;
-}
-
-/**
- * Picks only the Cloud Healthcare standard query parameters out of a mixed
- * options bag so per-operation query parameters can be passed alongside them.
- */
-export function pickStandardQuery(value: { readonly [key: string]: QueryValue }): QueryParams {
-  const out: { [key: string]: QueryValue } = {};
-  for (const name of STANDARD_QUERY_NAMES) {
-    const entry = value[name];
-    if (entry !== undefined) out[name] = entry;
-  }
-  return out;
-}
-
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams: PathParams = {},
-  query?: QueryParams
-): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = pathParams[key];
-    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathValue(value);
-  });
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value === undefined || value === null) continue;
-      if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
-      } else {
-        url.searchParams.set(key, String(value));
-      }
-    }
-  }
-  return url;
 }
 
 /** Envelope for a long-running operation. */
@@ -266,99 +155,113 @@ export type StorageInfo = JsonObject & {
   readonly structuredStorageInfo?: JsonObject;
 };
 
-const P_NAME = "/v1beta1/{name}";
-const P_RESOURCE = "/v1beta1/{resource}";
-const P_FHIR_TYPE = "/v1beta1/{parent}/fhir/{type}";
+const BASE = "https://healthcare.googleapis.com";
+const V = "/v1beta1";
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1beta1/{consentStore}:checkDataAccess", operationId: "healthcare.projects.locations.datasets.consentStores.checkDataAccess" },
-  { method: "POST", path: "/v1beta1/{consentStore}:evaluateUserConsents", operationId: "healthcare.projects.locations.datasets.consentStores.evaluateUserConsents" },
-  { method: "POST", path: "/v1beta1/{consentStore}:queryAccessibleData", operationId: "healthcare.projects.locations.datasets.consentStores.queryAccessibleData" },
-  { method: "DELETE", path: P_NAME, operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.delete" },
-  { method: "GET", path: P_NAME, operationId: "healthcare.projects.locations.datasets.operations.get" },
-  { method: "PATCH", path: P_NAME, operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.patch" },
-  { method: "PUT", path: P_NAME, operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.update" },
-  { method: "GET", path: "/v1beta1/{name}/$consent-enforcement-status", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Patient-consent-enforcement-status" },
-  { method: "GET", path: "/v1beta1/{name}/$everything", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Patient-everything" },
-  { method: "DELETE", path: "/v1beta1/{name}/$purge", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Resource-purge" },
-  { method: "GET", path: "/v1beta1/{name}/$translate", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.ConceptMap-translate" },
-  { method: "GET", path: "/v1beta1/{name}/_history", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.history" },
-  { method: "GET", path: "/v1beta1/{name}/fhir/metadata", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.capabilities" },
-  { method: "GET", path: "/v1beta1/{name}/locations", operationId: "healthcare.projects.locations.list" },
-  { method: "GET", path: "/v1beta1/{name}/operations", operationId: "healthcare.projects.locations.datasets.operations.list" },
-  { method: "POST", path: "/v1beta1/{name}:activate", operationId: "healthcare.projects.locations.datasets.consentStores.consents.activate" },
-  { method: "POST", path: "/v1beta1/{name}:applyAdminConsents", operationId: "healthcare.projects.locations.datasets.fhirStores.applyAdminConsents" },
-  { method: "POST", path: "/v1beta1/{name}:applyConsents", operationId: "healthcare.projects.locations.datasets.fhirStores.applyConsents" },
-  { method: "POST", path: "/v1beta1/{name}:archive", operationId: "healthcare.projects.locations.datasets.consentStores.userDataMappings.archive" },
-  { method: "POST", path: "/v1beta1/{name}:cancel", operationId: "healthcare.projects.locations.datasets.operations.cancel" },
-  { method: "POST", path: "/v1beta1/{name}:configureSearch", operationId: "healthcare.projects.locations.datasets.fhirStores.configureSearch" },
-  { method: "DELETE", path: "/v1beta1/{name}:deleteRevision", operationId: "healthcare.projects.locations.datasets.consentStores.consents.deleteRevision" },
-  { method: "POST", path: "/v1beta1/{name}:evaluate", operationId: "healthcare.projects.locations.datasets.annotationStores.evaluate" },
-  { method: "GET", path: "/v1beta1/{name}:explainDataAccess", operationId: "healthcare.projects.locations.datasets.fhirStores.explainDataAccess" },
-  { method: "POST", path: "/v1beta1/{name}:export", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.export" },
-  { method: "GET", path: "/v1beta1/{name}:getDICOMStoreMetrics", operationId: "healthcare.projects.locations.datasets.dicomStores.getDICOMStoreMetrics" },
-  { method: "GET", path: "/v1beta1/{name}:getFHIRStoreMetrics", operationId: "healthcare.projects.locations.datasets.fhirStores.getFHIRStoreMetrics" },
-  { method: "GET", path: "/v1beta1/{name}:getHL7v2StoreMetrics", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.getHL7v2StoreMetrics" },
-  { method: "POST", path: "/v1beta1/{name}:import", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.import" },
-  { method: "GET", path: "/v1beta1/{name}:listRevisions", operationId: "healthcare.projects.locations.datasets.consentStores.consents.listRevisions" },
-  { method: "POST", path: "/v1beta1/{name}:reject", operationId: "healthcare.projects.locations.datasets.consentStores.consents.reject" },
-  { method: "POST", path: "/v1beta1/{name}:revoke", operationId: "healthcare.projects.locations.datasets.consentStores.consents.revoke" },
-  { method: "POST", path: "/v1beta1/{name}:rollback", operationId: "healthcare.projects.locations.datasets.fhirStores.rollback" },
-  { method: "POST", path: "/v1beta1/{nlpService}:analyzeEntities", operationId: "healthcare.projects.locations.services.nlp.analyzeEntities" },
-  { method: "GET", path: "/v1beta1/{parent}/annotationStores", operationId: "healthcare.projects.locations.datasets.annotationStores.list" },
-  { method: "POST", path: "/v1beta1/{parent}/annotationStores", operationId: "healthcare.projects.locations.datasets.annotationStores.create" },
-  { method: "GET", path: "/v1beta1/{parent}/annotations", operationId: "healthcare.projects.locations.datasets.annotationStores.annotations.list" },
-  { method: "POST", path: "/v1beta1/{parent}/annotations", operationId: "healthcare.projects.locations.datasets.annotationStores.annotations.create" },
-  { method: "GET", path: "/v1beta1/{parent}/attributeDefinitions", operationId: "healthcare.projects.locations.datasets.consentStores.attributeDefinitions.list" },
-  { method: "POST", path: "/v1beta1/{parent}/attributeDefinitions", operationId: "healthcare.projects.locations.datasets.consentStores.attributeDefinitions.create" },
-  { method: "GET", path: "/v1beta1/{parent}/consentArtifacts", operationId: "healthcare.projects.locations.datasets.consentStores.consentArtifacts.list" },
-  { method: "POST", path: "/v1beta1/{parent}/consentArtifacts", operationId: "healthcare.projects.locations.datasets.consentStores.consentArtifacts.create" },
-  { method: "GET", path: "/v1beta1/{parent}/consentStores", operationId: "healthcare.projects.locations.datasets.consentStores.list" },
-  { method: "POST", path: "/v1beta1/{parent}/consentStores", operationId: "healthcare.projects.locations.datasets.consentStores.create" },
-  { method: "GET", path: "/v1beta1/{parent}/consents", operationId: "healthcare.projects.locations.datasets.consentStores.consents.list" },
-  { method: "POST", path: "/v1beta1/{parent}/consents", operationId: "healthcare.projects.locations.datasets.consentStores.consents.create" },
-  { method: "GET", path: "/v1beta1/{parent}/datasets", operationId: "healthcare.projects.locations.datasets.list" },
-  { method: "POST", path: "/v1beta1/{parent}/datasets", operationId: "healthcare.projects.locations.datasets.create" },
-  { method: "GET", path: "/v1beta1/{parent}/dicomStores", operationId: "healthcare.projects.locations.datasets.dicomStores.list" },
-  { method: "POST", path: "/v1beta1/{parent}/dicomStores", operationId: "healthcare.projects.locations.datasets.dicomStores.create" },
-  { method: "DELETE", path: "/v1beta1/{parent}/dicomWeb/{dicomWebPath}", operationId: "healthcare.projects.locations.datasets.dicomStores.studies.series.instances.delete" },
-  { method: "GET", path: "/v1beta1/{parent}/dicomWeb/{dicomWebPath}", operationId: "healthcare.projects.locations.datasets.dicomStores.studies.series.instances.frames.retrieveRendered" },
-  { method: "POST", path: "/v1beta1/{parent}/dicomWeb/{dicomWebPath}", operationId: "healthcare.projects.locations.datasets.dicomStores.studies.storeInstances" },
-  { method: "POST", path: "/v1beta1/{parent}/fhir", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.executeBundle" },
-  { method: "GET", path: "/v1beta1/{parent}/fhir/$references", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Resource-incoming-references" },
-  { method: "GET", path: "/v1beta1/{parent}/fhir/ConceptMap/$translate", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.ConceptMap-search-translate" },
-  { method: "GET", path: "/v1beta1/{parent}/fhir/Observation/$lastn", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Observation-lastn" },
-  { method: "POST", path: "/v1beta1/{parent}/fhir/_search", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.search" },
-  { method: "POST", path: "/v1beta1/{parent}/fhir/{resourceType}/_search", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.search-type" },
-  { method: "DELETE", path: P_FHIR_TYPE, operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.conditionalDelete" },
-  { method: "PATCH", path: P_FHIR_TYPE, operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.conditionalPatch" },
-  { method: "POST", path: P_FHIR_TYPE, operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.create" },
-  { method: "PUT", path: P_FHIR_TYPE, operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.conditionalUpdate" },
-  { method: "POST", path: "/v1beta1/{parent}/fhir/{type}/$validate", operationId: "healthcare.projects.locations.datasets.fhirStores.fhir.Resource-validate" },
-  { method: "GET", path: "/v1beta1/{parent}/fhirStores", operationId: "healthcare.projects.locations.datasets.fhirStores.list" },
-  { method: "POST", path: "/v1beta1/{parent}/fhirStores", operationId: "healthcare.projects.locations.datasets.fhirStores.create" },
-  { method: "GET", path: "/v1beta1/{parent}/hl7V2Stores", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.list" },
-  { method: "POST", path: "/v1beta1/{parent}/hl7V2Stores", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.create" },
-  { method: "GET", path: "/v1beta1/{parent}/messages", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.list" },
-  { method: "POST", path: "/v1beta1/{parent}/messages", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.create" },
-  { method: "GET", path: "/v1beta1/{parent}/messages:batchGet", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.batchGet" },
-  { method: "POST", path: "/v1beta1/{parent}/messages:ingest", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.messages.ingest" },
-  { method: "GET", path: "/v1beta1/{parent}/userDataMappings", operationId: "healthcare.projects.locations.datasets.consentStores.userDataMappings.list" },
-  { method: "POST", path: "/v1beta1/{parent}/userDataMappings", operationId: "healthcare.projects.locations.datasets.consentStores.userDataMappings.create" },
-  { method: "GET", path: "/v1beta1/{resource}:getIamPolicy", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.getIamPolicy" },
-  { method: "GET", path: "/v1beta1/{resource}:getStorageInfo", operationId: "healthcare.projects.locations.datasets.dicomStores.dicomWeb.studies.series.instances.getStorageInfo" },
-  { method: "POST", path: "/v1beta1/{resource}:setBlobStorageSettings", operationId: "healthcare.projects.locations.datasets.dicomStores.dicomWeb.studies.setBlobStorageSettings" },
-  { method: "POST", path: "/v1beta1/{resource}:setIamPolicy", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.setIamPolicy" },
-  { method: "POST", path: "/v1beta1/{resource}:testIamPermissions", operationId: "healthcare.projects.locations.datasets.hl7V2Stores.testIamPermissions" },
-  { method: "GET", path: "/v1beta1/{series}:getSeriesMetrics", operationId: "healthcare.projects.locations.datasets.dicomStores.dicomWeb.studies.series.getSeriesMetrics" },
-  { method: "POST", path: "/v1beta1/{sourceDataset}:deidentify", operationId: "healthcare.projects.locations.datasets.deidentify" },
-  { method: "POST", path: "/v1beta1/{sourceStore}:deidentify", operationId: "healthcare.projects.locations.datasets.fhirStores.deidentify" },
-  { method: "GET", path: "/v1beta1/{study}:getStudyMetrics", operationId: "healthcare.projects.locations.datasets.dicomStores.dicomWeb.studies.getStudyMetrics" },
+/** Every Cloud Healthcare operation id shares this prefix. */
+const OP = "healthcare.projects.locations.";
+
+const METHODS: readonly HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/** `[method index, path after /v1beta1, operation id after OP]`. */
+type Row = readonly [number, string, string];
+
+const ROWS: readonly Row[] = [
+  [1, "/{consentStore}:checkDataAccess", "datasets.consentStores.checkDataAccess"],
+  [1, "/{consentStore}:evaluateUserConsents", "datasets.consentStores.evaluateUserConsents"],
+  [1, "/{consentStore}:queryAccessibleData", "datasets.consentStores.queryAccessibleData"],
+  [4, "/{name}", "datasets.hl7V2Stores.messages.delete"],
+  [0, "/{name}", "datasets.operations.get"],
+  [3, "/{name}", "datasets.hl7V2Stores.messages.patch"],
+  [2, "/{name}", "datasets.fhirStores.fhir.update"],
+  [0, "/{name}/$consent-enforcement-status", "datasets.fhirStores.fhir.Patient-consent-enforcement-status"],
+  [0, "/{name}/$everything", "datasets.fhirStores.fhir.Patient-everything"],
+  [4, "/{name}/$purge", "datasets.fhirStores.fhir.Resource-purge"],
+  [0, "/{name}/$translate", "datasets.fhirStores.fhir.ConceptMap-translate"],
+  [0, "/{name}/_history", "datasets.fhirStores.fhir.history"],
+  [0, "/{name}/fhir/metadata", "datasets.fhirStores.fhir.capabilities"],
+  [0, "/{name}/locations", "list"],
+  [0, "/{name}/operations", "datasets.operations.list"],
+  [1, "/{name}:activate", "datasets.consentStores.consents.activate"],
+  [1, "/{name}:applyAdminConsents", "datasets.fhirStores.applyAdminConsents"],
+  [1, "/{name}:applyConsents", "datasets.fhirStores.applyConsents"],
+  [1, "/{name}:archive", "datasets.consentStores.userDataMappings.archive"],
+  [1, "/{name}:cancel", "datasets.operations.cancel"],
+  [1, "/{name}:configureSearch", "datasets.fhirStores.configureSearch"],
+  [4, "/{name}:deleteRevision", "datasets.consentStores.consents.deleteRevision"],
+  [1, "/{name}:evaluate", "datasets.annotationStores.evaluate"],
+  [0, "/{name}:explainDataAccess", "datasets.fhirStores.explainDataAccess"],
+  [1, "/{name}:export", "datasets.hl7V2Stores.export"],
+  [0, "/{name}:getDICOMStoreMetrics", "datasets.dicomStores.getDICOMStoreMetrics"],
+  [0, "/{name}:getFHIRStoreMetrics", "datasets.fhirStores.getFHIRStoreMetrics"],
+  [0, "/{name}:getHL7v2StoreMetrics", "datasets.hl7V2Stores.getHL7v2StoreMetrics"],
+  [1, "/{name}:import", "datasets.hl7V2Stores.import"],
+  [0, "/{name}:listRevisions", "datasets.consentStores.consents.listRevisions"],
+  [1, "/{name}:reject", "datasets.consentStores.consents.reject"],
+  [1, "/{name}:revoke", "datasets.consentStores.consents.revoke"],
+  [1, "/{name}:rollback", "datasets.fhirStores.rollback"],
+  [1, "/{nlpService}:analyzeEntities", "services.nlp.analyzeEntities"],
+  [0, "/{parent}/annotationStores", "datasets.annotationStores.list"],
+  [1, "/{parent}/annotationStores", "datasets.annotationStores.create"],
+  [0, "/{parent}/annotations", "datasets.annotationStores.annotations.list"],
+  [1, "/{parent}/annotations", "datasets.annotationStores.annotations.create"],
+  [0, "/{parent}/attributeDefinitions", "datasets.consentStores.attributeDefinitions.list"],
+  [1, "/{parent}/attributeDefinitions", "datasets.consentStores.attributeDefinitions.create"],
+  [0, "/{parent}/consentArtifacts", "datasets.consentStores.consentArtifacts.list"],
+  [1, "/{parent}/consentArtifacts", "datasets.consentStores.consentArtifacts.create"],
+  [0, "/{parent}/consentStores", "datasets.consentStores.list"],
+  [1, "/{parent}/consentStores", "datasets.consentStores.create"],
+  [0, "/{parent}/consents", "datasets.consentStores.consents.list"],
+  [1, "/{parent}/consents", "datasets.consentStores.consents.create"],
+  [0, "/{parent}/datasets", "datasets.list"],
+  [1, "/{parent}/datasets", "datasets.create"],
+  [0, "/{parent}/dicomStores", "datasets.dicomStores.list"],
+  [1, "/{parent}/dicomStores", "datasets.dicomStores.create"],
+  [4, "/{parent}/dicomWeb/{dicomWebPath}", "datasets.dicomStores.studies.series.instances.delete"],
+  [0, "/{parent}/dicomWeb/{dicomWebPath}", "datasets.dicomStores.studies.series.instances.frames.retrieveRendered"],
+  [1, "/{parent}/dicomWeb/{dicomWebPath}", "datasets.dicomStores.dicomWeb.storeInstances"],
+  [1, "/{parent}/fhir", "datasets.fhirStores.fhir.executeBundle"],
+  [0, "/{parent}/fhir/$references", "datasets.fhirStores.fhir.Resource-incoming-references"],
+  [0, "/{parent}/fhir/ConceptMap/$translate", "datasets.fhirStores.fhir.ConceptMap-search-translate"],
+  [0, "/{parent}/fhir/Observation/$lastn", "datasets.fhirStores.fhir.Observation-lastn"],
+  [1, "/{parent}/fhir/_search", "datasets.fhirStores.fhir.search"],
+  [1, "/{parent}/fhir/{resourceType}/_search", "datasets.fhirStores.fhir.search-type"],
+  [4, "/{parent}/fhir/{type}", "datasets.fhirStores.fhir.conditionalDelete"],
+  [3, "/{parent}/fhir/{type}", "datasets.fhirStores.fhir.conditionalPatch"],
+  [1, "/{parent}/fhir/{type}", "datasets.fhirStores.fhir.create"],
+  [2, "/{parent}/fhir/{type}", "datasets.fhirStores.fhir.conditionalUpdate"],
+  [1, "/{parent}/fhir/{type}/$validate", "datasets.fhirStores.fhir.Resource-validate"],
+  [0, "/{parent}/fhirStores", "datasets.fhirStores.list"],
+  [1, "/{parent}/fhirStores", "datasets.fhirStores.create"],
+  [0, "/{parent}/hl7V2Stores", "datasets.hl7V2Stores.list"],
+  [1, "/{parent}/hl7V2Stores", "datasets.hl7V2Stores.create"],
+  [0, "/{parent}/messages", "datasets.hl7V2Stores.messages.list"],
+  [1, "/{parent}/messages", "datasets.hl7V2Stores.messages.create"],
+  [0, "/{parent}/messages:batchGet", "datasets.hl7V2Stores.messages.batchGet"],
+  [1, "/{parent}/messages:ingest", "datasets.hl7V2Stores.messages.ingest"],
+  [0, "/{parent}/userDataMappings", "datasets.consentStores.userDataMappings.list"],
+  [1, "/{parent}/userDataMappings", "datasets.consentStores.userDataMappings.create"],
+  [0, "/{resource}:getIamPolicy", "datasets.hl7V2Stores.getIamPolicy"],
+  [0, "/{resource}:getStorageInfo", "datasets.dicomStores.dicomWeb.studies.series.instances.getStorageInfo"],
+  [1, "/{resource}:setBlobStorageSettings", "datasets.dicomStores.dicomWeb.studies.setBlobStorageSettings"],
+  [1, "/{resource}:setIamPolicy", "datasets.hl7V2Stores.setIamPolicy"],
+  [1, "/{resource}:testIamPermissions", "datasets.hl7V2Stores.testIamPermissions"],
+  [0, "/{series}:getSeriesMetrics", "datasets.dicomStores.dicomWeb.studies.series.getSeriesMetrics"],
+  [1, "/{sourceDataset}:deidentify", "datasets.deidentify"],
+  [1, "/{sourceStore}:deidentify", "datasets.fhirStores.deidentify"],
+  [0, "/{study}:getStudyMetrics", "datasets.dicomStores.dicomWeb.studies.getStudyMetrics"],
 ];
 
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, id]) => ({
+  method: METHODS[method] as HttpMethod,
+  path: V + path,
+  operationId: OP + id,
+}));
+
 export function findEndpoint(method: string, path: string): EndpointSpec | undefined {
-  const wanted = `${method.toUpperCase()} ${path}`;
-  return SDK_ENDPOINTS.find((endpoint) => `${endpoint.method} ${endpoint.path}` === wanted);
+  return SDK_ENDPOINTS.find(
+    (endpoint) => endpoint.method === method.toUpperCase() && endpoint.path === path
+  );
 }
 
 /**
@@ -376,15 +279,85 @@ export function parseRetryAfter(value: string | null): number | null {
   return null;
 }
 
-type AttemptResult =
-  | {
-      readonly kind: "response";
-      readonly ok: boolean;
-      readonly status: number;
-      readonly text: string;
-      readonly retryAfter: string | null;
+const RETRYABLE = [429, 500, 502, 503, 504];
+const UNSAFE_HEADER = /[\r\n\0]/;
+const UNSAFE_PATH = /[\r\n\0\\]/;
+const MAX_DELAY = 2_000;
+
+function assertSafeHeader(name: string, value: string): string {
+  if (UNSAFE_HEADER.test(value)) throw new Error(`Unsafe characters in header ${name}`);
+  return value;
+}
+
+function encodePathValue(value: string): string {
+  if (value.length === 0) throw new Error("Empty path parameter");
+  if (UNSAFE_PATH.test(value)) throw new Error("Unsafe characters in path parameter");
+  const encoded: string[] = [];
+  for (const segment of value.split("/")) {
+    if (segment.length === 0) throw new Error("Empty path segment");
+    if (segment === "." || segment === "..") throw new Error("Path traversal in path parameter");
+    encoded.push(encodeURIComponent(segment));
+  }
+  return encoded.join("/");
+}
+
+function parseBody(text: string): Json {
+  if (text.length === 0) return null;
+  try {
+    return JSON.parse(text) as Json;
+  } catch {
+    return text;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+export function buildUrl(
+  baseUrl: string,
+  pathTemplate: string,
+  pathParams: PathParams = {},
+  query?: QueryParams
+): URL {
+  const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = pathParams[key];
+    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
+    return encodePathValue(value);
+  });
+  const prefix = base.pathname.replace(/\/+$/, "");
+  const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
+  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null) continue;
+      if (Array.isArray(value)) {
+        for (const item of value) url.searchParams.append(key, String(item));
+      } else {
+        url.searchParams.set(key, String(value));
+      }
     }
-  | { readonly kind: "failure"; readonly error: Error };
+  }
+  return url;
+}
+
+interface Attempt {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly text: string;
+  readonly retryAfter: string | null;
+  readonly error?: Error;
+}
 
 export class HealthcareClient {
   readonly baseUrl: string;
@@ -399,12 +372,12 @@ export class HealthcareClient {
   private pendingRefresh: Promise<string> | null = null;
 
   constructor(config: ClientConfig = {}) {
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = config.baseUrl ?? BASE;
     this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = config.timeoutMs ?? 30_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
-    this.maxDelayMs = config.maxDelayMs ?? MAX_RETRY_DELAY_MS;
+    this.maxDelayMs = config.maxDelayMs ?? MAX_DELAY;
     this.refreshToken = config.refreshToken;
     this.token = config.token === undefined ? undefined : assertSafeHeader("Authorization", config.token);
 
@@ -421,12 +394,7 @@ export class HealthcareClient {
     return this.token;
   }
 
-  /**
-   * Refreshes the access token at most once for all concurrent callers. A
-   * rotating refresh token is therefore redeemed exactly once per expiry.
-   * The refresher is invoked asynchronously so a rejected refresh can never
-   * be observed as a still-pending in-flight promise by the next caller.
-   */
+  /** Refreshes the access token at most once for all concurrent callers. */
   private startRefresh(context: RefreshContext): Promise<string> {
     if (this.pendingRefresh) return this.pendingRefresh;
     const refresher = this.refreshToken;
@@ -435,9 +403,7 @@ export class HealthcareClient {
     pending = Promise.resolve()
       .then(() => refresher(context))
       .then((next) => {
-        if (typeof next !== "string" || next.length === 0) {
-          throw new Error("Token refresher returned an empty token");
-        }
+        if (typeof next !== "string" || next.length === 0) throw new Error("Token refresher returned an empty token");
         this.token = assertSafeHeader("Authorization", next);
         return next;
       })
@@ -459,7 +425,7 @@ export class HealthcareClient {
     url: string,
     options: RequestOptions | undefined,
     callerSignal: AbortSignal | undefined
-  ): Promise<AttemptResult> {
+  ): Promise<Attempt> {
     const headers = new Headers(this.defaultHeaders);
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     for (const [key, value] of Object.entries(options?.headers ?? {})) {
@@ -485,20 +451,24 @@ export class HealthcareClient {
       const response = await this.fetchImpl(url, { method, headers, body, signal: controller.signal });
       const text = await response.text();
       return {
-        kind: "response",
         ok: response.ok,
         status: response.status,
         text,
         retryAfter: response.headers.get("retry-after"),
       };
     } catch (error) {
-      const failure = error instanceof Error ? error : new Error(String(error));
       if (timedOut) {
         const timeout = new Error(`Request timed out after ${this.timeoutMs}ms`);
         timeout.name = "TimeoutError";
-        return { kind: "failure", error: timeout };
+        return { ok: false, status: 0, text: "", retryAfter: null, error: timeout };
       }
-      return { kind: "failure", error: failure };
+      return {
+        ok: false,
+        status: 0,
+        text: "",
+        retryAfter: null,
+        error: error instanceof Error ? error : new Error(String(error)),
+      };
     } finally {
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", onAbort);
@@ -519,7 +489,7 @@ export class HealthcareClient {
     for (;;) {
       if (callerSignal?.aborted) throw abortError();
       const result = await this.attemptOnce(method, url, options, callerSignal);
-      if (result.kind === "response") {
+      if (result.error === undefined) {
         if (result.ok) return parseBody(result.text) as T;
         if (result.status === 401 && this.refreshToken && !refreshed) {
           refreshed = true;
@@ -529,16 +499,12 @@ export class HealthcareClient {
           attempt += 1;
           continue;
         }
-        if (RETRYABLE_STATUS.has(result.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(result.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(result.retryAfter, attempt));
           attempt += 1;
           continue;
         }
-        throw new ApiError(
-          `Cloud Healthcare request failed with status ${result.status}`,
-          result.status,
-          parseBody(result.text)
-        );
+        throw new ApiError(`HTTP ${result.status}`, result.status, parseBody(result.text));
       }
       if (callerSignal?.aborted) throw abortError();
       if (attempt >= this.maxRetries) throw result.error;
@@ -547,280 +513,57 @@ export class HealthcareClient {
     }
   }
 
-  private get<T>(path: string, params: PathParams, options?: RequestOptions): Promise<T> {
-    return this.send<T>("GET", path, params, options);
-  }
-
-  private post<T>(path: string, params: PathParams, options?: RequestOptions): Promise<T> {
-    return this.send<T>("POST", path, params, options);
-  }
-
-  private put<T>(path: string, params: PathParams, options?: RequestOptions): Promise<T> {
-    return this.send<T>("PUT", path, params, options);
-  }
-
-  private patch<T>(path: string, params: PathParams, options?: RequestOptions): Promise<T> {
-    return this.send<T>("PATCH", path, params, options);
-  }
-
-  private del<T>(path: string, params: PathParams, options?: RequestOptions): Promise<T> {
-    return this.send<T>("DELETE", path, params, options);
-  }
-
-  consentStoresCheckDataAccess(consentStore: string, body: RequestBody, std: StandardQuery = {}): Promise<CheckDataAccessResult> {
-    return this.post("/v1beta1/{consentStore}:checkDataAccess", { consentStore }, { body, query: std });
-  }
-
-  consentStoresEvaluateUserConsents(consentStore: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{consentStore}:evaluateUserConsents", { consentStore }, { body, query: std });
-  }
-
-  consentStoresQueryAccessibleData(consentStore: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{consentStore}:queryAccessibleData", { consentStore }, { body, query: std });
-  }
-
-  messagesDelete(name: string, std: StandardQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.del(P_NAME, { name }, { ...options, query: { ...std, ...options.query } });
-  }
-
-  operationsGet(name: string, opts: Opts<{ view?: string }> = {}): Promise<OperationResult> {
-    return this.get(P_NAME, { name }, { query: opts });
-  }
-
-  messagesPatch(name: string, body: RequestBody, opts: Opts<{ updateMask?: string }> = {}): Promise<JsonObject> {
-    return this.patch(P_NAME, { name }, { body, query: opts });
-  }
-
-  fhirUpdate(name: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.put(P_NAME, { name }, { body, query: std });
-  }
-
-  fhirPatientConsentEnforcementStatus(
-    name: string,
-    opts: Opts<{ _count?: number; _page_token?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{name}/$consent-enforcement-status", { name }, { query: opts });
-  }
-
-  fhirPatientEverything(
-    name: string,
-    opts: Opts<{ _count?: number; _page_token?: string; _since?: string; _type?: string; end?: string; start?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{name}/$everything", { name }, { query: opts });
-  }
-
-  fhirResourcePurge(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.del("/v1beta1/{name}/$purge", { name }, { query: std });
-  }
-
-  fhirConceptMapTranslate(
-    name: string,
-    opts: Opts<{ code?: string; conceptMapVersion?: string; system?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{name}/$translate", { name }, { query: opts });
-  }
-
-  fhirHistory(
-    name: string,
-    opts: Opts<{ _at?: string; _count?: number; _page_token?: string; _since?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{name}/_history", { name }, { query: opts });
-  }
-
-  fhirCapabilities(name: string, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.get("/v1beta1/{name}/fhir/metadata", { name }, { query: std });
-  }
-
-  locationsList(name: string, opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}): Promise<ListResponse> {
-    return this.get("/v1beta1/{name}/locations", { name }, { query: opts });
-  }
-
-  operationsList(name: string, opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}): Promise<ListResponse> {
-    return this.get("/v1beta1/{name}/operations", { name }, { query: opts });
-  }
-
-  consentsActivate(name: string, body: RequestBody, std: StandardQuery = {}): Promise<ConsentResource> {
-    return this.post("/v1beta1/{name}:activate", { name }, { body, query: std });
-  }
-
-  fhirStoresApplyAdminConsents(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:applyAdminConsents", { name }, { body, query: std });
-  }
-
-  fhirStoresApplyConsents(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:applyConsents", { name }, { body, query: std });
-  }
-
-  userDataMappingsArchive(name: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{name}:archive", { name }, { body, query: std });
-  }
-
-  operationsCancel(name: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{name}:cancel", { name }, { body, query: std });
-  }
-
-  fhirStoresConfigureSearch(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:configureSearch", { name }, { body, query: std });
-  }
-
-  consentsDeleteRevision(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.del("/v1beta1/{name}:deleteRevision", { name }, { query: std });
-  }
-
-  annotationStoresEvaluate(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:evaluate", { name }, { body, query: std });
-  }
-
-  fhirStoresExplainDataAccess(name: string, opts: Opts<{ resourceId?: string }> = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{name}:explainDataAccess", { name }, { query: opts });
-  }
-
-  hl7V2StoresExport(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:export", { name }, { body, query: std });
-  }
-
-  dicomStoresGetMetrics(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{name}:getDICOMStoreMetrics", { name }, { query: std });
-  }
-
-  fhirStoresGetMetrics(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{name}:getFHIRStoreMetrics", { name }, { query: std });
-  }
-
-  hl7V2StoresGetMetrics(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{name}:getHL7v2StoreMetrics", { name }, { query: std });
-  }
-
-  hl7V2StoresImport(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:import", { name }, { body, query: std });
-  }
-
-  consentsListRevisions(
-    name: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{name}:listRevisions", { name }, { query: opts });
-  }
-
-  consentsReject(name: string, body: RequestBody, std: StandardQuery = {}): Promise<ConsentResource> {
-    return this.post("/v1beta1/{name}:reject", { name }, { body, query: std });
-  }
-
-  consentsRevoke(name: string, body: RequestBody, std: StandardQuery = {}): Promise<ConsentResource> {
-    return this.post("/v1beta1/{name}:revoke", { name }, { body, query: std });
-  }
-
-  fhirStoresRollback(name: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{name}:rollback", { name }, { body, query: std });
-  }
-
-  nlpAnalyzeEntities(nlpService: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{nlpService}:analyzeEntities", { nlpService }, { body, query: std });
-  }
-
-  annotationStoresList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/annotationStores", { parent }, { query: opts });
-  }
-
-  annotationStoresCreate(
-    parent: string,
-    body: RequestBody,
-    opts: Opts<{ annotationStoreId?: string }> = {}
-  ): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/annotationStores", { parent }, { body, query: opts });
-  }
-
-  annotationsList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string; view?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/annotations", { parent }, { query: opts });
-  }
-
-  annotationsCreate(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/annotations", { parent }, { body, query: std });
-  }
-
-  attributeDefinitionsList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/attributeDefinitions", { parent }, { query: opts });
-  }
-
-  attributeDefinitionsCreate(
-    parent: string,
-    body: RequestBody,
-    opts: Opts<{ attributeDefinitionId?: string }> = {}
-  ): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/attributeDefinitions", { parent }, { body, query: opts });
-  }
-
-  consentArtifactsList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/consentArtifacts", { parent }, { query: opts });
-  }
-
-  consentArtifactsCreate(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/consentArtifacts", { parent }, { body, query: std });
-  }
-
-  consentStoresList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/consentStores", { parent }, { query: opts });
-  }
-
-  consentStoresCreate(
-    parent: string,
-    body: RequestBody,
-    opts: Opts<{ consentStoreId?: string }> = {}
-  ): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/consentStores", { parent }, { body, query: opts });
-  }
-
-  consentsList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/consents", { parent }, { query: opts });
-  }
-
-  consentsCreate(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<ConsentResource> {
-    return this.post("/v1beta1/{parent}/consents", { parent }, { body, query: std });
+  /**
+   * Dispatches any declared endpoint by its `operationId` suffix, e.g.
+   * `call("datasets.list", { parent }, { query: { pageSize: 5 } })`.
+   */
+  call<T = Json>(id: string, pathParams: PathParams = {}, options?: RequestOptions): Promise<T> {
+    const endpoint = SDK_ENDPOINTS.find((candidate) => candidate.operationId === OP + id);
+    if (!endpoint) return Promise.reject(new Error(`Unknown operation: ${id}`));
+    return this.send<T>(endpoint.method, endpoint.path, pathParams, options);
   }
 
   datasetsList(parent: string, opts: Opts<{ pageSize?: number; pageToken?: string }> = {}): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/datasets", { parent }, { query: opts });
+    return this.call("datasets.list", { parent }, { query: opts });
   }
 
   datasetsCreate(parent: string, body: RequestBody, opts: Opts<{ datasetId?: string }> = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{parent}/datasets", { parent }, { body, query: opts });
+    return this.call("datasets.create", { parent }, { body, query: opts });
   }
 
-  dicomStoresList(
-    parent: string,
+  locationsList(
+    name: string,
     opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
   ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/dicomStores", { parent }, { query: opts });
+    return this.call("list", { name }, { query: opts });
   }
 
-  dicomStoresCreate(parent: string, body: RequestBody, opts: Opts<{ dicomStoreId?: string }> = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/dicomStores", { parent }, { body, query: opts });
+  operationsGet(name: string, opts: Opts<{ view?: string }> = {}): Promise<OperationResult> {
+    return this.call("datasets.operations.get", { name }, { query: opts });
   }
 
-  dicomWebInstancesDelete(parent: string, dicomWebPath: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.del("/v1beta1/{parent}/dicomWeb/{dicomWebPath}", { parent, dicomWebPath }, { query: std });
+  messagesDelete(name: string, std: StandardQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("datasets.hl7V2Stores.messages.delete", { name }, { ...options, query: { ...std, ...options.query } });
   }
 
-  dicomWebFramesRetrieveRendered(parent: string, dicomWebPath: string, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.get("/v1beta1/{parent}/dicomWeb/{dicomWebPath}", { parent, dicomWebPath }, { query: std });
+  fhirExecuteBundle(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
+    return this.call("datasets.fhirStores.fhir.executeBundle", { parent }, { body, query: std });
+  }
+
+  fhirCapabilities(name: string, std: StandardQuery = {}): Promise<HttpBody> {
+    return this.call("datasets.fhirStores.fhir.capabilities", { name }, { query: std });
+  }
+
+  fhirStoresCreate(parent: string, body: RequestBody, opts: Opts<{ fhirStoreId?: string }> = {}): Promise<JsonObject> {
+    return this.call("datasets.fhirStores.create", { parent }, { body, query: opts });
+  }
+
+  hl7V2StoresGetMetrics(name: string, std: StandardQuery = {}): Promise<JsonObject> {
+    return this.call("datasets.hl7V2Stores.getHL7v2StoreMetrics", { name }, { query: std });
+  }
+
+  dicomStoresGetMetrics(name: string, std: StandardQuery = {}): Promise<JsonObject> {
+    return this.call("datasets.dicomStores.getDICOMStoreMetrics", { name }, { query: std });
   }
 
   dicomWebStoreInstances(
@@ -829,161 +572,31 @@ export class HealthcareClient {
     body: RequestBody,
     std: StandardQuery = {}
   ): Promise<HttpBody> {
-    return this.post("/v1beta1/{parent}/dicomWeb/{dicomWebPath}", { parent, dicomWebPath }, { body, query: std });
-  }
-
-  fhirExecuteBundle(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.post("/v1beta1/{parent}/fhir", { parent }, { body, query: std });
-  }
-
-  fhirIncomingReferences(
-    parent: string,
-    opts: Opts<{ _count?: number; _page_token?: string; _summary?: string; _type?: string; target?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{parent}/fhir/$references", { parent }, { query: opts });
-  }
-
-  fhirConceptMapSearchTranslate(
-    parent: string,
-    opts: Opts<{
-      code?: string;
-      conceptMapVersion?: string;
-      source?: string;
-      system?: string;
-      target?: string;
-      url?: string;
-    }> = {}
-  ): Promise<HttpBody> {
-    return this.get("/v1beta1/{parent}/fhir/ConceptMap/$translate", { parent }, { query: opts });
-  }
-
-  fhirObservationLastn(parent: string, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.get("/v1beta1/{parent}/fhir/Observation/$lastn", { parent }, { query: std });
-  }
-
-  fhirSearch(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.post("/v1beta1/{parent}/fhir/_search", { parent }, { body, query: std });
-  }
-
-  fhirSearchType(parent: string, resourceType: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.post("/v1beta1/{parent}/fhir/{resourceType}/_search", { parent, resourceType }, { body, query: std });
-  }
-
-  fhirConditionalDelete(parent: string, type: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.del(P_FHIR_TYPE, { parent, type }, { query: std });
-  }
-
-  fhirConditionalPatch(parent: string, type: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.patch(P_FHIR_TYPE, { parent, type }, { body, query: std });
-  }
-
-  fhirCreate(parent: string, type: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.post(P_FHIR_TYPE, { parent, type }, { body, query: std });
-  }
-
-  fhirConditionalUpdate(parent: string, type: string, body: RequestBody, std: StandardQuery = {}): Promise<HttpBody> {
-    return this.put(P_FHIR_TYPE, { parent, type }, { body, query: std });
-  }
-
-  fhirResourceValidate(
-    parent: string,
-    type: string,
-    body: RequestBody,
-    opts: Opts<{ profile?: string }> = {}
-  ): Promise<HttpBody> {
-    return this.post("/v1beta1/{parent}/fhir/{type}/$validate", { parent, type }, { body, query: opts });
-  }
-
-  fhirStoresList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/fhirStores", { parent }, { query: opts });
-  }
-
-  fhirStoresCreate(parent: string, body: RequestBody, opts: Opts<{ fhirStoreId?: string }> = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/fhirStores", { parent }, { body, query: opts });
-  }
-
-  hl7V2StoresList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/hl7V2Stores", { parent }, { query: opts });
-  }
-
-  hl7V2StoresCreate(
-    parent: string,
-    body: RequestBody,
-    opts: Opts<{ hl7V2StoreId?: string }> = {}
-  ): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/hl7V2Stores", { parent }, { body, query: opts });
-  }
-
-  messagesList(
-    parent: string,
-    opts: Opts<{ filter?: string; orderBy?: string; pageSize?: number; pageToken?: string; view?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/messages", { parent }, { query: opts });
-  }
-
-  messagesCreate(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<Message> {
-    return this.post("/v1beta1/{parent}/messages", { parent }, { body, query: std });
+    return this.call("datasets.dicomStores.dicomWeb.storeInstances", { parent, dicomWebPath }, { body, query: std });
   }
 
   messagesBatchGet(parent: string, opts: Opts<{ ids?: readonly string[]; view?: string }> = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{parent}/messages:batchGet", { parent }, { query: opts });
-  }
-
-  messagesIngest(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/messages:ingest", { parent }, { body, query: std });
-  }
-
-  userDataMappingsList(
-    parent: string,
-    opts: Opts<{ filter?: string; pageSize?: number; pageToken?: string }> = {}
-  ): Promise<ListResponse> {
-    return this.get("/v1beta1/{parent}/userDataMappings", { parent }, { query: opts });
-  }
-
-  userDataMappingsCreate(parent: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{parent}/userDataMappings", { parent }, { body, query: std });
+    return this.call("datasets.hl7V2Stores.messages.batchGet", { parent }, { query: opts });
   }
 
   iamGetPolicy(resource: string, opts: Opts<{ "options.requestedPolicyVersion"?: number }> = {}): Promise<Policy> {
-    return this.get("/v1beta1/{resource}:getIamPolicy", { resource }, { query: opts });
+    return this.call("datasets.hl7V2Stores.getIamPolicy", { resource }, { query: opts });
   }
 
-  dicomWebGetStorageInfo(resource: string, std: StandardQuery = {}): Promise<StorageInfo> {
-    return this.get("/v1beta1/{resource}:getStorageInfo", { resource }, { query: std });
+  consentsDeleteRevision(name: string, std: StandardQuery = {}): Promise<JsonObject> {
+    return this.call("datasets.consentStores.consents.deleteRevision", { name }, { query: std });
   }
 
-  dicomWebSetBlobStorageSettings(resource: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{resource}:setBlobStorageSettings", { resource }, { body, query: std });
+  consentsActivate(name: string, body: RequestBody, std: StandardQuery = {}): Promise<ConsentResource> {
+    return this.call("datasets.consentStores.consents.activate", { name }, { body, query: std });
   }
 
-  iamSetPolicy(resource: string, body: RequestBody, std: StandardQuery = {}): Promise<Policy> {
-    return this.post("/v1beta1/{resource}:setIamPolicy", { resource }, { body, query: std });
-  }
-
-  iamTestPermissions(resource: string, body: RequestBody, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.post("/v1beta1/{resource}:testIamPermissions", { resource }, { body, query: std });
-  }
-
-  dicomWebGetSeriesMetrics(series: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{series}:getSeriesMetrics", { series }, { query: std });
-  }
-
-  datasetsDeidentify(sourceDataset: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{sourceDataset}:deidentify", { sourceDataset }, { body, query: std });
-  }
-
-  fhirStoresDeidentify(sourceStore: string, body: RequestBody, std: StandardQuery = {}): Promise<OperationResult> {
-    return this.post("/v1beta1/{sourceStore}:deidentify", { sourceStore }, { body, query: std });
-  }
-
-  dicomWebGetStudyMetrics(study: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.get("/v1beta1/{study}:getStudyMetrics", { study }, { query: std });
+  consentStoresCheckDataAccess(
+    consentStore: string,
+    body: RequestBody,
+    std: StandardQuery = {}
+  ): Promise<CheckDataAccessResult> {
+    return this.call("datasets.consentStores.checkDataAccess", { consentStore }, { body, query: std });
   }
 }
 

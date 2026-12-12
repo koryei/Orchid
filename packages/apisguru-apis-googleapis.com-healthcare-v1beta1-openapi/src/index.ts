@@ -9,7 +9,6 @@ export {
   createClient,
   findEndpoint,
   parseRetryAfter,
-  pickStandardQuery,
 } from "./client.js";
 
 export type {
@@ -39,6 +38,6 @@ export type {
   TokenRefresher,
 } from "./client.js";
 
-export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
+export { MCP_TOOLS, callTool, createToolContext, listTools, pathKeys, toolName } from "./mcp.js";
 
 export type { McpTool, McpToolContext } from "./mcp.js";
