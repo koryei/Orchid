@@ -21,6 +21,9 @@ export {
   resolveSameOrigin,
   safeAssign,
   splitTemplate,
+  type QueryParams,
+  type QueryValue,
+  type TemplateParts,
 } from "./url";
 
 export {
@@ -31,8 +34,6 @@ export {
   sanitizeInput,
   MAX_INPUT_DEPTH,
 } from "./security";
-
-export type { QueryParams, QueryValue, TemplateParts } from "./url";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
