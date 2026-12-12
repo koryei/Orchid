@@ -255,3 +255,70 @@ describe("package wiring", () => {
     );
   });
 });
+
+describe("operation coverage", () => {
+  test("aspsGet interpolates a numeric codeId into the path", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { codeId: 42 }));
+    const client = makeClient(fetch);
+    const asp = await client.aspsGet("u1", 42);
+    expect(asp.codeId).toBe(42);
+    expect(calls[0]?.url).toBe("https://admin.googleapis.com/admin/directory/v1/users/u1/asps/42");
+  });
+
+  test("printServersPatch sends updateMask as a query parameter with the body", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { id: "ps1" }));
+    const client = makeClient(fetch);
+    await client.printServersPatch("customers/C01/printServers/ps1", { displayName: "Queue" }, { updateMask: "displayName" });
+    expect(calls[0]?.method).toBe("PATCH");
+    expect(calls[0]?.url).toBe(
+      "https://admin.googleapis.com/admin/directory/v1/customers/C01/printServers/ps1?updateMask=displayName"
+    );
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({ displayName: "Queue" });
+  });
+
+  test("channelsStop posts to the non-v1 channel root", async () => {
+    const { fetch, calls } = mockTransport(() => new Response(null, { status: 200 }));
+    const client = makeClient(fetch);
+    await client.channelsStop({ id: "chan-1", type: "web_hook" });
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.url).toBe("https://admin.googleapis.com/admin/directory_v1/channels/stop");
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({ id: "chan-1", type: "web_hook" });
+  });
+
+  test("buildingsInsert forwards coordinatesSource alongside the body", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { buildingId: "b1" }));
+    const client = makeClient(fetch);
+    await client.buildingsInsert("my_customer", { buildingName: "HQ" }, { coordinatesSource: "CLIENT_SPECIFIED" });
+    expect(calls[0]?.url).toBe(
+      "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/resources/buildings?coordinatesSource=CLIENT_SPECIFIED"
+    );
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({ buildingName: "HQ" });
+  });
+
+  test("userAliasesWatch sends both channel body and event query", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { id: "chan-2" }));
+    const client = makeClient(fetch);
+    await client.userAliasesWatch("u1", { address: "https://hook.example" }, { event: "add" });
+    expect(calls[0]?.url).toBe("https://admin.googleapis.com/admin/directory/v1/users/u1/aliases/watch?event=add");
+    expect(JSON.parse(String(calls[0]?.body))).toEqual({ address: "https://hook.example" });
+  });
+
+  test("mobiledevicesDelete hits the mobile device resource path", async () => {
+    const { fetch, calls } = mockTransport(() => new Response(null, { status: 204 }));
+    const client = makeClient(fetch);
+    await client.mobiledevicesDelete("my_customer", "dev-9");
+    expect(calls[0]?.method).toBe("DELETE");
+    expect(calls[0]?.url).toBe(
+      "https://admin.googleapis.com/admin/directory/v1/customer/my_customer/devices/mobile/dev-9"
+    );
+  });
+
+  test("channels_stop MCP tool requires a body and dispatches", async () => {
+    const { fetch, calls } = mockTransport(() => new Response(null, { status: 200 }));
+    const client = makeClient(fetch);
+    const tool = MCP_TOOLS_BY_NAME.get("channels_stop");
+    expect(tool?.inputSchema.safeParse({}).success).toBe(false);
+    await callMcpTool("channels_stop", { body: { id: "chan-3" } }, client);
+    expect(calls[0]?.url).toBe("https://admin.googleapis.com/admin/directory_v1/channels/stop");
+  });
+});
