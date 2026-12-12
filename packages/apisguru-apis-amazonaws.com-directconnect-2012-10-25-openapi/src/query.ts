@@ -14,10 +14,9 @@ export function appendQuery(
 ): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
+    if (value !== undefined && value !== "") {
+      entries.push([key, String(value)]);
     }
-    entries.push([key, String(value)]);
   }
   if (entries.length === 0) {
     return path;
@@ -26,6 +25,5 @@ export function appendQuery(
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }

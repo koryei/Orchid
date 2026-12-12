@@ -33,8 +33,7 @@ const RESERVED_HEADERS = new Set([
 
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARS = /[\r\n\0]/;
-const ENCODED_SEPARATOR = /%(?:2e|2f|5c)/i;
-const TRAVERSAL_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+const UNSAFE_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)|%(?:2e|2f|5c)/i;
 
 /**
  * Validates one outgoing header.
@@ -46,13 +45,13 @@ const TRAVERSAL_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
  */
 export function assertSafeHeader(name: string, value: string): void {
   if (!HEADER_NAME.test(name)) {
-    throw new Error(`Refusing to send a header with an invalid name: ${name.slice(0, 32)}`);
+    throw new Error(`invalid name in header ${name}`);
   }
   if (RESERVED_HEADERS.has(name.toLowerCase())) {
-    throw new Error(`Refusing to override the reserved header ${name}`);
+    throw new Error(`reserved header ${name}`);
   }
   if (CONTROL_CHARS.test(value)) {
-    throw new Error(`Refusing to send a header with CRLF or NUL characters: ${name}`);
+    throw new Error(`CRLF or NUL in header value ${name}`);
   }
 }
 
@@ -66,16 +65,16 @@ export function assertSafeHeader(name: string, value: string): void {
  */
 export function assertSafePath(path: string): void {
   if (path.length > MAX_PATH_LENGTH) {
-    throw new Error("Refusing to send an oversized request path");
+    throw new Error("oversized path");
   }
   if (CONTROL_CHARS.test(path)) {
-    throw new Error("Refusing to send a request path with control characters");
+    throw new Error("control characters in path");
   }
-  if (TRAVERSAL_SEGMENT.test(path) || ENCODED_SEPARATOR.test(path)) {
-    throw new Error("Refusing to send a request path with traversal segments");
+  if (UNSAFE_SEGMENT.test(path)) {
+    throw new Error("traversal segment in path");
   }
   if (path.includes("\\") || path.includes("@")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error("foreign origin");
   }
 }
 
@@ -84,17 +83,16 @@ function cloneSanitized(value: unknown, depth: number, maxDepth: number): unknow
     return value;
   }
   if (depth >= maxDepth) {
-    throw new Error(`Refusing to send a payload nested deeper than ${maxDepth} levels`);
+    throw new Error(`payload nested deeper than ${maxDepth}`);
   }
   if (Array.isArray(value)) {
     return value.map((item) => cloneSanitized(item, depth + 1, maxDepth));
   }
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (DANGEROUS_KEYS.has(key)) {
-      continue;
+    if (!DANGEROUS_KEYS.has(key)) {
+      out[key] = cloneSanitized(item, depth + 1, maxDepth);
     }
-    out[key] = cloneSanitized(item, depth + 1, maxDepth);
   }
   return out;
 }
@@ -129,14 +127,14 @@ export function assertBoundedInput(input: unknown): void {
     }
     nodes += 1;
     if (nodes > MAX_MCP_INPUT_NODES) {
-      throw new Error("MCP input is too large to validate");
+      throw new Error("MCP input too large");
     }
     if (entry.depth > MAX_MCP_INPUT_DEPTH) {
-      throw new Error(`MCP input is nested deeper than ${MAX_MCP_INPUT_DEPTH} levels`);
+      throw new Error(`MCP input nested deeper than ${MAX_MCP_INPUT_DEPTH}`);
     }
     if (typeof entry.value === "string") {
       if (entry.value.length > MAX_MCP_STRING_LENGTH) {
-        throw new Error("MCP input contains an oversized string");
+        throw new Error("MCP input carries an oversized string");
       }
     } else if (entry.value !== null && typeof entry.value === "object") {
       for (const item of Object.values(entry.value)) {
@@ -157,10 +155,9 @@ export const REDACTED = "[REDACTED]";
 export function redactSecrets(text: string, secrets: Array<string | undefined>): string {
   let out = text;
   for (const secret of secrets) {
-    if (secret === undefined || secret.length < 4) {
-      continue;
+    if (secret !== undefined && secret.length > 3) {
+      out = out.split(secret).join(REDACTED);
     }
-    out = out.split(secret).join(REDACTED);
   }
   return out;
 }
@@ -174,8 +171,5 @@ export function redactError(error: unknown, ...secrets: Array<string | undefined
     return error;
   }
   const message = redactSecrets(error.message, secrets);
-  if (message === error.message) {
-    return error;
-  }
-  return new Error(message);
+  return message === error.message ? error : new Error(message);
 }

@@ -17,12 +17,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   assertSafePath(path);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (url.origin !== base.origin || relative.startsWith("//")) {
+    throw new Error("foreign origin");
   }
   return url.toString();
 }

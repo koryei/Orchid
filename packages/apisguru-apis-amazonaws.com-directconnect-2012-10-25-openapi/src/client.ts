@@ -57,36 +57,36 @@ export class DirectConnectApiError extends Error {
     super(redactSecrets(message, secrets));
     this.name = "DirectConnectApiError";
     this.status = status;
-    this.body =
-      typeof body === "string" ? redactSecrets(body, secrets) : redactBody(body, secrets);
+    this.body = redactBody(body, secrets);
     this.code = code;
   }
 }
 
 /** Redacts secrets from every string leaf of a parsed error body. */
 function redactBody(body: unknown, secrets: string[]): unknown {
-  if (secrets.length === 0) {
-    return body;
-  }
   if (typeof body === "string") {
     return redactSecrets(body, secrets);
-  }
-  if (body === null || typeof body !== "object") {
-    return body;
   }
   if (Array.isArray(body)) {
     return body.map((item) => redactBody(item, secrets));
   }
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(body)) {
-    out[key] = redactBody(value, secrets);
+  if (body !== null && typeof body === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body)) {
+      out[key] = redactBody(value, secrets);
+    }
+    return out;
   }
-  return out;
+  return body;
 }
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://directconnect.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "OvertureService";
+
+/** Selector shared by every request path and `X-Amz-Target` header. */
+const TARGET_PREFIX = `${SERVICE_TARGET_PREFIX}.`;
+const TARGET_PATH_PREFIX = `/#X-Amz-Target=${TARGET_PREFIX}`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
@@ -1047,21 +1047,17 @@ export type OperationId = (typeof OPERATION_IDS)[number];
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
-  path: `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`,
+  path: TARGET_PATH_PREFIX + operationId,
   operationId,
 }));
 
-/** Operations whose OpenAPI request carries no body: their first argument is options. */
-const NO_BODY = new Set<OperationId>([
-  "DescribeCustomerMetadata",
-  "DescribeLocations",
-  "DescribeVirtualGateways",
-]);
+/**
+ * Indices in {@link OPERATION_IDS} of the operations whose OpenAPI request
+ * carries no body: their first argument is options.
+ */
+const NO_BODY = new Set([36, 46, 49]);
 
 function parseBody(text: string): unknown {
-  if (text.trim().length === 0) {
-    return {};
-  }
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -1070,14 +1066,8 @@ function parseBody(text: string): unknown {
 }
 
 function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "__type" in body) {
-    const raw = (body as Record<string, unknown>)["__type"];
-    if (typeof raw === "string") {
-      const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
-    }
-  }
-  return undefined;
+  const raw = (body as Record<string, unknown> | null | undefined)?.["__type"];
+  return typeof raw === "string" ? raw.slice(raw.indexOf("#") + 1) : undefined;
 }
 
 /**
@@ -1086,8 +1076,8 @@ function errorCode(body: unknown): string | undefined {
  * Only the trailing token of a `Bearer`-style credential is kept: the scheme
  * prefix is public, the secret is not.
  */
-function secretsOf(authorization: string | null): string[] {
-  if (authorization === null || authorization.length === 0) {
+function secretsOf(authorization: string | null | undefined): string[] {
+  if (!authorization) {
     return [];
   }
   const space = authorization.lastIndexOf(" ");
@@ -1095,17 +1085,19 @@ function secretsOf(authorization: string | null): string[] {
 }
 
 const MAX_BACKOFF_MS = 2_000;
+const BASE_DELAY_MS = 50;
+const BACKOFF_ABORTED = "Request aborted during retry backoff";
 
 /** Abortable sleep used between retries so a cancelled request stops at once. */
 function sleepOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal !== undefined && signal.aborted) {
-      reject(new Error("Request aborted during retry backoff"));
+    if (signal?.aborted) {
+      reject(new Error(BACKOFF_ABORTED));
       return;
     }
     const onAbort = (): void => {
       clearTimeout(timer);
-      reject(new Error("Request aborted during retry backoff"));
+      reject(new Error(BACKOFF_ABORTED));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -1115,25 +1107,16 @@ function sleepOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void
   });
 }
 
-/** Seconds from a `Retry-After` header, accepting only delay-seconds values. */
-function parseRetryAfter(header: string | null): number | undefined {
-  if (header === null) {
-    return undefined;
+/**
+ * Delay before the next attempt: `Retry-After` delay-seconds when the header
+ * carries a valid value, exponential backoff otherwise.
+ */
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  const header = retryAfter?.trim() ?? "";
+  if (/^\d+(?:\.\d+)?$/.test(header)) {
+    return Math.min(Number(header) * 1000, MAX_BACKOFF_MS);
   }
-  const trimmed = header.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    return undefined;
-  }
-  const seconds = Number(trimmed);
-  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = parseRetryAfter(retryAfter);
-  if (seconds !== undefined) {
-    return Math.min(seconds * 1000, MAX_BACKOFF_MS);
-  }
-  return Math.min(baseDelayMs * 2 ** attempt, MAX_BACKOFF_MS);
+  return Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_BACKOFF_MS);
 }
 
 /**
@@ -1145,15 +1128,12 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * the last token is remembered only so errors can be redacted.
  */
 export class TokenRefresher {
-  private readonly provider: TokenProvider;
   private inflight: Promise<string> | null = null;
   private cached: string | null = null;
   private started = 0;
   private last: string | null = null;
 
-  constructor(provider: TokenProvider) {
-    this.provider = provider;
-  }
+  constructor(private readonly provider: TokenProvider) {}
 
   /** Number of refreshes actually started so far. */
   get refreshes(): number {
@@ -1166,9 +1146,9 @@ export class TokenRefresher {
   }
 
   /** Returns the cached token or awaits the single in-flight refresh. */
-  async get(): Promise<string> {
+  get(): Promise<string> {
     if (this.cached !== null) {
-      return this.cached;
+      return Promise.resolve(this.cached);
     }
     if (this.inflight === null) {
       this.started += 1;
@@ -1214,15 +1194,16 @@ export class DirectConnectClient {
 
   static {
     const proto = DirectConnectClient.prototype as unknown as Record<string, OperationMethod>;
-    for (const operationId of OPERATION_IDS) {
-      const key = operationId.charAt(0).toLowerCase() + operationId.slice(1);
-      proto[key] = function (this: DirectConnectClient, body, options) {
-        const headless = NO_BODY.has(operationId);
-        return this.invoke(
-          operationId,
-          headless ? undefined : (body as JsonObject | undefined),
-          headless ? ((body ?? options) as RequestOptions | undefined) : options
-        );
+    for (const [index, operationId] of OPERATION_IDS.entries()) {
+      const headless = NO_BODY.has(index);
+      proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+        this: DirectConnectClient,
+        body,
+        options
+      ) {
+        return headless
+          ? this.invoke(operationId, undefined, (body ?? options) as RequestOptions | undefined)
+          : this.invoke(operationId, body as JsonObject | undefined, options);
       };
     }
   }
@@ -1256,7 +1237,7 @@ export class DirectConnectClient {
 
   /** Path of one operation, including its `X-Amz-Target` selector. */
   operationPath(operationId: OperationId): string {
-    return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+    return TARGET_PATH_PREFIX + operationId;
   }
 
   private async invoke<T>(
@@ -1267,14 +1248,13 @@ export class DirectConnectClient {
     const url = this.buildUrl(this.operationPath(operationId));
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
-    const extraHeaders = Object.entries(options?.headers ?? {});
-    for (const [name, value] of extraHeaders) {
+    const extra = Object.entries(options?.headers ?? {});
+    for (const [name, value] of extra) {
       assertSafeHeader(name, value);
     }
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (external !== undefined && external.aborted) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (external?.aborted) {
         throw new Error(`Request for ${operationId} aborted`);
       }
       const controller = new AbortController();
@@ -1282,14 +1262,14 @@ export class DirectConnectClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
+        const headers: Record<string, string> = {
+          ...this.defaultHeaders,
+          "X-Amz-Target": TARGET_PREFIX + operationId,
+        };
         if (this.tokens !== null) {
-          headers.set("Authorization", await this.tokens.get());
+          headers.Authorization = await this.tokens.get();
         }
-        for (const [key, value] of extraHeaders) {
-          headers.set(key, value);
-        }
+        Object.assign(headers, options?.headers);
         const response = await this.fetchImpl(url, {
           method: "POST",
           headers,
@@ -1297,7 +1277,7 @@ export class DirectConnectClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        if (response.ok && (response.status === 204 || text.trim().length === 0)) {
+        if (response.ok && (response.status === 204 || text.trim() === "")) {
           return {} as T;
         }
         const parsed = parseBody(text);
@@ -1307,38 +1287,34 @@ export class DirectConnectClient {
         if (response.status === 401 && this.tokens !== null) {
           this.tokens.invalidate();
         }
-        const retryable =
-          !(external !== undefined && external.aborted) &&
+        if (
           RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries;
-        if (retryable) {
-          await sleepOrAbort(backoffMs(attempt, 50, response.headers.get("Retry-After")), external);
+          attempt < this.maxRetries &&
+          !external?.aborted
+        ) {
+          await sleepOrAbort(backoffMs(attempt, response.headers.get("Retry-After")), external);
           continue;
         }
-        const secrets = secretsOf(headers.get("Authorization"));
         throw new DirectConnectApiError(
           `HTTP ${response.status} for ${operationId}`,
           response.status,
           parsed,
           errorCode(parsed),
-          secrets
+          secretsOf(headers.Authorization)
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof DirectConnectApiError || (external !== undefined && external.aborted)) {
+        if (error instanceof DirectConnectApiError || external?.aborted) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleepOrAbort(backoffMs(attempt, 50, null), external);
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleepOrAbort(backoffMs(attempt, null), external);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 }
 
@@ -1556,3 +1532,4 @@ export interface DirectConnectClient {
 export function createClient(config: DirectConnectClientConfig = {}): DirectConnectClient {
   return new DirectConnectClient(config);
 }
+
