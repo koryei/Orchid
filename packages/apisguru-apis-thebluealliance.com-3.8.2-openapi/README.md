@@ -1,8 +1,8 @@
 # The Blue Alliance API v3
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
-> Overview Information and statistics about FIRST Robotics Competition teams and events.
+> Information and statistics about FIRST Robotics Competition teams and events.
 
 | | |
 |---|---|
@@ -10,7 +10,7 @@
 | **API version** | 3.8.2 |
 | **Operations** | 65 |
 | **Base URL** | `https://www.thebluealliance.com/api/v3` |
-| **Authentication** | API key (`apiKey`) |
+| **Authentication** | API key in the `X-TBA-Auth-Key` header (security scheme `apiKey`) |
 
 ## What is in this package
 
@@ -19,8 +19,58 @@ It gives you two ways to call the same API:
 
 - `src/client.ts` — a zero-dependency TypeScript SDK built only on web standards (`fetch`, `URL`, `Headers`, `AbortController`). It exports `SDK_ENDPOINTS`, one entry for every operation below.
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
-- `src/index.ts` — re-exports both.
-- `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+- `src/index.ts` — re-exports the SDK, the MCP server and the security helpers.
+- `src/security.ts` — input guards for header values, path parameters and JSON payloads.
+- `test/sdk.test.ts` and `test/redteam.test.ts` — mock-HTTP tests for the SDK methods, the MCP tool handlers and hostile input.
+
+## Quick start
+
+```ts
+import {
+  ApiError,
+  TBAClient,
+  createClient,
+} from "@orchid/apisguru-apis-thebluealliance.com-3.8.2-openapi";
+
+// The API key is sent as the X-TBA-Auth-Key header.
+const tba: TBAClient = createClient({ apiKey: process.env.TBA_API_KEY });
+
+// GET /team/{team_key}
+const team = await tba.getTeam("frc254");
+console.log(team.nickname, team.team_number);
+
+// GET /event/{event_key}/matches
+const matches = await tba.getEventMatches("2016nytr");
+console.log(matches.length);
+
+// GET /status
+const status = await tba.getStatus();
+console.log(status.current_season);
+```
+
+Every method takes the path parameters first and an optional `RequestOptions` last, so you can pass a caching ETag or your own abort signal:
+
+```ts
+const controller = new AbortController();
+const cached = await tba.getTeam("frc254", {
+  ifNoneMatch: 'W/"abc"',
+  signal: controller.signal,
+});
+```
+
+You can also call an operation by its OpenAPI id: `tba.call("getTeam", { team_key: "frc254" })`.
+
+To expose the API to an AI assistant, build the MCP server. Tool names are the operation ids in snake case (`get_team`, `get_event_matches`):
+
+```ts
+import { TBAClient, createMcpServer } from "@orchid/apisguru-apis-thebluealliance.com-3.8.2-openapi";
+
+const server = createMcpServer(new TBAClient({ apiKey: process.env.TBA_API_KEY }));
+const result = await server.callTool("get_team", { team_key: "frc254" });
+console.log(result.content[0]?.text);
+```
+
+By default the client retries `429`, `502`, `503`, `504` and network failures twice, honours `Retry-After`, and times out each attempt after 15 seconds. Pass `baseUrl`, `timeoutMs`, `maxRetries` or `fetch` to `TBAClient` to change that.
 
 ## Operations (40 of 65 shown)
 
@@ -31,7 +81,7 @@ It gives you two ways to call the same API:
 | `GET` | `/district/{district_key}/events/simple` | `getDistrictEventsSimple` | Gets a short-form list of events in the given district. |
 | `GET` | `/district/{district_key}/rankings` | `getDistrictRankings` | Gets a list of team district rankings for the given district. |
 | `GET` | `/district/{district_key}/teams` | `getDistrictTeams` | Gets a list of Team objects that competed in events in the given district. |
-| `GET` | `/district/{district_key}/teams/keys` | `getDistrictTeamsKeys` | Gets a list of Team objects that competed in events in the given district. |
+| `GET` | `/district/{district_key}/teams/keys` | `getDistrictTeamsKeys` | Gets a list of team keys for teams that competed in events in the given district. |
 | `GET` | `/district/{district_key}/teams/simple` | `getDistrictTeamsSimple` | Gets a short-form list of Team objects that competed in events in the given district. |
 | `GET` | `/districts/{year}` | `getDistrictsByYear` | Gets a list of districts and their corresponding district key, for the given year. |
 | `GET` | `/event/{event_key}` | `getEvent` | Gets an Event. |
@@ -42,7 +92,7 @@ It gives you two ways to call the same API:
 | `GET` | `/event/{event_key}/matches` | `getEventMatches` | Gets a list of matches for the given event. |
 | `GET` | `/event/{event_key}/matches/keys` | `getEventMatchesKeys` | Gets a list of match keys for the given event. |
 | `GET` | `/event/{event_key}/matches/simple` | `getEventMatchesSimple` | Gets a short-form list of matches for the given event. |
-| `GET` | `/event/{event_key}/matches/timeseries` | `getEventMatchTimeseries` | Gets an array of Match Keys for the given event key that have timeseries data. |
+| `GET` | `/event/{event_key}/matches/timeseries` | `getEventMatchTimeseries` | Gets the match keys of the given event that have timeseries data. |
 | `GET` | `/event/{event_key}/oprs` | `getEventOPRs` | Gets a set of Event OPRs (including OPR, DPR, and CCWM) for the given Event. |
 | `GET` | `/event/{event_key}/predictions` | `getEventPredictions` | Gets information on TBA-generated predictions for the given Event. |
 | `GET` | `/event/{event_key}/rankings` | `getEventRankings` | Gets a list of team rankings for the Event. |
@@ -56,7 +106,7 @@ It gives you two ways to call the same API:
 | `GET` | `/events/{year}/simple` | `getEventsByYearSimple` | Gets a short-form list of events in the given year. |
 | `GET` | `/match/{match_key}` | `getMatch` | Gets a Match object for the given match key. |
 | `GET` | `/match/{match_key}/simple` | `getMatchSimple` | Gets a short-form Match object for the given match key. |
-| `GET` | `/match/{match_key}/timeseries` | `getMatchTimeseries` | Gets an array of game-specific Match Timeseries objects for the given match key or an empty array… |
+| `GET` | `/match/{match_key}/timeseries` | `getMatchTimeseries` | Gets game-specific Match Timeseries objects for the given match key, or an empty array. |
 | `GET` | `/match/{match_key}/zebra_motionworks` | `getMatchZebra` | Gets Zebra MotionWorks data for a Match for the given match key. |
 | `GET` | `/status` | `getStatus` | Returns API status, and TBA status information. |
 | `GET` | `/team/{team_key}` | `getTeam` | Gets a Team object for the team referenced by the given key. |
@@ -71,6 +121,6 @@ The remaining 25 operations are listed in `SDK_ENDPOINTS` in `src/client.ts`.
 
 ## Check it yourself
 
-From this folder run the tests with `bun test`. The same checks run for every package before Orchid accepts it.
+From this folder run the tests with `bun test` and the type check with `bun run typecheck`. The same checks run for every package before Orchid accepts it.
 
 See also: [`SKILL.md`](SKILL.md) (a short guide written for AI assistants) and the [package catalog](../../CATALOG.md).
