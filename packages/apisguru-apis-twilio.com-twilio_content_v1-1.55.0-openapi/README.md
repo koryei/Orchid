@@ -15,6 +15,8 @@ endpoint parity across both surfaces.
 
 ## Endpoints
 
+The OpenAPI document defines 6 operations, and all 6 are covered by the SDK and the MCP server.
+
 | Method | Path | Operation |
 | --- | --- | --- |
 | GET | `/v1/Content` | `ListContent` |
