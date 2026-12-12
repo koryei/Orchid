@@ -4,11 +4,14 @@
  * Azure AD access tokens expire while dozens of requests are in flight. If each
  * request refreshed the token on its own the SDK would stampede the identity
  * endpoint and could leak stale tokens. This wrapper guarantees that concurrent
- * `401` responses share exactly one refresh promise.
+ * `401` responses share exactly one refresh promise, that a refresh which
+ * resolves to an empty or CRLF-carrying token is refused, and that no error
+ * message ever contains the token itself.
  *
  * Uses only Web Standards: `fetch`, `Headers`, `RequestInit`.
  */
 import type { FetchLike } from "./client";
+import { bearerToken, errorMessage, headerToken, redactSecrets } from "./security";
 
 /** Options accepted by {@link createAuthenticatedFetch}. */
 export interface AuthFetchOptions {
@@ -41,9 +44,12 @@ export interface AuthenticatedFetch {
 export function createAuthenticatedFetch(options: AuthFetchOptions): AuthenticatedFetch {
   const baseFetch = options.fetch ?? globalThis.fetch;
   const headerName = options.headerName ?? "Authorization";
-  let token = options.accessToken;
+  headerToken(headerName, "x");
+  let token = bearerToken(options.accessToken);
   let inFlight: Promise<string> | null = null;
   let refreshCount = 0;
+
+  const knownSecrets = (): readonly string[] => [token, options.accessToken];
 
   const refresh = (): Promise<string> => {
     const handler = options.refreshToken;
@@ -54,8 +60,12 @@ export function createAuthenticatedFetch(options: AuthFetchOptions): Authenticat
       refreshCount += 1;
       inFlight = handler()
         .then((next) => {
-          token = next;
-          return next;
+          const accepted = bearerToken(next);
+          token = accepted;
+          return accepted;
+        })
+        .catch((error: unknown) => {
+          throw new Error(`Token refresh failed: ${redactSecrets(errorMessage(error), knownSecrets())}`);
         })
         .finally(() => {
           inFlight = null;
@@ -66,7 +76,7 @@ export function createAuthenticatedFetch(options: AuthFetchOptions): Authenticat
 
   const withToken = (init: RequestInit | undefined, value: string): RequestInit => {
     const headers = new Headers(init?.headers);
-    headers.set(headerName, `Bearer ${value}`);
+    headers.set(headerName, `Bearer ${bearerToken(value)}`);
     return { ...init, headers };
   };
 
