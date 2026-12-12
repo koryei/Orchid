@@ -8,7 +8,12 @@
  */
 import { MCP_TOOLS, findTool, type McpTool } from "./mcp";
 import type { JsonObject, Route53Client } from "./client";
-import { assertSafeStructure, describeError, redactSecrets, type StructureLimits } from "./security";
+import {
+  assertSafeStructure,
+  describeError,
+  redactSecrets,
+  type StructureLimits,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-route53-2013-04-01-openapi/security";
 
 /** Smallest input string that is treated as a possible secret. */
 const MIN_SECRET_LENGTH = 8;

@@ -7,8 +7,13 @@
  * scrubbed from any error that escapes fetch, and concurrent token refreshes
  * are collapsed into a single provider call.
  */
-import { Route53Client, type Route53ClientConfig, type RequestOptions } from "./client";
-import { SingleFlight, assertSafeHeaders, redactSecrets } from "./security";
+import { Route53Client } from "./client";
+import type { RequestOptions, Route53ClientConfig } from "./client";
+import {
+  SingleFlight,
+  assertSafeHeaders,
+  redactSecrets,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-route53-2013-04-01-openapi/security";
 
 /** Shortest header value that is treated as a possible credential. */
 const MIN_SECRET_LENGTH = 8;
@@ -18,6 +23,10 @@ function secretsOf(headers: Record<string, string> | undefined): string[] {
     return [];
   }
   return Object.values(headers).filter((value) => value.length >= MIN_SECRET_LENGTH);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -36,8 +45,7 @@ export function guardedFetch(
     try {
       return await inner(input, init);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(redactSecrets(message, secrets));
+      throw new Error(redactSecrets(messageOf(error), secrets));
     }
   };
   return guarded as typeof globalThis.fetch;
@@ -79,8 +87,7 @@ export class HardenedRoute53Client extends Route53Client {
       this.accessToken = token;
       return token;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(redactSecrets(message, this.secrets));
+      throw new Error(redactSecrets(messageOf(error), this.secrets));
     }
   }
 
@@ -97,8 +104,7 @@ export class HardenedRoute53Client extends Route53Client {
     try {
       return await run({ ...options, headers });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(redactSecrets(message, this.secrets));
+      throw new Error(redactSecrets(messageOf(error), this.secrets));
     }
   }
 }
