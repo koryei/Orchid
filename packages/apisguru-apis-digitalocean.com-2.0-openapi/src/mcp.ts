@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type CallArgs, type ClientOptions, type QueryValue } from "./client";
+import {
+  ApiError,
+  OrchidClient,
+  assertBounded,
+  redact,
+  safeRecord,
+  type CallArgs,
+  type ClientOptions,
+  type QueryValue,
+} from "./client";
 import { OPERATIONS, type OperationMeta, type OperationParam } from "./operations";
 
 /** Text content block returned by an MCP tool handler. */
@@ -37,20 +46,23 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-digitalocean.com-2.0-openapi";
 const SERVER_VERSION = "2.0.0";
 
+/** Longest scalar accepted for a single MCP parameter (ReDoS/DoS guard). */
+export const MAX_PARAM_LENGTH = 4096;
+
 function paramSchema(param: OperationParam): z.ZodTypeAny {
   let field: z.ZodTypeAny;
   if (param.enumValues && param.enumValues.length > 0) {
     field = z.enum([...param.enumValues] as [string, ...string[]]);
   } else if (param.type === "integer") {
-    field = z.number().int();
+    field = z.number().int().finite();
   } else if (param.type === "number") {
-    field = z.number();
+    field = z.number().finite();
   } else if (param.type === "boolean") {
     field = z.boolean();
   } else if (param.type === "array") {
-    field = z.array(z.union([z.string(), z.number()]));
+    field = z.array(z.union([z.string().max(MAX_PARAM_LENGTH), z.number()])).max(1000);
   } else {
-    field = z.string();
+    field = z.string().max(MAX_PARAM_LENGTH);
   }
   if (param.required) return field;
   return field.optional();
@@ -75,7 +87,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error", []);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -108,16 +120,18 @@ export function createTool(client: OrchidClient, operation: OperationMeta): McpT
     operationId: operation.operationId,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      try {
+        assertBounded(input);
+      } catch (error) {
+        return errorResult(error);
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
-        return { content: [{ type: "text", text: parsed.error.message }], isError: true };
+        return { content: [{ type: "text", text: redact(parsed.error.message, []) }], isError: true };
       }
       try {
-        const data = await client.call<unknown>(
-          operation.method,
-          operation.path,
-          toCallArgs(operation, parsed.data as Record<string, unknown>)
-        );
+        const fields = safeRecord(parsed.data, "input") as Record<string, unknown>;
+        const data = await client.call<unknown>(operation.method, operation.path, toCallArgs(operation, fields));
         return textResult(data);
       } catch (error) {
         return errorResult(error);
@@ -142,7 +156,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     listTools: () => tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name: string, input: unknown): Promise<McpToolResult> => {
       const tool = byName.get(name);
-      if (!tool) return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      if (!tool) return { content: [{ type: "text", text: `Unknown tool: ${redact(name, [])}` }], isError: true };
       return tool.handler(input);
     },
   };
