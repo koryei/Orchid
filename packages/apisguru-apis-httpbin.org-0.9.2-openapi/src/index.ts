@@ -1,4 +1,5 @@
 export {
+  createClient,
   AbortError,
   ApiError,
   DecodeError,
@@ -10,7 +11,6 @@ export {
   assertSafeHeader,
   assertSafeSegment,
   backoffDelay,
-  createClient,
   decodeBody,
   isDangerousKey,
   parseRetryAfter,
