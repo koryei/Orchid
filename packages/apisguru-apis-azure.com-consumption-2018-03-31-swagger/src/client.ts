@@ -5,6 +5,10 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Caller-controlled values are validated and encoded before they reach a URL,
  * a header, or a JSON body, so hostile input cannot escape its slot.
+ *
+ * Every operation is one row of a table: the typed surface lives on an
+ * interface (erased at compile time) and the runtime methods are built once
+ * from the table, so each path template and wrapper exists exactly once.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -489,10 +493,98 @@ export class TokenRefreshError extends Error {
   }
 }
 
+/** Typed surface of {@link ConsumptionClient}: one method per OpenAPI operation. */
+export interface ConsumptionApi {
+  getBalancesByBillingAccountByBillingPeriod(params: BillingPeriodParams): Promise<Balance>;
+  marketplacesByBillingAccountListByBillingPeriod(
+    params: BillingPeriodParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  usageDetailsByBillingAccountListByBillingPeriod(
+    params: BillingPeriodParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  getBalancesByBillingAccount(params: BillingAccountParams): Promise<Balance>;
+  costTagsGet(params: BillingAccountParams): Promise<CostTags>;
+  costTagsCreateOrUpdate(params: CostTagsParams): Promise<CostTags>;
+  marketplacesByBillingAccountList(
+    params: BillingAccountParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  usageDetailsByBillingAccountList(
+    params: BillingAccountParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  marketplacesByDepartmentListByBillingPeriod(
+    params: DepartmentBillingPeriodParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  usageDetailsByDepartmentListByBillingPeriod(
+    params: DepartmentBillingPeriodParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  marketplacesByDepartmentList(params: DepartmentParams & MarketplacesParams): Promise<MarketplacesListResult>;
+  usageDetailsByDepartmentList(params: DepartmentParams & UsageDetailsParams): Promise<UsageDetailsListResult>;
+  marketplacesByEnrollmentAccountsListByBillingPeriod(
+    params: EnrollmentAccountBillingPeriodParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  usageDetailsByEnrollmentAccountListByBillingPeriod(
+    params: EnrollmentAccountBillingPeriodParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  marketplacesByEnrollmentAccountsList(
+    params: EnrollmentAccountParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  usageDetailsByEnrollmentAccountList(
+    params: EnrollmentAccountParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  reservationsDetailsListByReservationOrder(
+    params: ReservationDetailsParams
+  ): Promise<ReservationDetailsListResult>;
+  reservationsSummariesListByReservationOrder(
+    params: ReservationSummariesParams
+  ): Promise<ReservationSummariesListResult>;
+  reservationsDetailsListByReservationOrderAndReservation(
+    params: ReservationDetailsParams & { reservationId: string }
+  ): Promise<ReservationDetailsListResult>;
+  reservationsSummariesListByReservationOrderAndReservation(
+    params: ReservationSummariesParams & { reservationId: string }
+  ): Promise<ReservationSummariesListResult>;
+  operationsList(params?: CommonParams): Promise<OperationListResult>;
+  tagsGet(params: BillingAccountParams): Promise<Tags>;
+  marketplacesListByBillingPeriod(
+    params: SubscriptionBillingPeriodParams & MarketplacesParams
+  ): Promise<MarketplacesListResult>;
+  priceSheetGetByBillingPeriod(
+    params: SubscriptionBillingPeriodParams & PriceSheetParams
+  ): Promise<PriceSheetResult>;
+  usageDetailsListByBillingPeriod(
+    params: SubscriptionBillingPeriodParams & UsageDetailsParams
+  ): Promise<UsageDetailsListResult>;
+  budgetsList(params: SubscriptionParams): Promise<BudgetsListResult>;
+  budgetsDelete(params: BudgetParams): Promise<void>;
+  budgetsGet(params: BudgetParams): Promise<Budget>;
+  budgetsCreateOrUpdate(params: BudgetParams): Promise<Budget>;
+  marketplacesList(params: SubscriptionParams & MarketplacesParams): Promise<MarketplacesListResult>;
+  priceSheetGet(params: SubscriptionParams & PriceSheetParams): Promise<PriceSheetResult>;
+  reservationRecommendationsList(
+    params: ReservationRecommendationsParams
+  ): Promise<ReservationRecommendationsListResult>;
+  usageDetailsList(params: SubscriptionParams & UsageDetailsParams): Promise<UsageDetailsListResult>;
+  budgetsListByResourceGroupName(
+    params: SubscriptionParams & { resourceGroupName: string }
+  ): Promise<BudgetsListResult>;
+  budgetsDeleteByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<void>;
+  budgetsGetByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<Budget>;
+  budgetsCreateOrUpdateByResourceGroupName(
+    params: BudgetParams & { resourceGroupName: string }
+  ): Promise<Budget>;
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-03-31";
-const RETRYABLE = new Set<number>([429, 502, 503, 504]);
-const DIAGNOSTIC_HEADERS = new Set(["x-ms-retry-after-ms", "x-ms-error-occurred", "retry-after-ms"]);
+
+/** Projects an SDK paging parameter onto its OData query name (`$filter`, ...). */
+const QUERY_PREFIX: Readonly<Record<string, boolean>> = { filter: true, top: true, skiptoken: true, expand: true, apply: true };
+
+/** Diagnostic response headers copied into an error message. */
+const DIAGNOSTIC_HEADERS = ["x-ms-retry-after-ms", "x-ms-error-occurred", "retry-after-ms"];
+
+/** Object keys that can rewrite a prototype when merged into a plain object. */
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
 
 /** Longest accepted single request parameter value. */
 const MAX_PARAM_LENGTH = 4096;
@@ -502,8 +594,6 @@ const MAX_BODY_LENGTH = 10 * 1024 * 1024;
 const MAX_BODY_DEPTH = 32;
 /** Longest accepted header value. */
 const MAX_HEADER_LENGTH = 8192;
-
-const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
 
 // Shared path fragments: every endpoint is composed from these once, keeping the
 // bundle small while still producing the exact OpenAPI path strings.
@@ -519,65 +609,74 @@ const RG = "/resourceGroups/{resourceGroupName}";
 const CM = "/providers/Microsoft.CostManagement/billingAccounts/{billingAccountId}";
 const BN = "/{budgetName}";
 
-function ep(method: string, path: string, operationId: string): EndpointSpec {
-  return { method, path, operationId };
+/**
+ * The single source of truth for every operation: the HTTP method, the OpenAPI
+ * path and the OpenAPI operationId. The SDK method name is derived from the
+ * operationId, so `SDK_ENDPOINTS` and the runtime client methods are both
+ * generated from these rows and nothing is written twice.
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${BA}${BP}${CU}/balances`, "GetBalancesByBillingAccount_ByBillingPeriod"],
+  ["GET", `${BA}${BP}${CU}/marketplaces`, "MarketplacesByBillingAccount_ListByBillingPeriod"],
+  ["GET", `${BA}${BP}${CU}/usageDetails`, "UsageDetailsByBillingAccount_ListByBillingPeriod"],
+  ["GET", `${BA}${CU}/balances`, "GetBalancesByBillingAccount"],
+  ["GET", `${BA}${CU}/costTags`, "CostTags_Get"],
+  ["PUT", `${BA}${CU}/costTags`, "CostTags_CreateOrUpdate"],
+  ["GET", `${BA}${CU}/marketplaces`, "MarketplacesByBillingAccount_List"],
+  ["GET", `${BA}${CU}/usageDetails`, "UsageDetailsByBillingAccount_List"],
+  ["GET", `${DE}${BP}${CU}/marketplaces`, "MarketplacesByDepartment_ListByBillingPeriod"],
+  ["GET", `${DE}${BP}${CU}/usageDetails`, "UsageDetailsByDepartment_ListByBillingPeriod"],
+  ["GET", `${DE}${CU}/marketplaces`, "MarketplacesByDepartment_List"],
+  ["GET", `${DE}${CU}/usageDetails`, "UsageDetailsByDepartment_List"],
+  ["GET", `${EA}${BP}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_ListByBillingPeriod"],
+  ["GET", `${EA}${BP}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_ListByBillingPeriod"],
+  ["GET", `${EA}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_List"],
+  ["GET", `${EA}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_List"],
+  ["GET", `${RO}${CU}/reservationDetails`, "ReservationsDetails_ListByReservationOrder"],
+  ["GET", `${RO}${CU}/reservationSummaries`, "ReservationsSummaries_ListByReservationOrder"],
+  ["GET", `${RO}${RS}${CU}/reservationDetails`, "ReservationsDetails_ListByReservationOrderAndReservation"],
+  ["GET", `${RO}${RS}${CU}/reservationSummaries`, "ReservationsSummaries_ListByReservationOrderAndReservation"],
+  ["GET", `${CU}/operations`, "Operations_List"],
+  ["GET", `${CM}${CU}/tags`, "Tags_Get"],
+  ["GET", `${SU}${BP}${CU}/marketplaces`, "Marketplaces_ListByBillingPeriod"],
+  ["GET", `${SU}${BP}${CU}/pricesheets/default`, "PriceSheet_GetByBillingPeriod"],
+  ["GET", `${SU}${BP}${CU}/usageDetails`, "UsageDetails_ListByBillingPeriod"],
+  ["GET", `${SU}${CU}/budgets`, "Budgets_List"],
+  ["DELETE", `${SU}${CU}/budgets${BN}`, "Budgets_Delete"],
+  ["GET", `${SU}${CU}/budgets${BN}`, "Budgets_Get"],
+  ["PUT", `${SU}${CU}/budgets${BN}`, "Budgets_CreateOrUpdate"],
+  ["GET", `${SU}${CU}/marketplaces`, "Marketplaces_List"],
+  ["GET", `${SU}${CU}/pricesheets/default`, "PriceSheet_Get"],
+  ["GET", `${SU}${CU}/reservationRecommendations`, "ReservationRecommendations_List"],
+  ["GET", `${SU}${CU}/usageDetails`, "UsageDetails_List"],
+  ["GET", `${SU}${RG}${CU}/budgets`, "Budgets_ListByResourceGroupName"],
+  ["DELETE", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_DeleteByResourceGroupName"],
+  ["GET", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_GetByResourceGroupName"],
+  ["PUT", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_CreateOrUpdateByResourceGroupName"],
+];
+
+/**
+ * SDK method name of an operation: the operationId without separator
+ * underscores, lower-cased at the front (`Operations_List` -> `operationsList`).
+ */
+function methodName(operationId: string): string {
+  const joined = operationId.replace(/_/g, "");
+  return joined.charAt(0).toLowerCase() + joined.slice(1);
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  ep("GET", `${BA}${BP}${CU}/balances`, "GetBalancesByBillingAccount_ByBillingPeriod"),
-  ep("GET", `${BA}${BP}${CU}/marketplaces`, "MarketplacesByBillingAccount_ListByBillingPeriod"),
-  ep("GET", `${BA}${BP}${CU}/usageDetails`, "UsageDetailsByBillingAccount_ListByBillingPeriod"),
-  ep("GET", `${BA}${CU}/balances`, "GetBalancesByBillingAccount"),
-  ep("GET", `${BA}${CU}/costTags`, "CostTags_Get"),
-  ep("PUT", `${BA}${CU}/costTags`, "CostTags_CreateOrUpdate"),
-  ep("GET", `${BA}${CU}/marketplaces`, "MarketplacesByBillingAccount_List"),
-  ep("GET", `${BA}${CU}/usageDetails`, "UsageDetailsByBillingAccount_List"),
-  ep("GET", `${DE}${BP}${CU}/marketplaces`, "MarketplacesByDepartment_ListByBillingPeriod"),
-  ep("GET", `${DE}${BP}${CU}/usageDetails`, "UsageDetailsByDepartment_ListByBillingPeriod"),
-  ep("GET", `${DE}${CU}/marketplaces`, "MarketplacesByDepartment_List"),
-  ep("GET", `${DE}${CU}/usageDetails`, "UsageDetailsByDepartment_List"),
-  ep("GET", `${EA}${BP}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_ListByBillingPeriod"),
-  ep("GET", `${EA}${BP}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_ListByBillingPeriod"),
-  ep("GET", `${EA}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_List"),
-  ep("GET", `${EA}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_List"),
-  ep("GET", `${RO}${CU}/reservationDetails`, "ReservationsDetails_ListByReservationOrder"),
-  ep("GET", `${RO}${CU}/reservationSummaries`, "ReservationsSummaries_ListByReservationOrder"),
-  ep(
-    "GET",
-    `${RO}${RS}${CU}/reservationDetails`,
-    "ReservationsDetails_ListByReservationOrderAndReservation"
-  ),
-  ep(
-    "GET",
-    `${RO}${RS}${CU}/reservationSummaries`,
-    "ReservationsSummaries_ListByReservationOrderAndReservation"
-  ),
-  ep("GET", `${CU}/operations`, "Operations_List"),
-  ep("GET", `${CM}${CU}/tags`, "Tags_Get"),
-  ep("GET", `${SU}${BP}${CU}/marketplaces`, "Marketplaces_ListByBillingPeriod"),
-  ep("GET", `${SU}${BP}${CU}/pricesheets/default`, "PriceSheet_GetByBillingPeriod"),
-  ep("GET", `${SU}${BP}${CU}/usageDetails`, "UsageDetails_ListByBillingPeriod"),
-  ep("GET", `${SU}${CU}/budgets`, "Budgets_List"),
-  ep("DELETE", `${SU}${CU}/budgets${BN}`, "Budgets_Delete"),
-  ep("GET", `${SU}${CU}/budgets${BN}`, "Budgets_Get"),
-  ep("PUT", `${SU}${CU}/budgets${BN}`, "Budgets_CreateOrUpdate"),
-  ep("GET", `${SU}${CU}/marketplaces`, "Marketplaces_List"),
-  ep("GET", `${SU}${CU}/pricesheets/default`, "PriceSheet_Get"),
-  ep("GET", `${SU}${CU}/reservationRecommendations`, "ReservationRecommendations_List"),
-  ep("GET", `${SU}${CU}/usageDetails`, "UsageDetails_List"),
-  ep("GET", `${SU}${RG}${CU}/budgets`, "Budgets_ListByResourceGroupName"),
-  ep("DELETE", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_DeleteByResourceGroupName"),
-  ep("GET", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_GetByResourceGroupName"),
-  ep("PUT", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_CreateOrUpdateByResourceGroupName"),
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
-/** Object keys that can rewrite a prototype when merged into a plain object. */
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** Request parameters understood by the generic dispatcher. */
+type RequestParams = CommonParams & { readonly body?: unknown };
 
 /** True when a key name is a prototype-pollution vector. */
 export function isUnsafeKey(key: string): boolean {
-  return FORBIDDEN_KEYS.has(key);
+  return FORBIDDEN_KEYS.includes(key);
 }
 
 /** Mask anything that looks like a credential before it reaches a message. */
@@ -617,16 +716,6 @@ export function sanitizeValue(value: unknown, depth = 0, budget = { nodes: 0 }):
   return value;
 }
 
-/** Reject a path parameter that is oversized or carries control bytes. */
-function checkPathValue(key: string, value: string): void {
-  if (value.length > MAX_PARAM_LENGTH) {
-    throw new Error(`Path parameter too long: ${key}`);
-  }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error(`Control character in path parameter: ${key}`);
-  }
-}
-
 /** Substitute `{name}` placeholders with required, percent-encoded path values. */
 function fill(template: string, params: CommonParams): string {
   const bag: Record<string, unknown> = { ...params };
@@ -635,7 +724,12 @@ function fill(template: string, params: CommonParams): string {
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    checkPathValue(key, value);
+    if (value.length > MAX_PARAM_LENGTH) {
+      throw new Error(`Path parameter too long: ${key}`);
+    }
+    if (/[\u0000-\u001f\u007f]/.test(value)) {
+      throw new Error(`Control character in path parameter: ${key}`);
+    }
     return encodeURIComponent(value);
   });
 }
@@ -813,45 +907,20 @@ export function tokenRefresher(provider: TokenProvider): () => Promise<string> {
   };
 }
 
-const listQuery = (p: ListParams): Record<string, QueryValue> => ({
-  $filter: p.filter,
-  $top: p.top,
-  $skiptoken: p.skiptoken,
-});
-
-const usageQuery = (p: UsageDetailsParams): Record<string, QueryValue> => ({
-  $expand: p.expand,
-  $filter: p.filter,
-  $apply: p.apply,
-  $skiptoken: p.skiptoken,
-  $top: p.top,
-});
-
-const priceQuery = (p: PriceSheetParams): Record<string, QueryValue> => ({
-  $expand: p.expand,
-  $skiptoken: p.skiptoken,
-  $top: p.top,
-});
-
-const filterQuery = (p: { filter?: string }): Record<string, QueryValue> => ({ $filter: p.filter });
-
-const grainQuery = (p: { grain: Grain; filter?: string }): Record<string, QueryValue> => ({
-  grain: p.grain,
-  $filter: p.filter,
-});
-
-const NO_QUERY: Record<string, QueryValue> = {};
-
 /**
  * Typed client for the Azure Consumption Management API.
+ *
+ * The operation methods are generated from the route table in the constructor,
+ * so every endpoint shares one request path and one wrapper implementation.
  *
  * @example
  * const client = new ConsumptionClient({ accessToken: token });
  * const balances = await client.getBalancesByBillingAccount({ billingAccountId: "123456" });
  */
-export class ConsumptionClient {
+export class ConsumptionClient implements ConsumptionApi {
   readonly baseUrl: string;
   private readonly origin: string;
+  private readonly basePath: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly tokenManager: OAuthTokenManager | undefined;
@@ -862,9 +931,50 @@ export class ConsumptionClient {
   private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
+  // Operation methods, generated from ROUTES at construction (erased from output).
+  declare getBalancesByBillingAccountByBillingPeriod: ConsumptionApi["getBalancesByBillingAccountByBillingPeriod"];
+  declare marketplacesByBillingAccountListByBillingPeriod: ConsumptionApi["marketplacesByBillingAccountListByBillingPeriod"];
+  declare usageDetailsByBillingAccountListByBillingPeriod: ConsumptionApi["usageDetailsByBillingAccountListByBillingPeriod"];
+  declare getBalancesByBillingAccount: ConsumptionApi["getBalancesByBillingAccount"];
+  declare costTagsGet: ConsumptionApi["costTagsGet"];
+  declare costTagsCreateOrUpdate: ConsumptionApi["costTagsCreateOrUpdate"];
+  declare marketplacesByBillingAccountList: ConsumptionApi["marketplacesByBillingAccountList"];
+  declare usageDetailsByBillingAccountList: ConsumptionApi["usageDetailsByBillingAccountList"];
+  declare marketplacesByDepartmentListByBillingPeriod: ConsumptionApi["marketplacesByDepartmentListByBillingPeriod"];
+  declare usageDetailsByDepartmentListByBillingPeriod: ConsumptionApi["usageDetailsByDepartmentListByBillingPeriod"];
+  declare marketplacesByDepartmentList: ConsumptionApi["marketplacesByDepartmentList"];
+  declare usageDetailsByDepartmentList: ConsumptionApi["usageDetailsByDepartmentList"];
+  declare marketplacesByEnrollmentAccountsListByBillingPeriod: ConsumptionApi["marketplacesByEnrollmentAccountsListByBillingPeriod"];
+  declare usageDetailsByEnrollmentAccountListByBillingPeriod: ConsumptionApi["usageDetailsByEnrollmentAccountListByBillingPeriod"];
+  declare marketplacesByEnrollmentAccountsList: ConsumptionApi["marketplacesByEnrollmentAccountsList"];
+  declare usageDetailsByEnrollmentAccountList: ConsumptionApi["usageDetailsByEnrollmentAccountList"];
+  declare reservationsDetailsListByReservationOrder: ConsumptionApi["reservationsDetailsListByReservationOrder"];
+  declare reservationsSummariesListByReservationOrder: ConsumptionApi["reservationsSummariesListByReservationOrder"];
+  declare reservationsDetailsListByReservationOrderAndReservation: ConsumptionApi["reservationsDetailsListByReservationOrderAndReservation"];
+  declare reservationsSummariesListByReservationOrderAndReservation: ConsumptionApi["reservationsSummariesListByReservationOrderAndReservation"];
+  declare operationsList: ConsumptionApi["operationsList"];
+  declare tagsGet: ConsumptionApi["tagsGet"];
+  declare marketplacesListByBillingPeriod: ConsumptionApi["marketplacesListByBillingPeriod"];
+  declare priceSheetGetByBillingPeriod: ConsumptionApi["priceSheetGetByBillingPeriod"];
+  declare usageDetailsListByBillingPeriod: ConsumptionApi["usageDetailsListByBillingPeriod"];
+  declare budgetsList: ConsumptionApi["budgetsList"];
+  declare budgetsDelete: ConsumptionApi["budgetsDelete"];
+  declare budgetsGet: ConsumptionApi["budgetsGet"];
+  declare budgetsCreateOrUpdate: ConsumptionApi["budgetsCreateOrUpdate"];
+  declare marketplacesList: ConsumptionApi["marketplacesList"];
+  declare priceSheetGet: ConsumptionApi["priceSheetGet"];
+  declare reservationRecommendationsList: ConsumptionApi["reservationRecommendationsList"];
+  declare usageDetailsList: ConsumptionApi["usageDetailsList"];
+  declare budgetsListByResourceGroupName: ConsumptionApi["budgetsListByResourceGroupName"];
+  declare budgetsDeleteByResourceGroupName: ConsumptionApi["budgetsDeleteByResourceGroupName"];
+  declare budgetsGetByResourceGroupName: ConsumptionApi["budgetsGetByResourceGroupName"];
+  declare budgetsCreateOrUpdateByResourceGroupName: ConsumptionApi["budgetsCreateOrUpdateByResourceGroupName"];
+
   constructor(options: ClientConfig = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.origin = new URL(this.baseUrl).origin;
+    const parsed = new URL(this.baseUrl);
+    this.origin = parsed.origin;
+    this.basePath = parsed.pathname;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.tokenManager = options.tokenManager;
@@ -874,6 +984,11 @@ export class ConsumptionClient {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const generated = this as unknown as Record<string, (params?: RequestParams) => Promise<unknown>>;
+    for (const [method, path, operationId] of ROUTES) {
+      generated[methodName(operationId)] = (params?: RequestParams) =>
+        this.request(method, path, params ?? {});
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -889,7 +1004,7 @@ export class ConsumptionClient {
     } catch {
       throw new Error("Invalid request path");
     }
-    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.username !== "" || url.password !== "") {
@@ -898,7 +1013,7 @@ export class ConsumptionClient {
     if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    if (!url.pathname.startsWith(new URL(base).pathname)) {
+    if (!url.pathname.startsWith(this.basePath)) {
       throw new Error("URL path escaped the base path");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -916,286 +1031,40 @@ export class ConsumptionClient {
     return url;
   }
 
-  /** `GET` balances for a billing account and billing period. */
-  getBalancesByBillingAccountByBillingPeriod(params: BillingPeriodParams): Promise<Balance> {
-    return this.req<Balance>("GET", `${BA}${BP}${CU}/balances`, params, NO_QUERY);
-  }
-
-  /** `GET` marketplaces for a billing account and billing period. */
-  marketplacesByBillingAccountListByBillingPeriod(
-    params: BillingPeriodParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${BA}${BP}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for a billing account and billing period. */
-  usageDetailsByBillingAccountListByBillingPeriod(
-    params: BillingPeriodParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${BA}${BP}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` balances for a billing account. */
-  getBalancesByBillingAccount(params: BillingAccountParams): Promise<Balance> {
-    return this.req<Balance>("GET", `${BA}${CU}/balances`, params, NO_QUERY);
-  }
-
-  /** `GET` cost tags for a billing account. */
-  costTagsGet(params: BillingAccountParams): Promise<CostTags> {
-    return this.req<CostTags>("GET", `${BA}${CU}/costTags`, params, NO_QUERY);
-  }
-
-  /** `PUT` create or update the cost tags of a billing account. */
-  costTagsCreateOrUpdate(params: CostTagsParams): Promise<CostTags> {
-    return this.req<CostTags>("PUT", `${BA}${CU}/costTags`, params, NO_QUERY, params.body);
-  }
-
-  /** `GET` marketplaces for a billing account. */
-  marketplacesByBillingAccountList(
-    params: BillingAccountParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${BA}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for a billing account. */
-  usageDetailsByBillingAccountList(
-    params: BillingAccountParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${BA}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` marketplaces for a department and billing period. */
-  marketplacesByDepartmentListByBillingPeriod(
-    params: DepartmentBillingPeriodParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${DE}${BP}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for a department and billing period. */
-  usageDetailsByDepartmentListByBillingPeriod(
-    params: DepartmentBillingPeriodParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${DE}${BP}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` marketplaces for a department. */
-  marketplacesByDepartmentList(params: DepartmentParams & MarketplacesParams): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${DE}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for a department. */
-  usageDetailsByDepartmentList(params: DepartmentParams & UsageDetailsParams): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${DE}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` marketplaces for an enrollment account and billing period. */
-  marketplacesByEnrollmentAccountsListByBillingPeriod(
-    params: EnrollmentAccountBillingPeriodParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${EA}${BP}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for an enrollment account and billing period. */
-  usageDetailsByEnrollmentAccountListByBillingPeriod(
-    params: EnrollmentAccountBillingPeriodParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${EA}${BP}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` marketplaces for an enrollment account. */
-  marketplacesByEnrollmentAccountsList(
-    params: EnrollmentAccountParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${EA}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` usage details for an enrollment account. */
-  usageDetailsByEnrollmentAccountList(
-    params: EnrollmentAccountParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${EA}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` reservation details by reservation order. */
-  reservationsDetailsListByReservationOrder(
-    params: ReservationDetailsParams
-  ): Promise<ReservationDetailsListResult> {
-    return this.req<ReservationDetailsListResult>("GET", `${RO}${CU}/reservationDetails`, params, filterQuery(params));
-  }
-
-  /** `GET` reservation summaries by reservation order. */
-  reservationsSummariesListByReservationOrder(
-    params: ReservationSummariesParams
-  ): Promise<ReservationSummariesListResult> {
-    return this.req<ReservationSummariesListResult>("GET", `${RO}${CU}/reservationSummaries`, params, grainQuery(params));
-  }
-
-  /** `GET` reservation details by reservation order and reservation. */
-  reservationsDetailsListByReservationOrderAndReservation(
-    params: ReservationDetailsParams & { reservationId: string }
-  ): Promise<ReservationDetailsListResult> {
-    return this.req<ReservationDetailsListResult>(
-      "GET",
-      `${RO}${RS}${CU}/reservationDetails`,
-      params,
-      filterQuery(params)
-    );
-  }
-
-  /** `GET` reservation summaries by reservation order and reservation. */
-  reservationsSummariesListByReservationOrderAndReservation(
-    params: ReservationSummariesParams & { reservationId: string }
-  ): Promise<ReservationSummariesListResult> {
-    return this.req<ReservationSummariesListResult>(
-      "GET",
-      `${RO}${RS}${CU}/reservationSummaries`,
-      params,
-      grainQuery(params)
-    );
-  }
-
-  /** `GET` all available consumption operations. */
-  operationsList(params: CommonParams = {}): Promise<OperationListResult> {
-    return this.req<OperationListResult>("GET", `${CU}/operations`, params, NO_QUERY);
-  }
-
-  /** `GET` all available tag keys for a billing account. */
-  tagsGet(params: BillingAccountParams): Promise<Tags> {
-    return this.req<Tags>("GET", `${CM}${CU}/tags`, params, NO_QUERY);
-  }
-
-  /** `GET` marketplaces for a subscription and billing period. */
-  marketplacesListByBillingPeriod(
-    params: SubscriptionBillingPeriodParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${SU}${BP}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` the price sheet for a subscription and billing period. */
-  priceSheetGetByBillingPeriod(
-    params: SubscriptionBillingPeriodParams & PriceSheetParams
-  ): Promise<PriceSheetResult> {
-    return this.req<PriceSheetResult>("GET", `${SU}${BP}${CU}/pricesheets/default`, params, priceQuery(params));
-  }
-
-  /** `GET` usage details for a subscription and billing period. */
-  usageDetailsListByBillingPeriod(
-    params: SubscriptionBillingPeriodParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${SU}${BP}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` all budgets for a subscription. */
-  budgetsList(params: SubscriptionParams): Promise<BudgetsListResult> {
-    return this.req<BudgetsListResult>("GET", `${SU}${CU}/budgets`, params, NO_QUERY);
-  }
-
-  /** `DELETE` a budget. */
-  budgetsDelete(params: BudgetParams): Promise<void> {
-    return this.none("DELETE", `${SU}${CU}/budgets${BN}`, params, NO_QUERY);
-  }
-
-  /** `GET` a budget by name. */
-  budgetsGet(params: BudgetParams): Promise<Budget> {
-    return this.req<Budget>("GET", `${SU}${CU}/budgets${BN}`, params, NO_QUERY);
-  }
-
-  /** `PUT` create or update a budget. */
-  budgetsCreateOrUpdate(params: BudgetParams): Promise<Budget> {
-    return this.req<Budget>("PUT", `${SU}${CU}/budgets${BN}`, params, NO_QUERY, params.body);
-  }
-
-  /** `GET` marketplaces for a subscription. */
-  marketplacesList(params: SubscriptionParams & MarketplacesParams): Promise<MarketplacesListResult> {
-    return this.req<MarketplacesListResult>("GET", `${SU}${CU}/marketplaces`, params, listQuery(params));
-  }
-
-  /** `GET` the price sheet for a subscription. */
-  priceSheetGet(params: SubscriptionParams & PriceSheetParams): Promise<PriceSheetResult> {
-    return this.req<PriceSheetResult>("GET", `${SU}${CU}/pricesheets/default`, params, priceQuery(params));
-  }
-
-  /** `GET` reservation purchase recommendations. */
-  reservationRecommendationsList(
-    params: ReservationRecommendationsParams
-  ): Promise<ReservationRecommendationsListResult> {
-    return this.req<ReservationRecommendationsListResult>(
-      "GET",
-      `${SU}${CU}/reservationRecommendations`,
-      params,
-      filterQuery(params)
-    );
-  }
-
-  /** `GET` usage details for a subscription. */
-  usageDetailsList(params: SubscriptionParams & UsageDetailsParams): Promise<UsageDetailsListResult> {
-    return this.req<UsageDetailsListResult>("GET", `${SU}${CU}/usageDetails`, params, usageQuery(params));
-  }
-
-  /** `GET` all budgets for a resource group. */
-  budgetsListByResourceGroupName(
-    params: SubscriptionParams & { resourceGroupName: string }
-  ): Promise<BudgetsListResult> {
-    return this.req<BudgetsListResult>("GET", `${SU}${RG}${CU}/budgets`, params, NO_QUERY);
-  }
-
-  /** `DELETE` a budget in a resource group. */
-  budgetsDeleteByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<void> {
-    return this.none("DELETE", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY);
-  }
-
-  /** `GET` a budget in a resource group by name. */
-  budgetsGetByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<Budget> {
-    return this.req<Budget>("GET", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY);
-  }
-
-  /** `PUT` create or update a budget in a resource group. */
-  budgetsCreateOrUpdateByResourceGroupName(
-    params: BudgetParams & { resourceGroupName: string }
-  ): Promise<Budget> {
-    return this.req<Budget>("PUT", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY, params.body);
-  }
-
-  private async req<T>(
-    method: string,
-    path: string,
-    params: CommonParams,
-    query: Record<string, QueryValue>,
-    body?: unknown
-  ): Promise<T> {
-    const response = await this.send(method, path, params, query, body);
+  /** Send one OpenAPI operation and decode its JSON payload. */
+  async request<T>(method: string, path: string, params: RequestParams = {}): Promise<T> {
+    const response = await this.send(method, path, params, params.body);
     if (response.status === 204) {
       return undefined as T;
     }
     return decode<T>(await readBody(response));
   }
 
-  private async none(
-    method: string,
-    path: string,
-    params: CommonParams,
-    query: Record<string, QueryValue>
-  ): Promise<void> {
-    await this.send(method, path, params, query);
-  }
-
   private async send(
     method: string,
     path: string,
     params: CommonParams,
-    query: Record<string, QueryValue>,
     body?: unknown
   ): Promise<Response> {
-    const url = this.buildUrl(fill(path, params), {
-      "api-version": params.apiVersion ?? this.apiVersion,
-      ...query,
-    });
+    const query: Record<string, QueryValue> = { "api-version": params.apiVersion ?? this.apiVersion };
+    const bag = params as Record<string, unknown>;
+    for (const key of Object.keys(bag)) {
+      const value = bag[key];
+      if (QUERY_PREFIX[key] === true && (typeof value === "string" || typeof value === "number")) {
+        query[`$${key}`] = value;
+      }
+    }
+    if (bag.grain !== undefined) {
+      query.grain = bag.grain as QueryValue;
+    }
+    const url = this.buildUrl(fill(path, params), query);
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeValue(body));
     const callerSignal = params.signal;
+    const where = `${method} ${path}`;
 
     for (let attempt = 0; ; attempt += 1) {
       if (isAborted(callerSignal)) {
-        throw new ApiError(`Request aborted by caller for ${method} ${path}`, 0, undefined);
+        throw new ApiError(`Request aborted by caller for ${where}`, 0, undefined);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -1230,20 +1099,20 @@ export class ConsumptionClient {
             parsed = text;
           }
         }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        if ((response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(this.httpMessage(method, path, response), response.status, parsed);
+        throw new ApiError(this.httpMessage(where, response), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || error instanceof TokenRefreshError) {
           throw error;
         }
         if (isAborted(callerSignal)) {
-          throw new ApiError(`Request aborted by caller for ${method} ${path}`, 0, error);
+          throw new ApiError(`Request aborted by caller for ${where}`, 0, error);
         }
         if (controller.signal.aborted) {
-          throw new ApiError(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`, 0, error);
+          throw new ApiError(`Request timed out after ${this.timeoutMs}ms for ${where}`, 0, error);
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs));
@@ -1262,14 +1131,14 @@ export class ConsumptionClient {
     return token === undefined ? undefined : scrubHeaderValue(token);
   }
 
-  private httpMessage(method: string, path: string, response: Response): string {
+  private httpMessage(where: string, response: Response): string {
     const suffix: string[] = [];
     response.headers.forEach((value, key) => {
-      if (DIAGNOSTIC_HEADERS.has(key.toLowerCase())) {
+      if (DIAGNOSTIC_HEADERS.includes(key.toLowerCase())) {
         suffix.push(`${key.toLowerCase()}=${scrubHeaderValue(value)}`);
       }
     });
-    const base = `HTTP ${response.status} for ${method} ${path}`;
+    const base = `HTTP ${response.status} for ${where}`;
     return redactSecrets(suffix.length > 0 ? `${base} (${suffix.join(", ")})` : base);
   }
 
