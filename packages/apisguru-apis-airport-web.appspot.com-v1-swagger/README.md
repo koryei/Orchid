@@ -26,7 +26,7 @@ It gives you two ways to call the same API:
 
 | Method | Path | Operation | What it does |
 |---|---|---|---|
-| `GET` | `/airportsapi/v1/airports/{icao_code}` | `AirportApigetAirport` |  |
+| `GET` | `/airportsapi/v1/airports/{icao_code}` | `AirportApigetAirport` | Returns the airport name and website URL for one airport, looked up by its ICAO code (the four-letter airport identifier). |
 
 ## Check it yourself
 
