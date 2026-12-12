@@ -7,6 +7,7 @@
  * exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
 import { appendQuery, fillPath, resolveSameOrigin } from "./url";
+import { SingleFlight, assertSafeHeader, assertSafeJson, sanitizeHeaders } from "./safety";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -35,6 +36,10 @@ export interface TnbClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Bearer token sent as the Authorization header when present. */
+  accessToken?: string;
+  /** Called at most once per burst of 401 responses to obtain a fresh token. */
+  refreshToken?: () => Promise<string>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -497,7 +502,30 @@ interface SendOptions {
   expectEmpty?: boolean;
 }
 
+interface RetryState {
+  attempt: number;
+  maxRetries: number;
+  timeoutMs: number;
+  external: AbortSignal | undefined;
+  fetchImpl: typeof globalThis.fetch;
+}
+
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const REDACTED = "[redacted]";
+
+/**
+ * Removes credentials from text before it can reach an error message.
+ * Bearer tokens, AWS key ids and long opaque tokens are masked.
+ */
+export function redactToken(text: string): string {
+  return text
+    .replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{4,}/gi, (_m, scheme: string) => `${scheme} ${REDACTED}`)
+    .replace(/\bAKIA[0-9A-Z]{12,}\b/g, REDACTED)
+    .replace(/\b(?:aws_secret_access_key|secretAccessKey|sessionToken|password)\s*[=:]\s*\S+/gi, (m) =>
+      m.replace(/[=:]\s*\S+$/, `=${REDACTED}`)
+    )
+    .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}\b/g, REDACTED);
+}
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -524,11 +552,17 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+function describeError(error: unknown, operationId: string): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  return redactToken(`${operationId} request failed: ${detail}`);
+}
+
 /**
  * Client for AWS Telco Network Builder.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff, origin
- * locking) live in one place so each endpoint method stays a thin typed wrapper.
+ * locking, header hygiene, payload limits and token refresh) live in one place
+ * so each endpoint method stays a thin typed wrapper.
  */
 export class TnbClient {
   private readonly baseUrl: string;
@@ -537,25 +571,60 @@ export class TnbClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly maxPayloadBytes: number;
+  private readonly refresh: (() => Promise<string>) | undefined;
+  private readonly refresher = new SingleFlight<string>();
+  private accessToken: string | undefined;
 
   constructor(config: TnbClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://tnb.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    const baseHeaders: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
     };
+    for (const [name, value] of sanitizeHeaders(config.headers)) {
+      baseHeaders[name] = value;
+    }
+    this.defaultHeaders = baseHeaders;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.maxPayloadBytes = config.maxPayloadBytes ?? 8_000_000;
+    this.refresh = config.refreshToken;
+    if (config.accessToken !== undefined) {
+      assertSafeHeader("Authorization", `Bearer ${config.accessToken}`);
+      this.accessToken = config.accessToken;
+    }
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     const withoutFragment = path.split("#")[0] ?? path;
     return resolveSameOrigin(this.baseUrl, withoutFragment);
+  }
+
+  /** The current bearer token, if one was configured or refreshed. */
+  get token(): string | undefined {
+    return this.accessToken;
+  }
+
+  private buildHeaders(send: SendOptions): Headers {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      headers.set(name, value);
+    }
+    for (const [name, value] of sanitizeHeaders(send.headers)) {
+      headers.set(name, value);
+    }
+    for (const [name, value] of sanitizeHeaders(send.options?.headers)) {
+      headers.set(name, value);
+    }
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${this.accessToken}`);
+    }
+    return headers;
   }
 
   private async send<T>(
@@ -568,333 +637,266 @@ export class TnbClient {
     const filled = fillPath(templatePath, send.pathParams ?? {});
     const path = appendQuery(filled, send.query ?? {});
     const url = resolveSameOrigin(this.baseUrl, path);
+    if (send.body !== undefined) {
+      assertSafeJson(send.body, `${operationId} body`);
+    }
     const payload = send.body === undefined ? undefined : JSON.stringify(send.body);
+    if (payload !== undefined && payload.length > this.maxPayloadBytes) {
+      throw new Error(`Refusing oversized request body for ${operationId}`);
+    }
     const external = send.options?.signal ?? this.signal;
+    const state: RetryState = {
+      attempt: 0,
+      maxRetries: this.maxRetries,
+      timeoutMs: this.timeoutMs,
+      external,
+      fetchImpl: this.fetchImpl,
+    };
     let lastError: unknown;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    while (state.attempt <= state.maxRetries) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), state.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(send.headers ?? {})) {
-          headers.set(key, value);
-        }
-        for (const [key, value] of Object.entries(send.options?.headers ?? {})) {
-          headers.set(key, value);
-        }
         const init: RequestInit = {
           method,
-          headers,
+          headers: this.buildHeaders(send),
           signal: controller.signal,
         };
         if (payload !== undefined) {
           init.body = payload;
         }
-        const response = await this.fetchImpl(url, init);
+        const response = await state.fetchImpl(url, init);
         const text = await response.text();
         const parsed = parseBody(text);
         if (response.ok) {
           return (send.expectEmpty === true ? undefined : parsed) as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (response.status === 401 && this.refresh !== undefined && !refreshed) {
+          refreshed = true;
+          const refresh = this.refresh;
+          this.accessToken = await this.refresher.run(() => refresh());
           continue;
         }
-        throw new TnbApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
+        if (RETRYABLE_STATUS.has(response.status) && state.attempt < state.maxRetries) {
+          await sleep(backoffMs(state.attempt, 50, response.headers.get("Retry-After")));
+          state.attempt += 1;
+          continue;
+        }
+        throw new TnbApiError(
+          `HTTP ${response.status} for ${operationId}`,
+          response.status,
+          parsed
+        );
       } catch (error) {
         lastError = error;
         if (error instanceof TnbApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+        if (state.attempt < state.maxRetries) {
+          await sleep(backoffMs(state.attempt, 50, null));
+          state.attempt += 1;
           continue;
         }
-        throw error;
+        throw new Error(describeError(error, operationId));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw new Error(describeError(lastError, operationId));
   }
 
-  /** Cancels a network operation. */
+  /** POST /sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId}/cancel */
   cancelSolNetworkOperation(
-    input: CancelSolNetworkOperationRequest,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.send<void>(
-      "CancelSolNetworkOperation",
-      "POST",
-      "/sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId}/cancel",
-      { pathParams: { nsLcmOpOccId: input.nsLcmOpOccId }, options, expectEmpty: true }
-    );
-  }
-
-  /** Creates a function package container. */
-  createSolFunctionPackage(
-    input: CreateSolFunctionPackageRequest = {},
-    options?: RequestOptions
-  ): Promise<FunctionPackage> {
-    return this.send<FunctionPackage>("CreateSolFunctionPackage", "POST", "/sol/vnfpkgm/v1/vnf_packages", {
-      body: { tags: input.tags },
-      options,
+    input: CancelSolNetworkOperationRequest
+  ): Promise<NetworkOperationReference> {
+    return this.send("CancelSolNetworkOperation", "POST", "/sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId}/cancel", {
+      pathParams: { nsLcmOpOccId: input.nsLcmOpOccId },
     });
   }
 
-  /** Lists information about function packages. */
-  listSolFunctionPackages(
-    input: ListSolFunctionPackagesRequest = {},
-    options?: RequestOptions
-  ): Promise<{ functionPackages: FunctionPackage[]; nextToken?: string }> {
-    return this.send(
-      "ListSolFunctionPackages",
-      "GET",
-      "/sol/vnfpkgm/v1/vnf_packages",
-      { query: { ...input }, options }
-    );
+  /** POST /sol/vnfpkgm/v1/vnf_packages */
+  createSolFunctionPackage(
+    input: CreateSolFunctionPackageRequest = {}
+  ): Promise<FunctionPackage> {
+    return this.send("CreateSolFunctionPackage", "POST", "/sol/vnfpkgm/v1/vnf_packages", {
+      body: input.tags === undefined ? {} : { tags: input.tags },
+    });
   }
 
-  /** Creates a network instance. */
-  createSolNetworkInstance(
-    input: CreateSolNetworkInstanceRequest,
-    options?: RequestOptions
-  ): Promise<NetworkInstance> {
-    return this.send<NetworkInstance>("CreateSolNetworkInstance", "POST", "/sol/nslcm/v1/ns_instances", {
+  /** GET /sol/vnfpkgm/v1/vnf_packages */
+  listSolFunctionPackages(
+    query: ListSolFunctionPackagesRequest = {}
+  ): Promise<FunctionPackagePage> {
+    return this.send("ListSolFunctionPackages", "GET", "/sol/vnfpkgm/v1/vnf_packages", {
+      query: paginationQuery(query),
+    });
+  }
+
+  /** POST /sol/nslcm/v1/ns_instances */
+  createSolNetworkInstance(input: CreateSolNetworkInstanceRequest): Promise<NetworkInstance> {
+    return this.send("CreateSolNetworkInstance", "POST", "/sol/nslcm/v1/ns_instances", {
       body: {
         nsName: input.nsName,
         nsdInfoId: input.nsdInfoId,
         nsDescription: input.nsDescription,
         tags: input.tags,
       },
-      options,
     });
   }
 
-  /** Lists your network instances. */
+  /** GET /sol/nslcm/v1/ns_instances */
   listSolNetworkInstances(
-    input: ListSolNetworkInstancesRequest = {},
-    options?: RequestOptions
-  ): Promise<{ networkInstances: NetworkInstance[]; nextToken?: string }> {
+    query: ListSolNetworkInstancesRequest = {}
+  ): Promise<NetworkInstancePage> {
     return this.send("ListSolNetworkInstances", "GET", "/sol/nslcm/v1/ns_instances", {
-      query: { ...input },
-      options,
+      query: paginationQuery(query),
     });
   }
 
-  /** Creates a network package container. */
-  createSolNetworkPackage(
-    input: CreateSolNetworkPackageRequest = {},
-    options?: RequestOptions
-  ): Promise<NetworkPackage> {
-    return this.send<NetworkPackage>("CreateSolNetworkPackage", "POST", "/sol/nsd/v1/ns_descriptors", {
-      body: { tags: input.tags },
-      options,
+  /** POST /sol/nsd/v1/ns_descriptors */
+  createSolNetworkPackage(input: CreateSolNetworkPackageRequest = {}): Promise<NetworkPackage> {
+    return this.send("CreateSolNetworkPackage", "POST", "/sol/nsd/v1/ns_descriptors", {
+      body: input.tags === undefined ? {} : { tags: input.tags },
     });
   }
 
-  /** Lists network packages. */
+  /** GET /sol/nsd/v1/ns_descriptors */
   listSolNetworkPackages(
-    input: ListSolNetworkPackagesRequest = {},
-    options?: RequestOptions
-  ): Promise<{ networkPackages: NetworkPackage[]; nextToken?: string }> {
+    query: ListSolNetworkPackagesRequest = {}
+  ): Promise<NetworkPackagePage> {
     return this.send("ListSolNetworkPackages", "GET", "/sol/nsd/v1/ns_descriptors", {
-      query: { ...input },
-      options,
+      query: paginationQuery(query),
     });
   }
 
-  /** Deletes a function package. */
-  deleteSolFunctionPackage(
-    input: FunctionPackageIdRequest,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.send<void>("DeleteSolFunctionPackage", "DELETE", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}", {
+  /** DELETE /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId} */
+  deleteSolFunctionPackage(input: FunctionPackageIdRequest): Promise<void> {
+    return this.send("DeleteSolFunctionPackage", "DELETE", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}", {
       pathParams: { vnfPkgId: input.vnfPkgId },
-      options,
       expectEmpty: true,
     });
   }
 
-  /** Gets the details of an individual function package. */
-  getSolFunctionPackage(
-    input: FunctionPackageIdRequest,
-    options?: RequestOptions
-  ): Promise<FunctionPackage> {
-    return this.send<FunctionPackage>("GetSolFunctionPackage", "GET", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}", {
+  /** GET /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId} */
+  getSolFunctionPackage(input: FunctionPackageIdRequest): Promise<FunctionPackage> {
+    return this.send("GetSolFunctionPackage", "GET", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}", {
       pathParams: { vnfPkgId: input.vnfPkgId },
-      options,
     });
   }
 
-  /** Updates the operational state of a function package. */
-  updateSolFunctionPackage(
-    input: UpdateSolFunctionPackageRequest,
-    options?: RequestOptions
-  ): Promise<{ operationalState: OperationalState }> {
-    return this.send(
-      "UpdateSolFunctionPackage",
-      "PATCH",
-      "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}",
-      {
-        pathParams: { vnfPkgId: input.vnfPkgId },
-        body: { operationalState: input.operationalState },
-        options,
-      }
-    );
+  /** PATCH /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId} */
+  updateSolFunctionPackage(input: UpdateSolFunctionPackageRequest): Promise<FunctionPackage> {
+    return this.send("UpdateSolFunctionPackage", "PATCH", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}", {
+      pathParams: { vnfPkgId: input.vnfPkgId },
+      body: { operationalState: input.operationalState },
+    });
   }
 
-  /** Deletes a network instance. */
-  deleteSolNetworkInstance(input: NetworkInstanceIdRequest, options?: RequestOptions): Promise<void> {
-    return this.send<void>("DeleteSolNetworkInstance", "DELETE", "/sol/nslcm/v1/ns_instances/{nsInstanceId}", {
+  /** DELETE /sol/nslcm/v1/ns_instances/{nsInstanceId} */
+  deleteSolNetworkInstance(input: NetworkInstanceIdRequest): Promise<void> {
+    return this.send("DeleteSolNetworkInstance", "DELETE", "/sol/nslcm/v1/ns_instances/{nsInstanceId}", {
       pathParams: { nsInstanceId: input.nsInstanceId },
-      options,
       expectEmpty: true,
     });
   }
 
-  /** Gets the details of a network instance. */
-  getSolNetworkInstance(
-    input: NetworkInstanceIdRequest,
-    options?: RequestOptions
-  ): Promise<NetworkInstance> {
-    return this.send<NetworkInstance>("GetSolNetworkInstance", "GET", "/sol/nslcm/v1/ns_instances/{nsInstanceId}", {
+  /** GET /sol/nslcm/v1/ns_instances/{nsInstanceId} */
+  getSolNetworkInstance(input: NetworkInstanceIdRequest): Promise<NetworkInstance> {
+    return this.send("GetSolNetworkInstance", "GET", "/sol/nslcm/v1/ns_instances/{nsInstanceId}", {
       pathParams: { nsInstanceId: input.nsInstanceId },
-      options,
     });
   }
 
-  /** Deletes a network package. */
-  deleteSolNetworkPackage(input: NetworkPackageIdRequest, options?: RequestOptions): Promise<void> {
-    return this.send<void>("DeleteSolNetworkPackage", "DELETE", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}", {
+  /** DELETE /sol/nsd/v1/ns_descriptors/{nsdInfoId} */
+  deleteSolNetworkPackage(input: NetworkPackageIdRequest): Promise<void> {
+    return this.send("DeleteSolNetworkPackage", "DELETE", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}", {
       pathParams: { nsdInfoId: input.nsdInfoId },
-      options,
       expectEmpty: true,
     });
   }
 
-  /** Gets the details of a network package. */
-  getSolNetworkPackage(
-    input: NetworkPackageIdRequest,
-    options?: RequestOptions
-  ): Promise<NetworkPackage> {
-    return this.send<NetworkPackage>("GetSolNetworkPackage", "GET", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}", {
+  /** GET /sol/nsd/v1/ns_descriptors/{nsdInfoId} */
+  getSolNetworkPackage(input: NetworkPackageIdRequest): Promise<NetworkPackage> {
+    return this.send("GetSolNetworkPackage", "GET", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}", {
       pathParams: { nsdInfoId: input.nsdInfoId },
-      options,
     });
   }
 
-  /** Updates the operational state of a network package. */
-  updateSolNetworkPackage(
-    input: UpdateSolNetworkPackageRequest,
-    options?: RequestOptions
-  ): Promise<{ nsdOperationalState: OperationalState }> {
-    return this.send(
-      "UpdateSolNetworkPackage",
-      "PATCH",
-      "/sol/nsd/v1/ns_descriptors/{nsdInfoId}",
-      {
-        pathParams: { nsdInfoId: input.nsdInfoId },
-        body: { nsdOperationalState: input.nsdOperationalState },
-        options,
-      }
-    );
+  /** PATCH /sol/nsd/v1/ns_descriptors/{nsdInfoId} */
+  updateSolNetworkPackage(input: UpdateSolNetworkPackageRequest): Promise<NetworkPackage> {
+    return this.send("UpdateSolNetworkPackage", "PATCH", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}", {
+      pathParams: { nsdInfoId: input.nsdInfoId },
+      body: { nsdOperationalState: input.nsdOperationalState },
+    });
   }
 
-  /** Gets the details of a network function instance. */
-  getSolFunctionInstance(
-    input: GetSolFunctionInstanceRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
+  /** GET /sol/vnflcm/v1/vnf_instances/{vnfInstanceId} */
+  getSolFunctionInstance(input: GetSolFunctionInstanceRequest): Promise<JsonObject> {
     return this.send("GetSolFunctionInstance", "GET", "/sol/vnflcm/v1/vnf_instances/{vnfInstanceId}", {
       pathParams: { vnfInstanceId: input.vnfInstanceId },
-      options,
     });
   }
 
-  /** Gets the contents of a function package. */
+  /** GET /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content */
   getSolFunctionPackageContent(
-    input: GetSolFunctionPackageContentRequest,
-    options?: RequestOptions
-  ): Promise<{ packageContent?: string }> {
+    input: GetSolFunctionPackageContentRequest
+  ): Promise<PackageContent> {
     return this.send(
       "GetSolFunctionPackageContent",
       "GET",
       "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content#Accept",
-      {
-        pathParams: { vnfPkgId: input.vnfPkgId },
-        headers: { Accept: input.Accept },
-        options,
-      }
+      { pathParams: { vnfPkgId: input.vnfPkgId }, headers: { Accept: input.Accept } }
     );
   }
 
-  /** Gets a function package descriptor in a function package. */
+  /** GET /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/vnfd */
   getSolFunctionPackageDescriptor(
-    input: GetSolFunctionPackageDescriptorRequest,
-    options?: RequestOptions
-  ): Promise<{ vnfd?: string }> {
+    input: GetSolFunctionPackageDescriptorRequest
+  ): Promise<PackageContent> {
     return this.send(
       "GetSolFunctionPackageDescriptor",
       "GET",
       "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/vnfd#Accept",
-      {
-        pathParams: { vnfPkgId: input.vnfPkgId },
-        headers: { Accept: input.Accept },
-        options,
-      }
+      { pathParams: { vnfPkgId: input.vnfPkgId }, headers: { Accept: input.Accept } }
     );
   }
 
-  /** Gets the details of a network operation. */
-  getSolNetworkOperation(
-    input: GetSolNetworkOperationRequest,
-    options?: RequestOptions
-  ): Promise<NetworkOperation> {
-    return this.send<NetworkOperation>(
-      "GetSolNetworkOperation",
-      "GET",
-      "/sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId}",
-      { pathParams: { nsLcmOpOccId: input.nsLcmOpOccId }, options }
-    );
+  /** GET /sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId} */
+  getSolNetworkOperation(input: GetSolNetworkOperationRequest): Promise<NetworkOperation> {
+    return this.send("GetSolNetworkOperation", "GET", "/sol/nslcm/v1/ns_lcm_op_occs/{nsLcmOpOccId}", {
+      pathParams: { nsLcmOpOccId: input.nsLcmOpOccId },
+    });
   }
 
-  /** Gets the contents of a network package. */
+  /** GET /sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content */
   getSolNetworkPackageContent(
-    input: GetSolNetworkPackageContentRequest,
-    options?: RequestOptions
-  ): Promise<{ nsdContent?: string }> {
+    input: GetSolNetworkPackageContentRequest
+  ): Promise<PackageContent> {
     return this.send(
       "GetSolNetworkPackageContent",
       "GET",
       "/sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content#Accept",
-      {
-        pathParams: { nsdInfoId: input.nsdInfoId },
-        headers: { Accept: input.Accept },
-        options,
-      }
+      { pathParams: { nsdInfoId: input.nsdInfoId }, headers: { Accept: input.Accept } }
     );
   }
 
-  /** Gets the content of the network service descriptor. */
+  /** GET /sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd */
   getSolNetworkPackageDescriptor(
-    input: GetSolNetworkPackageDescriptorRequest,
-    options?: RequestOptions
-  ): Promise<{ nsd?: string }> {
+    input: GetSolNetworkPackageDescriptorRequest
+  ): Promise<PackageContent> {
     return this.send("GetSolNetworkPackageDescriptor", "GET", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd", {
       pathParams: { nsdInfoId: input.nsdInfoId },
-      options,
     });
   }
 
-  /** Instantiates a network instance. */
+  /** POST /sol/nslcm/v1/ns_instances/{nsInstanceId}/instantiate */
   instantiateSolNetworkInstance(
-    input: InstantiateSolNetworkInstanceRequest,
-    options?: RequestOptions
+    input: InstantiateSolNetworkInstanceRequest
   ): Promise<NetworkOperationReference> {
     return this.send(
       "InstantiateSolNetworkInstance",
@@ -903,117 +905,93 @@ export class TnbClient {
       {
         pathParams: { nsInstanceId: input.nsInstanceId },
         query: { dry_run: input.dry_run },
-        body: { additionalParamsForNs: input.additionalParamsForNs, tags: input.tags },
-        options,
+        body: {
+          additionalParamsForNs: input.additionalParamsForNs,
+          tags: input.tags,
+        },
       }
     );
   }
 
-  /** Lists network function instances. */
+  /** GET /sol/vnflcm/v1/vnf_instances */
   listSolFunctionInstances(
-    input: ListSolFunctionInstancesRequest = {},
-    options?: RequestOptions
-  ): Promise<{ functionInstances: JsonObject[]; nextToken?: string }> {
+    query: ListSolFunctionInstancesRequest = {}
+  ): Promise<JsonObject> {
     return this.send("ListSolFunctionInstances", "GET", "/sol/vnflcm/v1/vnf_instances", {
-      query: { ...input },
-      options,
+      query: paginationQuery(query),
     });
   }
 
-  /** Lists details for a network operation. */
+  /** GET /sol/nslcm/v1/ns_lcm_op_occs */
   listSolNetworkOperations(
-    input: ListSolNetworkOperationsRequest = {},
-    options?: RequestOptions
-  ): Promise<{ networkOperations: NetworkOperation[]; nextToken?: string }> {
+    query: ListSolNetworkOperationsRequest = {}
+  ): Promise<NetworkOperationPage> {
     return this.send("ListSolNetworkOperations", "GET", "/sol/nslcm/v1/ns_lcm_op_occs", {
-      query: { ...input },
-      options,
+      query: paginationQuery(query),
     });
   }
 
-  /** Lists tags for an AWS TNB resource. */
-  listTagsForResource(input: ResourceArnRequest, options?: RequestOptions): Promise<{ tags: TagMap }> {
+  /** GET /tags/{resourceArn} */
+  listTagsForResource(input: ResourceArnRequest): Promise<TagList> {
     return this.send("ListTagsForResource", "GET", "/tags/{resourceArn}", {
       pathParams: { resourceArn: input.resourceArn },
-      options,
     });
   }
 
-  /** Tags an AWS TNB resource. */
-  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
+  /** POST /tags/{resourceArn} */
+  tagResource(input: TagResourceRequest): Promise<TagList> {
     return this.send("TagResource", "POST", "/tags/{resourceArn}", {
       pathParams: { resourceArn: input.resourceArn },
       body: { tags: input.tags },
-      options,
     });
   }
 
-  /** Uploads the contents of a function package. */
+  /** PUT /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content */
   putSolFunctionPackageContent(
-    input: PutSolFunctionPackageContentRequest,
-    options?: RequestOptions
+    input: PutSolFunctionPackageContentRequest
   ): Promise<PackageContentResult> {
-    return this.send(
-      "PutSolFunctionPackageContent",
-      "PUT",
-      "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content",
-      {
-        pathParams: { vnfPkgId: input.vnfPkgId },
-        headers: { "Content-Type": input.contentType ?? "application/zip" },
-        body: { file: input.file },
-        options,
-      }
-    );
+    return this.send("PutSolFunctionPackageContent", "PUT", "/sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content", {
+      pathParams: { vnfPkgId: input.vnfPkgId },
+      headers: { "Content-Type": input.contentType ?? "application/zip" },
+      body: { file: input.file },
+    });
   }
 
-  /** Uploads the contents of a network package. */
+  /** PUT /sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content */
   putSolNetworkPackageContent(
-    input: PutSolNetworkPackageContentRequest,
-    options?: RequestOptions
+    input: PutSolNetworkPackageContentRequest
   ): Promise<PackageContentResult> {
-    return this.send(
-      "PutSolNetworkPackageContent",
-      "PUT",
-      "/sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content",
-      {
-        pathParams: { nsdInfoId: input.nsdInfoId },
-        headers: { "Content-Type": input.contentType ?? "application/zip" },
-        body: { file: input.file },
-        options,
-      }
-    );
+    return this.send("PutSolNetworkPackageContent", "PUT", "/sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content", {
+      pathParams: { nsdInfoId: input.nsdInfoId },
+      headers: { "Content-Type": input.contentType ?? "application/zip" },
+      body: { file: input.file },
+    });
   }
 
-  /** Terminates a network instance. */
+  /** POST /sol/nslcm/v1/ns_instances/{nsInstanceId}/terminate */
   terminateSolNetworkInstance(
-    input: TerminateSolNetworkInstanceRequest,
-    options?: RequestOptions
+    input: TerminateSolNetworkInstanceRequest
   ): Promise<NetworkOperationReference> {
     return this.send(
       "TerminateSolNetworkInstance",
       "POST",
       "/sol/nslcm/v1/ns_instances/{nsInstanceId}/terminate",
-      {
-        pathParams: { nsInstanceId: input.nsInstanceId },
-        body: { tags: input.tags },
-        options,
-      }
+      { pathParams: { nsInstanceId: input.nsInstanceId }, body: { tags: input.tags } }
     );
   }
 
-  /** Untags an AWS TNB resource. */
-  untagResource(input: UntagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
+  /** DELETE /tags/{resourceArn} */
+  untagResource(input: UntagResourceRequest): Promise<void> {
     return this.send("UntagResource", "DELETE", "/tags/{resourceArn}#tagKeys", {
       pathParams: { resourceArn: input.resourceArn },
       query: { tagKeys: input.tagKeys },
-      options,
+      expectEmpty: true,
     });
   }
 
-  /** Updates a network instance. */
+  /** POST /sol/nslcm/v1/ns_instances/{nsInstanceId}/update */
   updateSolNetworkInstance(
-    input: UpdateSolNetworkInstanceRequest,
-    options?: RequestOptions
+    input: UpdateSolNetworkInstanceRequest
   ): Promise<NetworkOperationReference> {
     return this.send(
       "UpdateSolNetworkInstance",
@@ -1026,15 +1004,13 @@ export class TnbClient {
           modifyVnfInfoData: input.modifyVnfInfoData,
           tags: input.tags,
         },
-        options,
       }
     );
   }
 
-  /** Validates function package content. */
+  /** PUT /sol/vnfpkgm/v1/vnf_packages/{vnfPkgId}/package_content/validate */
   validateSolFunctionPackageContent(
-    input: ValidateSolFunctionPackageContentRequest,
-    options?: RequestOptions
+    input: ValidateSolFunctionPackageContentRequest
   ): Promise<PackageContentResult> {
     return this.send(
       "ValidateSolFunctionPackageContent",
@@ -1044,15 +1020,13 @@ export class TnbClient {
         pathParams: { vnfPkgId: input.vnfPkgId },
         headers: { "Content-Type": input.contentType ?? "application/zip" },
         body: { file: input.file },
-        options,
       }
     );
   }
 
-  /** Validates network package content. */
+  /** PUT /sol/nsd/v1/ns_descriptors/{nsdInfoId}/nsd_content/validate */
   validateSolNetworkPackageContent(
-    input: ValidateSolNetworkPackageContentRequest,
-    options?: RequestOptions
+    input: ValidateSolNetworkPackageContentRequest
   ): Promise<PackageContentResult> {
     return this.send(
       "ValidateSolNetworkPackageContent",
@@ -1062,13 +1036,66 @@ export class TnbClient {
         pathParams: { nsdInfoId: input.nsdInfoId },
         headers: { "Content-Type": input.contentType ?? "application/zip" },
         body: { file: input.file },
-        options,
       }
     );
   }
 }
 
-/** Creates a client with the given configuration. */
+/** Creates a client with the documented defaults. */
 export function createClient(config: TnbClientConfig = {}): TnbClient {
   return new TnbClient(config);
+}
+
+/** Keeps only the pagination parameters that were supplied. */
+function paginationQuery(
+  query: PaginationQuery
+): Record<string, string | number | boolean | readonly string[] | undefined> {
+  return {
+    max_results: query.max_results,
+    nextpage_opaque_marker: query.nextpage_opaque_marker,
+    maxResults: query.maxResults,
+    nextToken: query.nextToken,
+  };
+}
+
+/** Raw package or descriptor body returned by the content endpoints. */
+export interface PackageContent extends JsonObject {
+  packageContent?: string;
+  vnfdContent?: string;
+  nsdContent?: string;
+}
+
+/** One page of function packages. */
+export interface FunctionPackagePage extends JsonObject {
+  functionPackages?: FunctionPackage[];
+  nextToken?: string;
+}
+
+/** One page of network packages. */
+export interface NetworkPackagePage extends JsonObject {
+  networkPackages?: NetworkPackage[];
+  nextToken?: string;
+}
+
+/** One page of network instances. */
+export interface NetworkInstancePage extends JsonObject {
+  networkInstances?: NetworkInstance[];
+  nextToken?: string;
+}
+
+/** One page of network operations. */
+export interface NetworkOperationPage extends JsonObject {
+  networkOperations?: NetworkOperation[];
+  nextToken?: string;
+}
+
+/** Tag list returned by the tag endpoints. */
+export interface TagList extends JsonObject {
+  tags?: TagMap;
+}
+
+/** Tunable transport limits accepted by {@link TnbClient}. */
+export interface TnbClientConfig {
+  /** Largest request body, in bytes, the client will send. */
+  maxPayloadBytes?: number;
 }

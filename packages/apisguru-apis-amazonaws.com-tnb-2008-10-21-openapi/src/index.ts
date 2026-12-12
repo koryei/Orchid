@@ -5,9 +5,26 @@ export {
   DEFAULT_REGION,
   SDK_ENDPOINTS,
   createClient,
+  redactToken,
 } from "./client";
 
 export { appendQuery, fillPath, resolveSameOrigin } from "./url";
+
+export {
+  MAX_HEADER_VALUE,
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  SingleFlight,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafeKey,
+  assertSafeQueryValue,
+  hasControlChars,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./safety";
+
+export { MAX_MCP_INPUT_CHARS, MAX_MCP_KEYS, assertSafeMcpInput } from "./limits";
 
 export type {
   CancelSolNetworkOperationRequest,
@@ -17,6 +34,7 @@ export type {
   EndpointSpec,
   FunctionPackage,
   FunctionPackageIdRequest,
+  FunctionPackagePage,
   GetSolFunctionInstanceRequest,
   GetSolFunctionPackageContentRequest,
   GetSolFunctionPackageDescriptorRequest,
@@ -33,16 +51,20 @@ export type {
   ListSolNetworkPackagesRequest,
   NetworkInstance,
   NetworkInstanceIdRequest,
+  NetworkInstancePage,
   NetworkOperation,
+  NetworkOperationPage,
   NetworkOperationReference,
   NetworkPackage,
   NetworkPackageIdRequest,
+  NetworkPackagePage,
   NsInstanceId,
   NsLcmOpOccId,
   NsLcmOperationState,
   NsdInfoId,
   OnboardingState,
   OperationalState,
+  PackageContent,
   PackageContentResult,
   PaginationQuery,
   PutSolFunctionPackageContentRequest,
@@ -51,6 +73,7 @@ export type {
   ResourceArnRequest,
   ResourceMetadata,
   SdkEndpoint,
+  TagList,
   TagMap,
   TagResourceRequest,
   TerminateSolNetworkInstanceRequest,
