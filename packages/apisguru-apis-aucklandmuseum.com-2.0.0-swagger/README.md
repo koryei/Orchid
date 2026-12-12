@@ -2,8 +2,11 @@
 
 Zero-dependency TypeScript SDK and semantic MCP server for the Auckland Museum API
 (v2.0.0), generated from `specs/valid/apisguru-apis-aucklandmuseum.com-2.0.0-swagger.json`.
+The OpenAPI document describes 6 operations.
 
 ## Coverage
+
+6 operations:
 
 | Method | Path | Operation |
 | --- | --- | --- |
