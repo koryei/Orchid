@@ -6,3 +6,5 @@ Management API `AzureFirewallFqdnTags_ListAll` operation.
 - `src/client.ts` — `OrchidClient` (fetch/URL/Headers/AbortController only), `SDK_ENDPOINTS`, retries, paging.
 - `src/mcp.ts` — `MCP_TOOLS` with strict Zod schemas and executable handlers.
 - `test/sdk.test.ts` — mock HTTP, retry, abort, paging, and MCP handler tests.
+
+Operations: 1 (`AzureFirewallFqdnTags_ListAll`).

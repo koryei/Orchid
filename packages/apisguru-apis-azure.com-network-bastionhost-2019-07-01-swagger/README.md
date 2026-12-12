@@ -4,6 +4,8 @@ Zero-dependency TypeScript SDK and semantic MCP server generated from
 `specs/valid/apisguru-apis-azure.com-network-bastionhost-2019-07-01-swagger.json`
 (Azure Network Bastion Hosts, API version `2019-07-01`).
 
+Operations: 5.
+
 ## Layout
 
 - `src/client.ts` - SDK built on Web Standards only (`fetch`, `URL`, `Headers`, `AbortController`),
