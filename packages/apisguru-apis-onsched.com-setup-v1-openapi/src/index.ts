@@ -3,11 +3,11 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  pathParams,
   type ClientOptions,
   type EndpointSpec,
   type FetchLike,
   type JsonObject,
-  type JsonValue,
   type OperationParams,
   type PathValue,
   type QueryValue,
@@ -35,4 +35,4 @@ export {
   sanitizeHeaderName,
   sanitizeHeaderValue,
   sanitizeQueryEntries,
-} from "./security";
+} from "@factory/core/kits/apisguru-apis-onsched.com-setup-v1-openapi/security";

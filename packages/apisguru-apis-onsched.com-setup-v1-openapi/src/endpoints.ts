@@ -6,12 +6,8 @@
  * time, so the table costs almost nothing once minified and gzipped.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import { pathParams } from "@factory/core/kits/apisguru-apis-onsched.com-setup-v1-openapi/endpoints-kit";
+import type { EndpointSpec } from "@factory/core/kits/apisguru-apis-onsched.com-setup-v1-openapi/types";
 
 const PREFIX = "/setup/v1";
 const VERBS: Readonly<Record<string, string>> = { G: "GET", P: "POST", U: "PUT", D: "DELETE" };
@@ -196,7 +192,4 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = (() => {
   });
 })();
 
-/** Placeholder names of a path template, in order. */
-export function pathParams(pathTemplate: string): string[] {
-  return [...pathTemplate.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
-}
+export { pathParams };
