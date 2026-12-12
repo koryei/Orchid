@@ -67,3 +67,32 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HARDENED_MCP_TOOLS,
+  HardenedClient,
+  MAX_QUERY_KEY_LENGTH,
+  createHardenedClient,
+  createHardenedMcpServer,
+  hardenSchema,
+  hardenTool,
+  redactError,
+  sanitizeQuery,
+} from "./harden";
+
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_KEYS,
+  MAX_PARAM_LENGTH,
+  REDACTED,
+  assertHeaderSafe,
+  assertPlainKey,
+  defineOwn,
+  isSafeBaseUrl,
+  isSafePath,
+  measureInput,
+  redactText,
+  redactValue,
+  safeErrorMessage,
+  safeParam,
+} from "./sanitize";
