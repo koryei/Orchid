@@ -1,25 +1,8 @@
 /**
- * Origin-locked URL construction for the SDK.
- *
- * Every request URL is derived from a configured base origin so a hostile path
- * can never redirect a signed request to a foreign host (SSRF guard).
+ * Compatibility module: origin-locked URL construction now lives in
+ * `@factory/core`, and this file keeps the package import path stable.
  */
-import { assertSafePath } from "./guard";
-
-/**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
- * traversal or backslash-smuggled paths that would escape the base origin.
- *
- * @throws Error when the path is unsafe or the resolved URL is not on the base
- * origin.
- */
-export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  assertSafePath(path);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || relative.startsWith("//")) {
-    throw new Error("foreign origin");
-  }
-  return url.toString();
-}
+export {
+  appendQuery,
+  resolveSameOrigin,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-directconnect-2012-10-25-openapi/url";
