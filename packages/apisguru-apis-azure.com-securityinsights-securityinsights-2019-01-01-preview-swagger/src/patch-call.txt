@@ -1,0 +1,5 @@
+    const [method, suffix] = row;
+    const path = ((isAbsolute(suffix) ? "" : this.workspace(args.scope)) + bare(suffix)).replace(
+      PLACEHOLDER,
+      (_match, name: string) => safeSegment(args.params?.[name] ?? "")
+    );
