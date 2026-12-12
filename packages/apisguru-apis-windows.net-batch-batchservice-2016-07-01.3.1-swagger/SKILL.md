@@ -5,18 +5,28 @@ description: Call the BatchService API (version 2016-07-01.3.1, 74 operations) f
 
 # BatchService
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
 Use it when you need to talk to the BatchService API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Typical requests that should trigger this package:
+
+- "List the pools in my Batch account" or "Which compute nodes are in pool `pool1`?" — `Pool_List`, `ComputeNode_List`.
+- "Create a job and add a task to it" — `Job_Add`, `Task_Add`, `Task_AddCollection`.
+- "Disable (or enable) a job or job schedule" — `Job_Disable`, `Job_Enable`, `JobSchedule_Disable`, `JobSchedule_Enable`.
+- "Read the stdout file of task `t1`" or "Delete a task file" — `File_GetFromTask`, `File_DeleteFromTask`, `File_ListFromTask`.
+- "Resize pool `pool1`" or "Reboot node `n1`" — `Pool_Resize`, `ComputeNode_Reboot`, `ComputeNode_Reimage`.
+- "Remove nodes from a pool or upgrade its operating system" — `Pool_RemoveNodes`, `Pool_UpgradeOS`.
+- "Terminate a job, a task or a job schedule" — `Job_Terminate`, `Task_Terminate`, `JobSchedule_Terminate`.
+
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-windows.net-batch-batchservice-2016-07-01.3.1-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-windows.net-batch-batchservice-2016-07-01.3.1-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `packages/apisguru-apis-windows.net-batch-batchservice-2016-07-01.3.1-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id). Each operation is also a method on `BatchClient`, named in camel case after its id (`Pool_List` becomes `poolList`, `File_GetFromTask` becomes `fileGetFromTask`).
+2. MCP: the tools live in `packages/apisguru-apis-windows.net-batch-batchservice-2016-07-01.3.1-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema. Tool names are the lowercase operation ids (`pool_list`, `task_get`).
 3. Base URL: `https://batch.core.windows.net`.
-4. Authentication: none declared in the OpenAPI document.
+4. Authentication: none declared in the OpenAPI document. Azure Batch in practice expects a bearer token; pass it as `accessToken` and the client sends `Authorization: Bearer <token>`.
 
 ## Operations (25 of 74 shown)
 
