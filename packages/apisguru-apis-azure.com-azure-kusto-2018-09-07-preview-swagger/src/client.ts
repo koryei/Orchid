@@ -4,6 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertHeaderName,
+  assertSafeUrlPath,
+  encodePathSegment,
+  redactError,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -308,6 +317,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async token source; concurrent requests share one refresh. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -341,16 +352,10 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-09-07-preview";
 const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Path parameters keyed by their OpenAPI template name. */
 type PathParams = Readonly<Record<string, string>>;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -362,13 +367,10 @@ function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
-    if (value === undefined || value.length === 0) {
+    if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === ".." || value.includes("/")) {
-      throw new Error("Path traversal segment rejected");
-    }
-    return encodeURIComponent(value);
+    return encodePathSegment(key, value);
   });
 }
 
@@ -397,16 +399,19 @@ export class KustoManagementClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token?: string;
+  private readonly tokenProvider?: () => Promise<string>;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken?: Promise<string>;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -416,21 +421,42 @@ export class KustoManagementClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    assertSafeUrlPath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = new URL(base).origin;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer token. Concurrent callers share one pending refresh,
+   * so N parallel requests trigger a single token request.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.pendingToken === undefined) {
+      this.pendingToken = this.tokenProvider().finally(() => {
+        this.pendingToken = undefined;
+      });
+    }
+    return this.pendingToken;
   }
 
   /** `GET /providers/Microsoft.Kusto/operations` - available Kusto provider operations. */
@@ -723,24 +749,26 @@ export class KustoManagementClient {
   ): Promise<T> {
     const path = fillPath(template, params);
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const clean = body === undefined ? undefined : sanitizeJson(body);
+    const payload = clean === undefined ? undefined : JSON.stringify(clean);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
+      const bearer = await this.resolveToken();
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (bearer !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -758,10 +786,14 @@ export class KustoManagementClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, [bearer, this.token]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
+          throw redactError(error, [bearer, this.token]);
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {

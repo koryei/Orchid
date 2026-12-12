@@ -22,6 +22,7 @@ import {
   type ListSkusResult,
   type OperationListResult,
 } from "./client";
+import { inspectInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -62,19 +63,30 @@ const CLUSTERS_BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceG
 const DATABASE_BASE = `${CLUSTERS_BASE}/{clusterName}/databases/{databaseName}`;
 const EVENT_HUB_BASE = `${DATABASE_BASE}/eventhubconnections/{eventHubConnectionName}`;
 
-const subscriptionIdSchema = z
-  .string()
+/** Upper bound on any identifier or free-text string accepted by a tool. */
+const MAX_TEXT = 4_096;
+/** Upper bound on the number of entries in any array accepted by a tool. */
+const MAX_ITEMS = 256;
+/** Upper bound on the number of keys in a tags record. */
+const MAX_TAGS = 64;
+
+/** A bounded string: no unbounded input reaches a regular expression or the SDK. */
+const boundedText = (max: number = MAX_TEXT): z.ZodString => z.string().max(max);
+
+const subscriptionIdSchema = boundedText(512)
   .min(1)
   .describe("Gets subscription credentials which uniquely identify Microsoft Azure subscription.");
-const resourceGroupNameSchema = z
-  .string()
+const resourceGroupNameSchema = boundedText(512)
   .min(1)
   .describe("The name of the resource group containing the Kusto cluster.");
-const clusterNameSchema = z.string().min(1).describe("The name of the Kusto cluster.");
-const databaseNameSchema = z.string().min(1).describe("The name of the database in the Kusto cluster.");
-const eventHubConnectionNameSchema = z.string().min(1).describe("The name of the event hub connection.");
+const clusterNameSchema = boundedText(512).min(1).describe("The name of the Kusto cluster.");
+const databaseNameSchema = boundedText(512).min(1).describe("The name of the database in the Kusto cluster.");
+const eventHubConnectionNameSchema = boundedText(512).min(1).describe("The name of the event hub connection.");
+const locationSchema = boundedText(512).min(1).describe("Azure location.");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags.");
+const tagsSchema = z.record(boundedText(256)).refine((tags) => Object.keys(tags).length <= MAX_TAGS, {
+  message: `At most ${MAX_TAGS} tags are accepted`,
+});
 const skuSchema = z
   .object({
     name: z.enum(["KC8", "KC16", "KS8", "KS16", "D13_v2", "D14_v2", "L8", "L16"]).optional(),
@@ -82,16 +94,16 @@ const skuSchema = z
     capacity: z.number().int().optional(),
   })
   .strict();
-const trustedExternalTenantSchema = z.object({ value: z.string().optional() }).strict();
+const trustedExternalTenantSchema = z.object({ value: boundedText(512).optional() }).strict();
 const clusterPropertiesSchema = z
   .object({
     state: z
       .enum(["Creating", "Unavailable", "Running", "Deleting", "Deleted", "Stopping", "Stopped", "Starting"])
       .optional(),
     provisioningState: z.enum(["Running", "Creating", "Deleting", "Succeeded", "Failed"]).optional(),
-    uri: z.string().optional(),
-    dataIngestionUri: z.string().optional(),
-    trustedExternalTenants: z.array(trustedExternalTenantSchema).optional(),
+    uri: boundedText().optional(),
+    dataIngestionUri: boundedText().optional(),
+    trustedExternalTenants: z.array(trustedExternalTenantSchema).max(MAX_ITEMS).optional(),
   })
   .strict();
 const databaseStatisticsSchema = z.object({ size: z.number().optional() }).strict();
@@ -105,22 +117,22 @@ const databasePropertiesSchema = z
   .strict();
 const eventHubConnectionPropertiesSchema = z
   .object({
-    eventHubResourceId: z.string().optional(),
-    consumerGroup: z.string().optional(),
-    tableName: z.string().optional(),
-    mappingRuleName: z.string().optional(),
+    eventHubResourceId: boundedText().optional(),
+    consumerGroup: boundedText().optional(),
+    tableName: boundedText().optional(),
+    mappingRuleName: boundedText().optional(),
     dataFormat: z.enum(["MULTIJSON", "JSON", "CSV"]).optional(),
   })
   .strict();
 
 const clusterSchema: z.ZodType<Cluster> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().describe("The geo-location where the resource lives"),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().describe("The geo-location where the resource lives"),
     tags: tagsSchema.optional(),
-    etag: z.string().optional(),
+    etag: boundedText().optional(),
     sku: skuSchema.describe("The SKU of the cluster."),
     properties: clusterPropertiesSchema.optional(),
   })
@@ -128,12 +140,12 @@ const clusterSchema: z.ZodType<Cluster> = z
 
 const clusterUpdateSchema: z.ZodType<ClusterUpdate> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().optional(),
     tags: tagsSchema.optional(),
-    etag: z.string().optional(),
+    etag: boundedText().optional(),
     sku: skuSchema.optional(),
     properties: clusterPropertiesSchema.optional(),
   })
@@ -141,60 +153,73 @@ const clusterUpdateSchema: z.ZodType<ClusterUpdate> = z
 
 const databaseSchema: z.ZodType<Database> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().describe("The geo-location where the resource lives"),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().describe("The geo-location where the resource lives"),
     tags: tagsSchema.optional(),
-    etag: z.string().optional(),
+    etag: boundedText().optional(),
     properties: databasePropertiesSchema.optional(),
   })
   .strict();
 
 const databaseUpdateSchema: z.ZodType<DatabaseUpdate> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    etag: z.string().optional(),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().optional(),
+    etag: boundedText().optional(),
     properties: databasePropertiesSchema.optional(),
   })
   .strict();
 
 const eventHubConnectionSchema: z.ZodType<EventHubConnection> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().optional(),
     properties: eventHubConnectionPropertiesSchema.optional(),
   })
   .strict();
 
 const eventHubConnectionUpdateSchema: z.ZodType<EventHubConnectionUpdate> = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
+    id: boundedText().optional(),
+    name: boundedText().optional(),
+    type: boundedText().optional(),
+    location: boundedText().optional(),
     properties: eventHubConnectionPropertiesSchema.optional(),
   })
   .strict();
 
 const databasePrincipalSchema = z
   .object({
-    name: z.string().optional(),
+    name: boundedText().optional(),
     role: z.enum(["Admin", "Ingestor", "Monitor", "User", "UnrestrictedViewers", "Viewer"]).optional(),
     type: z.enum(["App", "Group", "User"]).optional(),
-    fqn: z.string().optional(),
-    email: z.string().optional(),
-    appId: z.string().optional(),
+    fqn: boundedText().optional(),
+    email: boundedText().optional(),
+    appId: boundedText().optional(),
   })
   .strict();
 
 const databasePrincipalListRequestSchema: z.ZodType<DatabasePrincipalListRequest> = z
-  .object({ value: z.array(databasePrincipalSchema).optional() })
+  .object({ value: z.array(databasePrincipalSchema).max(MAX_ITEMS).optional() })
+  .strict();
+
+const clusterCheckNameSchema = z
+  .object({ name: boundedText(512), type: z.enum(["Microsoft.Kusto/clusters"]) })
+  .strict();
+const databaseCheckNameSchema = z
+  .object({ name: boundedText(512), type: z.enum(["Microsoft.Kusto/clusters/databases"]) })
+  .strict();
+const eventHubValidationSchema = z
+  .object({
+    eventhubConnectionName: boundedText(512).optional(),
+    properties: eventHubConnectionPropertiesSchema.optional(),
+  })
   .strict();
 
 const subscriptionScopeSchema = z.object({ subscriptionId: subscriptionIdSchema }).strict();
@@ -210,13 +235,17 @@ const eventHubScopeSchema = databaseScopeSchema
   .extend({ eventHubConnectionName: eventHubConnectionNameSchema })
   .strict();
 
+/** Generic bearer credential pattern, redacted from every surfaced message. */
+const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/g;
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, []).replace(BEARER, "Bearer [REDACTED]");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -229,9 +258,14 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const hostile = inspectInput(input);
+  if (hostile !== undefined) {
+    return errorResult(new Error(hostile));
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    const issues = parsed.error.issues.slice(0, 8).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    return errorResult(new Error(issues.join("; ")));
   }
   try {
     return textResult(await execute(parsed.data));
@@ -239,6 +273,24 @@ async function run<Schema extends z.ZodTypeAny, Out>(
     return errorResult(error);
   }
 }
+
+const emptySchema = z.object({}).strict();
+const clusterListScopeSchema = z
+  .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
+  .strict();
+const clusterCheckScopeSchema = subscriptionScopeSchema.extend({
+  location: locationSchema,
+  body: clusterCheckNameSchema,
+});
+const databaseCheckScopeSchema = clusterScopeSchema.extend({ body: databaseCheckNameSchema });
+const eventHubValidationScopeSchema = databaseScopeSchema.extend({ body: eventHubValidationSchema });
+const clusterUpdateScopeSchema = clusterScopeSchema.extend({ body: clusterUpdateSchema });
+const clusterCreateScopeSchema = clusterScopeSchema.extend({ body: clusterSchema });
+const databaseUpdateScopeSchema = databaseScopeSchema.extend({ body: databaseUpdateSchema });
+const databaseCreateScopeSchema = databaseScopeSchema.extend({ body: databaseSchema });
+const principalsScopeSchema = databaseScopeSchema.extend({ body: databasePrincipalListRequestSchema });
+const eventHubUpdateScopeSchema = eventHubScopeSchema.extend({ body: eventHubConnectionUpdateSchema });
+const eventHubCreateScopeSchema = eventHubScopeSchema.extend({ body: eventHubConnectionSchema });
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: KustoManagementClient): readonly McpTool[] {
@@ -249,9 +301,9 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "GET",
       path: "/providers/Microsoft.Kusto/operations",
       operationId: "Operations_List",
-      inputSchema: z.object({}).strict(),
+      inputSchema: emptySchema,
       handler: (input) =>
-        run(z.object({}).strict(), input, async (): Promise<OperationListResult> => client.listOperations()),
+        run(emptySchema, input, async (): Promise<OperationListResult> => client.listOperations()),
     },
     {
       name: "clusters_list",
@@ -273,20 +325,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "POST",
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
       operationId: "Clusters_CheckNameAvailability",
-      inputSchema: subscriptionScopeSchema.extend({
-        location: z.string().min(1).describe("Azure location."),
-        body: z
-          .object({ name: z.string(), type: z.enum(["Microsoft.Kusto/clusters"]) })
-          .strict()
-          .describe("The name of the cluster."),
-      }),
-      handler: (input) => {
-        const schema = subscriptionScopeSchema.extend({
-          location: z.string().min(1),
-          body: z.object({ name: z.string(), type: z.enum(["Microsoft.Kusto/clusters"]) }).strict(),
-        });
-        return run(
-          schema,
+      inputSchema: clusterCheckScopeSchema,
+      handler: (input) =>
+        run(
+          clusterCheckScopeSchema,
           input,
           async (parsed): Promise<CheckNameResult> =>
             client.checkClusterNameAvailability(
@@ -294,8 +336,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.location,
               parsed.body as ClusterCheckNameRequest
             )
-        );
-      },
+        ),
     },
     {
       name: "clusters_list_skus",
@@ -317,20 +358,14 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "GET",
       path: CLUSTERS_BASE,
       operationId: "Clusters_ListByResourceGroup",
-      inputSchema: z
-        .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-        .strict(),
-      handler: (input) => {
-        const schema = z
-          .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-          .strict();
-        return run(
-          schema,
+      inputSchema: clusterListScopeSchema,
+      handler: (input) =>
+        run(
+          clusterListScopeSchema,
           input,
           async (parsed): Promise<ClusterListResult> =>
             client.listClustersByResourceGroup(parsed.subscriptionId, parsed.resourceGroupName)
-        );
-      },
+        ),
     },
     {
       name: "clusters_delete",
@@ -366,13 +401,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PATCH",
       path: `${CLUSTERS_BASE}/{clusterName}`,
       operationId: "Clusters_Update",
-      inputSchema: clusterScopeSchema.extend({
-        body: clusterUpdateSchema.describe("The Kusto cluster parameters supplied to the Update operation."),
-      }),
-      handler: (input) => {
-        const schema = clusterScopeSchema.extend({ body: clusterUpdateSchema });
-        return run(
-          schema,
+      inputSchema: clusterUpdateScopeSchema,
+      handler: (input) =>
+        run(
+          clusterUpdateScopeSchema,
           input,
           async (parsed): Promise<Cluster> =>
             client.updateCluster(
@@ -381,8 +413,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.clusterName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "clusters_create_or_update",
@@ -390,15 +421,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PUT",
       path: `${CLUSTERS_BASE}/{clusterName}`,
       operationId: "Clusters_CreateOrUpdate",
-      inputSchema: clusterScopeSchema.extend({
-        body: clusterSchema.describe(
-          "The Kusto cluster parameters supplied to the CreateOrUpdate operation."
-        ),
-      }),
-      handler: (input) => {
-        const schema = clusterScopeSchema.extend({ body: clusterSchema });
-        return run(
-          schema,
+      inputSchema: clusterCreateScopeSchema,
+      handler: (input) =>
+        run(
+          clusterCreateScopeSchema,
           input,
           async (parsed): Promise<Cluster> =>
             client.createOrUpdateCluster(
@@ -407,8 +433,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.clusterName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "databases_check_name_availability",
@@ -416,18 +441,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "POST",
       path: `${CLUSTERS_BASE}/{clusterName}/checkNameAvailability`,
       operationId: "Databases_CheckNameAvailability",
-      inputSchema: clusterScopeSchema.extend({
-        body: z
-          .object({ name: z.string(), type: z.enum(["Microsoft.Kusto/clusters/databases"]) })
-          .strict()
-          .describe("The name of the database."),
-      }),
-      handler: (input) => {
-        const schema = clusterScopeSchema.extend({
-          body: z.object({ name: z.string(), type: z.enum(["Microsoft.Kusto/clusters/databases"]) }).strict(),
-        });
-        return run(
-          schema,
+      inputSchema: databaseCheckScopeSchema,
+      handler: (input) =>
+        run(
+          databaseCheckScopeSchema,
           input,
           async (parsed): Promise<CheckNameResult> =>
             client.checkDatabaseNameAvailability(
@@ -436,8 +453,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.clusterName,
               parsed.body as DatabaseCheckNameRequest
             )
-        );
-      },
+        ),
     },
     {
       name: "databases_list_by_cluster",
@@ -498,15 +514,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PATCH",
       path: DATABASE_BASE,
       operationId: "Databases_Update",
-      inputSchema: databaseScopeSchema.extend({
-        body: databaseUpdateSchema.describe(
-          "The database parameters supplied to the Update operation."
-        ),
-      }),
-      handler: (input) => {
-        const schema = databaseScopeSchema.extend({ body: databaseUpdateSchema });
-        return run(
-          schema,
+      inputSchema: databaseUpdateScopeSchema,
+      handler: (input) =>
+        run(
+          databaseUpdateScopeSchema,
           input,
           async (parsed): Promise<Database> =>
             client.updateDatabase(
@@ -516,8 +527,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.databaseName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "databases_create_or_update",
@@ -525,15 +535,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PUT",
       path: DATABASE_BASE,
       operationId: "Databases_CreateOrUpdate",
-      inputSchema: databaseScopeSchema.extend({
-        body: databaseSchema.describe(
-          "The database parameters supplied to the CreateOrUpdate operation."
-        ),
-      }),
-      handler: (input) => {
-        const schema = databaseScopeSchema.extend({ body: databaseSchema });
-        return run(
-          schema,
+      inputSchema: databaseCreateScopeSchema,
+      handler: (input) =>
+        run(
+          databaseCreateScopeSchema,
           input,
           async (parsed): Promise<Database> =>
             client.createOrUpdateDatabase(
@@ -543,8 +548,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.databaseName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "databases_add_principals",
@@ -552,13 +556,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "POST",
       path: `${DATABASE_BASE}/addPrincipals`,
       operationId: "Databases_AddPrincipals",
-      inputSchema: databaseScopeSchema.extend({
-        body: databasePrincipalListRequestSchema.describe("List of database principals to add."),
-      }),
-      handler: (input) => {
-        const schema = databaseScopeSchema.extend({ body: databasePrincipalListRequestSchema });
-        return run(
-          schema,
+      inputSchema: principalsScopeSchema,
+      handler: (input) =>
+        run(
+          principalsScopeSchema,
           input,
           async (parsed): Promise<DatabasePrincipalListResult> =>
             client.addPrincipals(
@@ -568,8 +569,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.databaseName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "event_hub_connections_validation",
@@ -577,26 +577,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "POST",
       path: `${DATABASE_BASE}/eventhubConnectionValidation`,
       operationId: "EventHubConnections_eventhubConnectionValidation",
-      inputSchema: databaseScopeSchema.extend({
-        body: z
-          .object({
-            eventhubConnectionName: z.string().optional(),
-            properties: eventHubConnectionPropertiesSchema.optional(),
-          })
-          .strict()
-          .describe("The Event Hub connection parameters supplied to the validation operation."),
-      }),
-      handler: (input) => {
-        const schema = databaseScopeSchema.extend({
-          body: z
-            .object({
-              eventhubConnectionName: z.string().optional(),
-              properties: eventHubConnectionPropertiesSchema.optional(),
-            })
-            .strict(),
-        });
-        return run(
-          schema,
+      inputSchema: eventHubValidationScopeSchema,
+      handler: (input) =>
+        run(
+          eventHubValidationScopeSchema,
           input,
           async (parsed): Promise<EventHubConnectionValidationListResult> =>
             client.validateEventHubConnection(
@@ -606,8 +590,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.databaseName,
               parsed.body as EventHubConnectionValidation
             )
-        );
-      },
+        ),
     },
     {
       name: "event_hub_connections_list_by_database",
@@ -675,15 +658,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PATCH",
       path: EVENT_HUB_BASE,
       operationId: "EventHubConnections_Update",
-      inputSchema: eventHubScopeSchema.extend({
-        body: eventHubConnectionUpdateSchema.describe(
-          "The Event Hub connection parameters supplied to the Update operation."
-        ),
-      }),
-      handler: (input) => {
-        const schema = eventHubScopeSchema.extend({ body: eventHubConnectionUpdateSchema });
-        return run(
-          schema,
+      inputSchema: eventHubUpdateScopeSchema,
+      handler: (input) =>
+        run(
+          eventHubUpdateScopeSchema,
           input,
           async (parsed): Promise<EventHubConnection> =>
             client.updateEventHubConnection(
@@ -694,8 +672,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.eventHubConnectionName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "event_hub_connections_create_or_update",
@@ -703,15 +680,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "PUT",
       path: EVENT_HUB_BASE,
       operationId: "EventHubConnections_CreateOrUpdate",
-      inputSchema: eventHubScopeSchema.extend({
-        body: eventHubConnectionSchema.describe(
-          "The Event Hub connection parameters supplied to the CreateOrUpdate operation."
-        ),
-      }),
-      handler: (input) => {
-        const schema = eventHubScopeSchema.extend({ body: eventHubConnectionSchema });
-        return run(
-          schema,
+      inputSchema: eventHubCreateScopeSchema,
+      handler: (input) =>
+        run(
+          eventHubCreateScopeSchema,
           input,
           async (parsed): Promise<EventHubConnection> =>
             client.createOrUpdateEventHubConnection(
@@ -722,8 +694,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.eventHubConnectionName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "databases_list_principals",
@@ -751,13 +722,10 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
       method: "POST",
       path: `${DATABASE_BASE}/removePrincipals`,
       operationId: "Databases_RemovePrincipals",
-      inputSchema: databaseScopeSchema.extend({
-        body: databasePrincipalListRequestSchema.describe("List of database principals to remove."),
-      }),
-      handler: (input) => {
-        const schema = databaseScopeSchema.extend({ body: databasePrincipalListRequestSchema });
-        return run(
-          schema,
+      inputSchema: principalsScopeSchema,
+      handler: (input) =>
+        run(
+          principalsScopeSchema,
           input,
           async (parsed): Promise<DatabasePrincipalListResult> =>
             client.removePrincipals(
@@ -767,8 +735,7 @@ export function createMcpTools(client: KustoManagementClient): readonly McpTool[
               parsed.databaseName,
               parsed.body
             )
-        );
-      },
+        ),
     },
     {
       name: "clusters_list_skus_by_resource",
@@ -834,7 +801,7 @@ export function createMcpServer(client: KustoManagementClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, 64)}` }], isError: true };
       }
       return tool.handler(input);
     },
