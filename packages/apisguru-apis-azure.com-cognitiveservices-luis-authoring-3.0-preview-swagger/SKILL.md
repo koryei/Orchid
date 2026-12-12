@@ -5,18 +5,31 @@ description: Call the LUIS Authoring Client API (version 3.0-preview, 172 operat
 
 # LUIS Authoring Client
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
 Use it when you need to talk to the LUIS Authoring Client API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Typical requests that should trigger this package:
+
+- "List my LUIS apps" or "show the apps in this account" (`Apps_List`).
+- "Create a new LUIS app", "delete this app", or "rename the app" (`Apps_Add`, `Apps_Delete`, `Apps_Update`).
+- "Import an app from JSON" or "export version 0.1 as JSON" (`Apps_Import`, `Versions_Export`).
+- "Which cultures does LUIS support?" or "list the prebuilt domains" (`Apps_ListSupportedCultures`, `Apps_ListAvailableCustomPrebuiltDomains`).
+- "Add an intent", "add an entity", "add a closed list" (`Model_AddIntent`, `Model_AddEntity`, `Model_AddClosedList`).
+- "Train this version and tell me the training status" (`Train_TrainVersion`, `Train_GetStatus`).
+- "Publish the app" and "what is the endpoint URL?" (`Apps_Publish`, `Apps_ListEndpoints`).
+- "Who can access this app?" or "give this email access" (`Permissions_List`, `Permissions_Add`).
+- "Package the trained app as a GZip for the LUIS container" (`Apps_PackageTrainedApplicationAsGzip`).
+
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-azure.com-cognitiveservices-luis-authoring-3.0-preview-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-azure.com-cognitiveservices-luis-authoring-3.0-preview-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://azure.local`.
-4. Authentication: API key (`apiKeyHeader`).
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-cognitiveservices-luis-authoring-3.0-preview-swagger/src/client.ts`. Build it with `createClient({ apiKey })` or `new OrchidClient(options)`, and call an operation by its operation id with `client.call(operationId, { pathParams, query, body })`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-cognitiveservices-luis-authoring-3.0-preview-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema of `{ path, query, body }`; tool names are snake_case, such as `apps_list`. `createMcpServer(client).callTool(name, input)` runs one.
+3. Base URL: the SDK defaults to `https://westus.api.cognitive.microsoft.com/luis/authoring/v3.0-preview`; the OpenAPI document lists `https://azure.local`. Override it with `baseUrl`.
+4. Authentication: API key (`apiKeyHeader`), sent as the `Ocp-Apim-Subscription-Key` header. Pass it as `apiKey`.
+5. Errors: retries cover 429, 502, 503 and 504; other failures throw `ApiError` with `status` and `body`.
 
 ## Operations (25 of 172 shown)
 
