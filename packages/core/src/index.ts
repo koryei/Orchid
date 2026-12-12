@@ -356,3 +356,5 @@ export * from "./azure-rp-mcp";
 export * from "./aws-json-hardening";
 export * from "./aws-sigv4";
 export * from "./aws-json-signed";
+export * from "./azure-security-center";
+export * from "./azure-security-transport";

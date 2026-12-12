@@ -2,177 +2,75 @@
  * Zero-dependency TypeScript SDK for the Azure Security Center management API
  * (`apisguru-apis-azure.com-security-2015-06-01-preview-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every untrusted input (path parameters, query keys, header values, bodies and
- * response payloads) passes through the hardened primitives in `./security`.
- *
- * All 38 OpenAPI operations live in one compact table ({@link ROWS}). The
- * typed methods, `SDK_ENDPOINTS` and the MCP catalogue are derived from it, so
- * there is no per-endpoint boilerplate to drift out of sync.
+ * The transport, hardening primitives and the table-driven operation
+ * installer live in `@factory/core`; this package only declares its operation
+ * table ({@link ROWS}) and the typed surface derived from it.
  */
 import {
-  DEFAULT_JSON_LIMITS,
-  SingleFlight,
-  assertHeaderName,
-  assertJsonBudget,
-  assertQueryKey,
-  encodePathSegment,
-  redactDeep,
-  redactSecrets,
-  sanitizeHeaderValue,
-  sanitizeJsonValue,
-  type JsonLimits,
-} from "./security";
+  AscTransport,
+  ascEndpointSpecs,
+  ascInstallOperations,
+  ascOperationName,
+  ascPathParameters,
+  type AscEndpointSpec,
+} from "@factory/core";
+import { ROWS } from "./endpoints";
 import type {
-  Alert,
-  AlertList,
-  AllowedConnectionsList,
-  AllowedConnectionsResource,
-  AscLocation,
-  AscLocationList,
   ClientOptions,
-  DiscoveredSecuritySolution,
-  DiscoveredSecuritySolutionList,
   EndpointSpec,
-  ExternalSecuritySolution,
-  ExternalSecuritySolutionList,
-  FetchLike,
-  JitNetworkAccessPoliciesList,
-  JitNetworkAccessPolicy,
-  JitNetworkAccessPolicyInitiateRequest,
-  JitNetworkAccessRequest,
   ODataParams,
-  OperationList,
-  QueryValue,
   RequestOptions,
-  SecurityTask,
-  SecurityTaskList,
-  TopologyList,
-  TopologyResource,
 } from "./types";
 
-export {
-  REDACTED,
-  SingleFlight,
-  encodePathSegment,
-  redactDeep,
-  redactSecrets,
-  sanitizeHeaderValue,
-  sanitizeJsonValue,
-  type JsonLimits,
-} from "./security";
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-type Row = readonly [spec: string, operationId: string, flags: string];
-
-/**
- * The single source of truth for every OpenAPI operation.
- *
- * `spec` is `"<METHOD> <path template>"`, `flags` is a set of letters:
- * `o` OData (`$filter`/`$select`/`$expand`), `f` `$filter` only, `b` JSON
- * request body, `v` void response.
- */
-const ROWS: readonly Row[] = [
-  ["GET /providers/Microsoft.Security/operations", "Operations_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/alerts", "Alerts_List", "o"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/allowedConnections", "AllowedConnections_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/discoveredSecuritySolutions", "DiscoveredSecuritySolutions_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/externalSecuritySolutions", "ExternalSecuritySolutions_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/jitNetworkAccessPolicies", "JitNetworkAccessPolicies_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations", "Locations_List", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}", "Locations_Get", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/ExternalSecuritySolutions", "ExternalSecuritySolutions_ListByHomeRegion", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/alerts", "Alerts_ListSubscriptionLevelAlertsByRegion", "o"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/alerts/{alertName}", "Alerts_GetSubscriptionLevelAlert", ""],
-  ["POST /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/alerts/{alertName}/{alertUpdateActionType}", "Alerts_UpdateSubscriptionLevelAlertState", "v"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/allowedConnections", "AllowedConnections_ListByHomeRegion", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/discoveredSecuritySolutions", "DiscoveredSecuritySolutions_ListByHomeRegion", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies", "JitNetworkAccessPolicies_ListByRegion", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/tasks", "Tasks_ListByHomeRegion", "f"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/tasks/{taskName}", "Tasks_GetSubscriptionLevelTask", ""],
-  ["POST /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/tasks/{taskName}/{taskUpdateActionType}", "Tasks_UpdateSubscriptionLevelTaskState", "v"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/locations/{ascLocation}/topologies", "Topology_ListByHomeRegion", ""],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/tasks", "Tasks_List", "f"],
-  ["GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/topologies", "Topology_List", ""],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/alerts", "Alerts_ListByResourceGroup", "o"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/jitNetworkAccessPolicies", "JitNetworkAccessPolicies_ListByResourceGroup", ""],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/ExternalSecuritySolutions/{externalSecuritySolutionsName}", "ExternalSecuritySolutions_Get", ""],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/alerts", "Alerts_ListResourceGroupLevelAlertsByRegion", "o"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/alerts/{alertName}", "Alerts_GetResourceGroupLevelAlerts", ""],
-  ["POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/alerts/{alertName}/{alertUpdateActionType}", "Alerts_UpdateResourceGroupLevelAlertState", "v"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/allowedConnections/{connectionType}", "AllowedConnections_Get", ""],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/discoveredSecuritySolutions/{discoveredSecuritySolutionName}", "DiscoveredSecuritySolutions_Get", ""],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies", "JitNetworkAccessPolicies_ListByResourceGroupAndRegion", ""],
-  ["DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies/{jitNetworkAccessPolicyName}", "JitNetworkAccessPolicies_Delete", "v"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies/{jitNetworkAccessPolicyName}", "JitNetworkAccessPolicies_Get", ""],
-  ["PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies/{jitNetworkAccessPolicyName}", "JitNetworkAccessPolicies_CreateOrUpdate", "b"],
-  ["POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/jitNetworkAccessPolicies/{jitNetworkAccessPolicyName}/{jitNetworkAccessPolicyInitiateType}", "JitNetworkAccessPolicies_Initiate", "b"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/tasks", "Tasks_ListByResourceGroup", "f"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/tasks/{taskName}", "Tasks_GetResourceGroupLevelTask", ""],
-  ["POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/tasks/{taskName}/{taskUpdateActionType}", "Tasks_UpdateResourceGroupLevelTaskState", "v"],
-  ["GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Security/locations/{ascLocation}/topologies/{topologyResourceName}", "Topology_Get", ""],
-];
-
 /** 100% of the operations defined in the Security Center OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([spec, operationId]) => {
-  const cut = spec.indexOf(" ");
-  return { method: spec.slice(0, cut), path: spec.slice(cut + 1), operationId };
-});
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ascEndpointSpecs(ROWS);
 
 /** `Alerts_List` -> `alertsList` (the generated method name). */
-export function operationName(operationId: string): string {
-  const [head = "", ...rest] = operationId.split("_");
-  return head.charAt(0).toLowerCase() + head.slice(1) + rest.join("");
-}
+export const operationName = ascOperationName;
 
 /** Path parameter names of a template, in order. */
-export function pathParameters(template: string): readonly string[] {
-  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
-}
+export const pathParameters = ascPathParameters;
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2015-06-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_QUERY_VALUE = 8_192;
-const MAX_DELAY = 2_000;
-
-/** Extra request settings used by the transport. */
-export interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
-
-/** True when the caller's signal has already been aborted. */
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed";
-}
-
-/** Fill an OpenAPI path template, refusing every traversal shape. */
-function fillPath(template: string, values: Readonly<Record<string, string | undefined>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => encodePathSegment(key, values[key] ?? ""));
+/** Typed operation methods generated from {@link ROWS}. */
+export interface SecurityCenterClient {
+  operationsList(options?: RequestOptions): Promise<unknown>;
+  alertsList(subscriptionId: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  allowedConnectionsList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  discoveredSecuritySolutionsList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  externalSecuritySolutionsList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  locationsList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  locationsGet(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  externalSecuritySolutionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  alertsListSubscriptionLevelAlertsByRegion(subscriptionId: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  alertsGetSubscriptionLevelAlert(subscriptionId: string, ascLocation: string, alertName: string, options?: RequestOptions): Promise<unknown>;
+  alertsUpdateSubscriptionLevelAlertState(subscriptionId: string, ascLocation: string, alertName: string, alertUpdateActionType: string, options?: RequestOptions): Promise<unknown>;
+  allowedConnectionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  discoveredSecuritySolutionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesListByRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  tasksListByHomeRegion(subscriptionId: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  tasksGetSubscriptionLevelTask(subscriptionId: string, ascLocation: string, taskName: string, options?: RequestOptions): Promise<unknown>;
+  tasksUpdateSubscriptionLevelTaskState(subscriptionId: string, ascLocation: string, taskName: string, taskUpdateActionType: string, options?: RequestOptions): Promise<unknown>;
+  topologyListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  tasksList(subscriptionId: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  topologyList(subscriptionId: string, options?: RequestOptions): Promise<unknown>;
+  alertsListByResourceGroup(subscriptionId: string, resourceGroupName: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesListByResourceGroup(subscriptionId: string, resourceGroupName: string, options?: RequestOptions): Promise<unknown>;
+  externalSecuritySolutionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, externalSecuritySolutionsName: string, options?: RequestOptions): Promise<unknown>;
+  alertsListResourceGroupLevelAlertsByRegion(subscriptionId: string, resourceGroupName: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  alertsGetResourceGroupLevelAlerts(subscriptionId: string, resourceGroupName: string, ascLocation: string, alertName: string, options?: RequestOptions): Promise<unknown>;
+  alertsUpdateResourceGroupLevelAlertState(subscriptionId: string, resourceGroupName: string, ascLocation: string, alertName: string, alertUpdateActionType: string, options?: RequestOptions): Promise<unknown>;
+  allowedConnectionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, connectionType: string, options?: RequestOptions): Promise<unknown>;
+  discoveredSecuritySolutionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, discoveredSecuritySolutionName: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesListByResourceGroupAndRegion(subscriptionId: string, resourceGroupName: string, ascLocation: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesDelete(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesCreateOrUpdate(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, body: unknown, options?: RequestOptions): Promise<unknown>;
+  jitNetworkAccessPoliciesInitiate(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, jitNetworkAccessPolicyInitiateType: string, body: unknown, options?: RequestOptions): Promise<unknown>;
+  tasksListByResourceGroup(subscriptionId: string, resourceGroupName: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<unknown>;
+  tasksGetResourceGroupLevelTask(subscriptionId: string, resourceGroupName: string, ascLocation: string, taskName: string, options?: RequestOptions): Promise<unknown>;
+  tasksUpdateResourceGroupLevelTaskState(subscriptionId: string, resourceGroupName: string, ascLocation: string, taskName: string, taskUpdateActionType: string, options?: RequestOptions): Promise<unknown>;
+  topologyGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, topologyResourceName: string, options?: RequestOptions): Promise<unknown>;
 }
 
 /**
@@ -182,286 +80,21 @@ function fillPath(template: string, values: Readonly<Record<string, string | und
  * const client = new SecurityCenterClient({ token: process.env.AZURE_TOKEN });
  * const alerts = await client.alertsList(subscriptionId);
  */
-export class SecurityCenterClient {
-  readonly baseUrl: string;
-  readonly apiVersion: string;
-  private token: string | undefined;
-  private readonly flight: SingleFlight<string> | null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeout: number;
-  private readonly retries: number;
-  private readonly delay: number;
-  private readonly maxDelay: number;
-  private readonly limits: JsonLimits;
-  private readonly fetchFn: FetchLike;
-
+export class SecurityCenterClient extends AscTransport {
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.flight = options.refreshToken ? new SingleFlight(options.refreshToken) : null;
-    this.headers = options.headers ?? {};
-    this.timeout = options.timeoutMs ?? 15_000;
-    this.retries = Math.max(0, options.maxRetries ?? 2);
-    this.delay = Math.max(0, options.baseDelayMs ?? 50);
-    this.maxDelay = Math.max(this.delay, options.maxDelayMs ?? MAX_DELAY);
-    this.limits = {
-      maxBytes: options.maxResponseBytes ?? DEFAULT_JSON_LIMITS.maxBytes,
-      maxDepth: options.maxResponseDepth ?? DEFAULT_JSON_LIMITS.maxDepth,
-    };
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-  }
-
-  /**
-   * Build a same-origin URL for a known endpoint path.
-   *
-   * Refuses non-HTTP(S) schemes, embedded credentials and any path that would
-   * move the request to a different origin (SSRF / origin override).
-   */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = new URL(this.baseUrl.replace(/\/$/, ""));
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    if (base.username.length > 0 || base.password.length > 0) {
-      throw new Error("Base URL must not contain credentials");
-    }
-    const url = new URL(`${base.origin}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [rawKey, value] of Object.entries(query ?? {})) {
-      if (value === undefined || value === null || value === "") {
-        continue;
-      }
-      const key = assertQueryKey(rawKey);
-      const text = String(value);
-      if (text.length > MAX_QUERY_VALUE) {
-        throw new Error(`Query parameter too long: ${key}`);
-      }
-      url.searchParams.set(key, text);
-    }
-    return url;
-  }
-
-  /** Bearer token currently used by the client (never logged). */
-  private secrets(): readonly (string | undefined)[] {
-    return [this.token];
-  }
-
-  /** Parse an untrusted response body under a size/depth budget. */
-  private parse(text: string, ok: boolean): unknown {
-    if (text.length === 0) {
-      return undefined;
-    }
-    try {
-      assertJsonBudget(text, this.limits);
-    } catch (error) {
-      throw new ApiError(redactSecrets(messageOf(error), this.secrets()), ok ? 200 : 0, undefined);
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      if (ok) {
-        throw new ApiError("Malformed JSON response", 200, undefined);
-      }
-      return redactSecrets(text, this.secrets());
-    }
-    try {
-      return sanitizeJsonValue(parsed, this.limits.maxDepth);
-    } catch (error) {
-      throw new ApiError(redactSecrets(messageOf(error), this.secrets()), ok ? 200 : 0, undefined);
-    }
-  }
-
-  /**
-   * Backoff for one attempt.
-   *
-   * A numeric `Retry-After` (delta seconds) wins, capped by `maxDelayMs`;
-   * otherwise the exponential base delay `baseDelayMs * 2^attempt` is used so
-   * a long outage does not hammer the service at a constant rate.
-   */
-  private retryDelay(response: Response | undefined, attempt: number): number {
-    const header = response?.headers.get("Retry-After") ?? null;
-    const seconds = header === null ? Number.NaN : Number(header);
-    if (Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(seconds * 1000, this.maxDelay);
-    }
-    return Math.min(this.delay * 2 ** attempt, this.maxDelay);
-  }
-
-  /**
-   * Transport entry point used by every generated operation method.
-   *
-   * Handles per-attempt `AbortController` timeouts, caller cancellation,
-   * single-flight OAuth refresh on 401, and retries for 429/502/503/504 and
-   * network failures.
-   *
-   * @internal
-   */
-  async sendRequest<T>(method: string, path: string, options: SendOptions, isEmpty: boolean): Promise<T> {
-    const abortError = (): Error =>
-      new Error(redactSecrets(`Request aborted (${method} ${path})`, this.secrets()));
-    if (isAborted(options.signal)) {
-      throw abortError();
-    }
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
-
-    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
-      const controller = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, this.timeout);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      let response: Response | undefined;
-      try {
-        const headers = new Headers();
-        for (const [rawName, value] of Object.entries(this.headers)) {
-          headers.set(assertHeaderName(rawName), sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
-
-        response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
-        const text = await response.text();
-
-        if (response.status === 401 && this.flight !== null && attempt < this.retries) {
-          this.token = sanitizeHeaderValue(await this.flight.run());
-          continue;
-        }
-
-        const data = this.parse(text, response.ok);
-
-        if (response.ok) {
-          return (isEmpty ? undefined : data) as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.retries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, this.secrets()),
-          response.status,
-          redactDeep(data, this.secrets())
-        );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (isAborted(options.signal)) {
-          throw abortError();
-        }
-        if (attempt < this.retries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        const reason = timedOut ? `Request timed out after ${this.timeout}ms` : messageOf(error);
-        throw new Error(redactSecrets(`${reason} (${method} ${path})`, this.secrets()));
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    throw new Error(redactSecrets(`Request failed: ${method} ${path}`, this.secrets()));
+    super(options);
   }
 }
 
-/** Typed operation methods generated from {@link ROWS}. */
-export interface SecurityCenterClient {
-  operationsList(options?: RequestOptions): Promise<OperationList>;
-  alertsList(subscriptionId: string, params?: ODataParams, options?: RequestOptions): Promise<AlertList>;
-  allowedConnectionsList(subscriptionId: string, options?: RequestOptions): Promise<AllowedConnectionsList>;
-  discoveredSecuritySolutionsList(subscriptionId: string, options?: RequestOptions): Promise<DiscoveredSecuritySolutionList>;
-  externalSecuritySolutionsList(subscriptionId: string, options?: RequestOptions): Promise<ExternalSecuritySolutionList>;
-  jitNetworkAccessPoliciesList(subscriptionId: string, options?: RequestOptions): Promise<JitNetworkAccessPoliciesList>;
-  locationsList(subscriptionId: string, options?: RequestOptions): Promise<AscLocationList>;
-  locationsGet(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<AscLocation>;
-  externalSecuritySolutionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<ExternalSecuritySolutionList>;
-  alertsListSubscriptionLevelAlertsByRegion(subscriptionId: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<AlertList>;
-  alertsGetSubscriptionLevelAlert(subscriptionId: string, ascLocation: string, alertName: string, options?: RequestOptions): Promise<Alert>;
-  alertsUpdateSubscriptionLevelAlertState(subscriptionId: string, ascLocation: string, alertName: string, alertUpdateActionType: string, options?: RequestOptions): Promise<void>;
-  allowedConnectionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<AllowedConnectionsList>;
-  discoveredSecuritySolutionsListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<DiscoveredSecuritySolutionList>;
-  jitNetworkAccessPoliciesListByRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<JitNetworkAccessPoliciesList>;
-  tasksListByHomeRegion(subscriptionId: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<SecurityTaskList>;
-  tasksGetSubscriptionLevelTask(subscriptionId: string, ascLocation: string, taskName: string, options?: RequestOptions): Promise<SecurityTask>;
-  tasksUpdateSubscriptionLevelTaskState(subscriptionId: string, ascLocation: string, taskName: string, taskUpdateActionType: string, options?: RequestOptions): Promise<void>;
-  topologyListByHomeRegion(subscriptionId: string, ascLocation: string, options?: RequestOptions): Promise<TopologyList>;
-  tasksList(subscriptionId: string, params?: ODataParams, options?: RequestOptions): Promise<SecurityTaskList>;
-  topologyList(subscriptionId: string, options?: RequestOptions): Promise<TopologyList>;
-  alertsListByResourceGroup(subscriptionId: string, resourceGroupName: string, params?: ODataParams, options?: RequestOptions): Promise<AlertList>;
-  jitNetworkAccessPoliciesListByResourceGroup(subscriptionId: string, resourceGroupName: string, options?: RequestOptions): Promise<JitNetworkAccessPoliciesList>;
-  externalSecuritySolutionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, externalSecuritySolutionsName: string, options?: RequestOptions): Promise<ExternalSecuritySolution>;
-  alertsListResourceGroupLevelAlertsByRegion(subscriptionId: string, resourceGroupName: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<AlertList>;
-  alertsGetResourceGroupLevelAlerts(subscriptionId: string, resourceGroupName: string, ascLocation: string, alertName: string, options?: RequestOptions): Promise<Alert>;
-  alertsUpdateResourceGroupLevelAlertState(subscriptionId: string, resourceGroupName: string, ascLocation: string, alertName: string, alertUpdateActionType: string, options?: RequestOptions): Promise<void>;
-  allowedConnectionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, connectionType: string, options?: RequestOptions): Promise<AllowedConnectionsResource>;
-  discoveredSecuritySolutionsGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, discoveredSecuritySolutionName: string, options?: RequestOptions): Promise<DiscoveredSecuritySolution>;
-  jitNetworkAccessPoliciesListByResourceGroupAndRegion(subscriptionId: string, resourceGroupName: string, ascLocation: string, options?: RequestOptions): Promise<JitNetworkAccessPoliciesList>;
-  jitNetworkAccessPoliciesDelete(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, options?: RequestOptions): Promise<void>;
-  jitNetworkAccessPoliciesGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, options?: RequestOptions): Promise<JitNetworkAccessPolicy>;
-  jitNetworkAccessPoliciesCreateOrUpdate(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, body: JitNetworkAccessPolicy, options?: RequestOptions): Promise<JitNetworkAccessPolicy>;
-  jitNetworkAccessPoliciesInitiate(subscriptionId: string, resourceGroupName: string, ascLocation: string, jitNetworkAccessPolicyName: string, jitNetworkAccessPolicyInitiateType: string, body: JitNetworkAccessPolicyInitiateRequest, options?: RequestOptions): Promise<JitNetworkAccessRequest>;
-  tasksListByResourceGroup(subscriptionId: string, resourceGroupName: string, ascLocation: string, params?: ODataParams, options?: RequestOptions): Promise<SecurityTaskList>;
-  tasksGetResourceGroupLevelTask(subscriptionId: string, resourceGroupName: string, ascLocation: string, taskName: string, options?: RequestOptions): Promise<SecurityTask>;
-  tasksUpdateResourceGroupLevelTaskState(subscriptionId: string, resourceGroupName: string, ascLocation: string, taskName: string, taskUpdateActionType: string, options?: RequestOptions): Promise<void>;
-  topologyGet(subscriptionId: string, resourceGroupName: string, ascLocation: string, topologyResourceName: string, options?: RequestOptions): Promise<TopologyResource>;
-}
-
-type Generated = (this: SecurityCenterClient, ...args: unknown[]) => Promise<unknown>;
-
-const prototype = SecurityCenterClient.prototype as unknown as Record<string, Generated>;
-
-for (const [spec, operationId, flags] of ROWS) {
-  const cut = spec.indexOf(" ");
-  const method = spec.slice(0, cut);
-  const template = spec.slice(cut + 1);
-  const keys = pathParameters(template);
-  const hasOData = flags.includes("o");
-  const hasFilter = hasOData || flags.includes("f");
-  const hasBody = flags.includes("b");
-  const isEmpty = flags.includes("v");
-
-  prototype[operationName(operationId)] = async function generated(
-    this: SecurityCenterClient,
-    ...args: unknown[]
-  ): Promise<unknown> {
-    let at = keys.length;
-    const values: Record<string, string | undefined> = {};
-    keys.forEach((key, index) => {
-      values[key] = args[index] === undefined ? undefined : String(args[index]);
-    });
-    const query: Record<string, QueryValue> = {};
-    if (hasFilter) {
-      const params = (args[at] ?? {}) as ODataParams;
-      at += 1;
-      query["$filter"] = params.filter;
-      if (hasOData) {
-        query["$select"] = params.select;
-        query["$expand"] = params.expand;
-      }
-    }
-    const body = hasBody ? args[at] : undefined;
-    if (hasBody) {
-      at += 1;
-    }
-    const options = (args[at] ?? {}) as RequestOptions;
-    return this.sendRequest(method, fillPath(template, values), { query, body, signal: options.signal }, isEmpty);
-  };
-}
+ascInstallOperations(
+  SecurityCenterClient.prototype as unknown as Record<string, unknown>,
+  ROWS
+);
 
 /** Convenience factory mirroring `new SecurityCenterClient(options)`. */
 export function createClient(options: ClientOptions = {}): SecurityCenterClient {
   return new SecurityCenterClient(options);
 }
+
+/** Endpoint descriptor type re-exported for the manifest consumers. */
+export type { AscEndpointSpec };

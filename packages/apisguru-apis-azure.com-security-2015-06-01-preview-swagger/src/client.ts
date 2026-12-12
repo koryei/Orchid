@@ -1,27 +1,24 @@
 /**
- * Public entry point of the SDK.
- *
- * The implementation is split for maintainability: `./types` holds the wire
- * types and `./sdk` the transport, the operation table and the hardened
- * security primitives re-exported for callers. This module is the stable face
- * of both, so `import { SecurityCenterClient } from "./client"` keeps working.
+ * Public entry point of the SDK: the typed operation surface, the endpoint
+ * manifest and the hardened primitives re-exported for callers.
  */
 export {
-  ApiError,
-  REDACTED,
   SDK_ENDPOINTS,
   SecurityCenterClient,
-  SingleFlight,
   createClient,
-  encodePathSegment,
   operationName,
   pathParameters,
-  redactDeep,
-  redactSecrets,
-  sanitizeHeaderValue,
-  sanitizeJsonValue,
-  type JsonLimits,
-  type SendOptions,
 } from "./sdk";
+
+export {
+  AscApiError as ApiError,
+  AscSingleFlight as SingleFlight,
+  ASC_REDACTED as REDACTED,
+  ascEncodePathSegment as encodePathSegment,
+  ascRedactDeep as redactDeep,
+  ascRedactSecrets as redactSecrets,
+  ascSanitizeHeaderValue as sanitizeHeaderValue,
+  ascSanitizeJsonValue as sanitizeJsonValue,
+} from "@factory/core";
 
 export * from "./types";
