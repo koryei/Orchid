@@ -12,42 +12,42 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SERVICE_BASE =
+const SERVICE =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}";
-const GATEWAYS = `${SERVICE_BASE}/gateways`;
-const GATEWAY = `${GATEWAYS}/{gatewayId}`;
-const HOSTNAMES = `${GATEWAY}/hostnameConfigurations`;
-const HOSTNAME = `${HOSTNAMES}/{hcId}`;
-const GATEWAY_APIS = `${GATEWAY}/apis`;
-const GATEWAY_API = `${GATEWAY_APIS}/{apiId}`;
-const AUTHORITIES = `${GATEWAY}/certificateAuthorities`;
-const AUTHORITY = `${AUTHORITIES}/{certificateId}`;
+const G = `${SERVICE}/gateways`;
+const GW = `${G}/{gatewayId}`;
+const H = `${GW}/hostnameConfigurations`;
+const HC = `${H}/{hcId}`;
+const A = `${GW}/apis`;
+const AI = `${A}/{apiId}`;
+const C = `${GW}/certificateAuthorities`;
+const CI = `${C}/{certificateId}`;
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: GATEWAYS, operationId: "Gateway_ListByService" },
-  { method: "HEAD", path: GATEWAY, operationId: "Gateway_GetEntityTag" },
-  { method: "GET", path: GATEWAY, operationId: "Gateway_Get" },
-  { method: "PUT", path: GATEWAY, operationId: "Gateway_CreateOrUpdate" },
-  { method: "PATCH", path: GATEWAY, operationId: "Gateway_Update" },
-  { method: "DELETE", path: GATEWAY, operationId: "Gateway_Delete" },
-  { method: "POST", path: `${GATEWAY}/listKeys`, operationId: "Gateway_ListKeys" },
-  { method: "POST", path: `${GATEWAY}/regenerateKey`, operationId: "Gateway_RegenerateKey" },
-  { method: "POST", path: `${GATEWAY}/generateToken`, operationId: "Gateway_GenerateToken" },
-  { method: "GET", path: HOSTNAMES, operationId: "GatewayHostnameConfiguration_ListByService" },
-  { method: "HEAD", path: HOSTNAME, operationId: "GatewayHostnameConfiguration_GetEntityTag" },
-  { method: "GET", path: HOSTNAME, operationId: "GatewayHostnameConfiguration_Get" },
-  { method: "PUT", path: HOSTNAME, operationId: "GatewayHostnameConfiguration_CreateOrUpdate" },
-  { method: "DELETE", path: HOSTNAME, operationId: "GatewayHostnameConfiguration_Delete" },
-  { method: "GET", path: GATEWAY_APIS, operationId: "GatewayApi_ListByService" },
-  { method: "HEAD", path: GATEWAY_API, operationId: "GatewayApi_GetEntityTag" },
-  { method: "PUT", path: GATEWAY_API, operationId: "GatewayApi_CreateOrUpdate" },
-  { method: "DELETE", path: GATEWAY_API, operationId: "GatewayApi_Delete" },
-  { method: "GET", path: AUTHORITIES, operationId: "GatewayCertificateAuthority_ListByService" },
-  { method: "HEAD", path: AUTHORITY, operationId: "GatewayCertificateAuthority_GetEntityTag" },
-  { method: "GET", path: AUTHORITY, operationId: "GatewayCertificateAuthority_Get" },
-  { method: "PUT", path: AUTHORITY, operationId: "GatewayCertificateAuthority_CreateOrUpdate" },
-  { method: "DELETE", path: AUTHORITY, operationId: "GatewayCertificateAuthority_Delete" },
+  { method: "GET", path: G, operationId: "Gateway_ListByService" },
+  { method: "HEAD", path: GW, operationId: "Gateway_GetEntityTag" },
+  { method: "GET", path: GW, operationId: "Gateway_Get" },
+  { method: "PUT", path: GW, operationId: "Gateway_CreateOrUpdate" },
+  { method: "PATCH", path: GW, operationId: "Gateway_Update" },
+  { method: "DELETE", path: GW, operationId: "Gateway_Delete" },
+  { method: "POST", path: `${GW}/listKeys`, operationId: "Gateway_ListKeys" },
+  { method: "POST", path: `${GW}/regenerateKey`, operationId: "Gateway_RegenerateKey" },
+  { method: "POST", path: `${GW}/generateToken`, operationId: "Gateway_GenerateToken" },
+  { method: "GET", path: H, operationId: "GatewayHostnameConfiguration_ListByService" },
+  { method: "HEAD", path: HC, operationId: "GatewayHostnameConfiguration_GetEntityTag" },
+  { method: "GET", path: HC, operationId: "GatewayHostnameConfiguration_Get" },
+  { method: "PUT", path: HC, operationId: "GatewayHostnameConfiguration_CreateOrUpdate" },
+  { method: "DELETE", path: HC, operationId: "GatewayHostnameConfiguration_Delete" },
+  { method: "GET", path: A, operationId: "GatewayApi_ListByService" },
+  { method: "HEAD", path: AI, operationId: "GatewayApi_GetEntityTag" },
+  { method: "PUT", path: AI, operationId: "GatewayApi_CreateOrUpdate" },
+  { method: "DELETE", path: AI, operationId: "GatewayApi_Delete" },
+  { method: "GET", path: C, operationId: "GatewayCertificateAuthority_ListByService" },
+  { method: "HEAD", path: CI, operationId: "GatewayCertificateAuthority_GetEntityTag" },
+  { method: "GET", path: CI, operationId: "GatewayCertificateAuthority_Get" },
+  { method: "PUT", path: CI, operationId: "GatewayCertificateAuthority_CreateOrUpdate" },
+  { method: "DELETE", path: CI, operationId: "GatewayCertificateAuthority_Delete" },
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -228,7 +228,7 @@ export interface AuthorityParams extends GatewayParams {
   readonly certificateId: string;
 }
 
-/** Optional paging/filter parameters for the gateway list operation. */
+/** Optional paging/filter parameters for a list operation scoped to a service. */
 export interface GatewayListParams extends ServiceParams {
   readonly filter?: string;
   readonly top?: number;
@@ -309,67 +309,46 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2022-04-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-/** Hard limits that keep hostile payloads from exhausting the process. */
-const MAX_PATH_PARAM_LENGTH = 1024;
-const MAX_PAYLOAD_DEPTH = 32;
-const MAX_PAYLOAD_NODES = 10_000;
-
-/** Keys that can rewrite an object prototype when merged or assigned. */
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
-
+const BASE = "https://management.azure.com";
+const VERSION = "2022-04-01-preview";
+const RETRYABLE = [429, 502, 503, 504];
 /** Traversal, separator, origin-override and control characters in a path value. */
-const UNSAFE_PATH_PATTERN = /(?:\.\.|\/|\\|@|\?|#|%|[\u0000-\u001f\u007f])/;
-
+const UNSAFE_PATH = /(?:\.\.|\/|\\|@|\?|#|%|[\u0000-\u001f\u007f])/;
 /** RFC 7230 token characters allowed in a header name. */
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 /** Header values must never contain CR, LF or other control characters. */
-const HEADER_VALUE_PATTERN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
-
+const HEADER_VALUE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 /** Query parameter names accepted by this API surface. */
-const QUERY_KEY_PATTERN = /^[A-Za-z0-9$_.-]+$/;
+const QUERY_KEY = /^[A-Za-z0-9$_.-]+$/;
+/** Keys that can rewrite an object prototype when merged or assigned. */
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
-/** One decoded HTTP response with the interesting metadata preserved. */
-interface ResponseEnvelope<T> {
-  readonly status: number;
-  readonly etag: string | null;
-  readonly data: T;
-}
-
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  if (HEADER_VALUE_PATTERN.test(value)) {
-    throw new Error("Invalid control character in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
+function pathValue(value: PathValue): string {
   const raw = String(value);
-  if (raw.length === 0 || raw.length > MAX_PATH_PARAM_LENGTH || UNSAFE_PATH_PATTERN.test(raw)) {
+  if (raw.length === 0 || raw.length > 1024 || UNSAFE_PATH.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw.slice(0, 64)}`);
   }
   return encodeURIComponent(raw);
 }
 
-function sanitizeQueryKey(key: string): string {
-  if (FORBIDDEN_KEYS.has(key) || !QUERY_KEY_PATTERN.test(key)) {
+function queryKey(key: string): string {
+  if (FORBIDDEN.has(key) || !QUERY_KEY.test(key)) {
     throw new Error(`Unsafe query parameter: ${key.slice(0, 64)}`);
   }
   return key;
+}
+
+function headerEntry(name: string, value: string): [string, string] {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
+  }
+  if (HEADER_VALUE.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
+  return [name, value];
 }
 
 /**
@@ -377,55 +356,38 @@ function sanitizeQueryKey(key: string): string {
  * can never overflow the stack) and reject prototype-polluting keys, excessive
  * nesting and oversized documents.
  */
-function assertSafePayload(payload: unknown): void {
-  const stack: { value: unknown; depth: number }[] = [{ value: payload, depth: 0 }];
+function safePayload(payload: unknown): void {
+  const stack: [unknown, number][] = [[payload, 0]];
   let nodes = 0;
   while (stack.length > 0) {
     const entry = stack.pop();
     if (!entry) {
       break;
     }
+    const [value, depth] = entry;
     nodes += 1;
-    if (nodes > MAX_PAYLOAD_NODES) {
+    if (nodes > 10_000) {
       throw new Error("Unsafe payload: too many nodes");
     }
-    if (entry.depth > MAX_PAYLOAD_DEPTH) {
+    if (depth > 32) {
       throw new Error("Unsafe payload: nesting too deep");
     }
-    const value = entry.value;
     if (value === null || typeof value !== "object") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
-        stack.push({ value: item, depth: entry.depth + 1 });
+        stack.push([item, depth + 1]);
       }
       continue;
     }
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN.has(key)) {
         throw new Error(`Unsafe payload: forbidden key ${key}`);
       }
-      stack.push({ value: child, depth: entry.depth + 1 });
+      stack.push([child, depth + 1]);
     }
   }
-}
-
-/** Remove any secret material from a message before it can reach a log or error. */
-function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
-  let safe = message;
-  for (const secret of secrets) {
-    if (secret !== undefined && secret.length >= 4) {
-      safe = safe.split(secret).join("[redacted]");
-    }
-  }
-  return safe;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
@@ -442,30 +404,34 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
-function servicePathParams(params: ServiceParams): Record<string, PathValue> {
-  return {
-    subscriptionId: params.subscriptionId,
-    resourceGroupName: params.resourceGroupName,
-    serviceName: params.serviceName,
-  };
+function redact(message: string, secret: string | undefined): string {
+  return secret !== undefined && secret.length >= 4 ? message.split(secret).join("[redacted]") : message;
 }
 
-function gatewayPathParams(params: GatewayParams): Record<string, PathValue> {
-  return { ...servicePathParams(params), gatewayId: params.gatewayId };
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function optionalQuery(entries: Record<string, QueryValue>): Record<string, QueryValue> {
   const query: Record<string, QueryValue> = {};
   for (const [key, value] of Object.entries(entries)) {
     if (value !== undefined && value !== null) {
-      query[sanitizeQueryKey(key)] = value;
+      query[queryKey(key)] = value;
     }
   }
   return query;
 }
 
-function listQuery(params: { filter?: string; top?: number; skip?: number }): Record<string, QueryValue> {
+function paging(params: { filter?: string; top?: number; skip?: number }): Record<string, QueryValue> {
   return optionalQuery({ "$filter": params.filter, "$top": params.top, "$skip": params.skip });
+}
+
+/** One decoded HTTP response with the interesting metadata preserved. */
+interface Envelope<T> {
+  readonly etag: string | null;
+  readonly data: T;
 }
 
 /**
@@ -487,8 +453,8 @@ export class OrchidClient {
   private refreshInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -515,17 +481,16 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return pathValue(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${basePath}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(sanitizeQueryKey(key), String(value));
+        url.searchParams.set(queryKey(key), String(value));
       }
     }
     return url;
@@ -533,88 +498,47 @@ export class OrchidClient {
 
   /** `GET .../gateways` — lists a collection of gateways registered with the service instance. */
   async gatewayListByService(params: GatewayListParams, options: RequestOptions = {}): Promise<GatewayCollection> {
-    const response = await this.request<GatewayCollection>("GET", GATEWAYS, servicePathParams(params), listQuery(params), options);
-    return response.data;
+    return (await this.call<GatewayCollection>("GET", G, params, paging(params), options)).data;
   }
 
   /** `HEAD .../gateways/{gatewayId}` — gets the entity state (ETag) version of the gateway. */
   async gatewayGetEntityTag(params: GatewayParams, options: RequestOptions = {}): Promise<EntityTagResult> {
-    const response = await this.request<undefined>("HEAD", GATEWAY, gatewayPathParams(params), {}, options);
-    return { etag: response.etag };
+    return { etag: (await this.call<undefined>("HEAD", GW, params, {}, options)).etag };
   }
 
   /** `GET .../gateways/{gatewayId}` — gets the details of the gateway. */
   async gatewayGet(params: GatewayParams, options: RequestOptions = {}): Promise<GatewayContract> {
-    const response = await this.request<GatewayContract>("GET", GATEWAY, gatewayPathParams(params), {}, options);
-    return response.data;
+    return (await this.call<GatewayContract>("GET", GW, params, {}, options)).data;
   }
 
   /** `PUT .../gateways/{gatewayId}` — creates or updates a gateway. */
   async gatewayCreateOrUpdate(params: GatewayUpsertParams, options: RequestOptions = {}): Promise<GatewayContract> {
-    const response = await this.request<GatewayContract>(
-      "PUT",
-      GATEWAY,
-      gatewayPathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<GatewayContract>("PUT", GW, params, {}, options, params.body)).data;
   }
 
   /** `PATCH .../gateways/{gatewayId}` — updates the details of the gateway. */
   async gatewayUpdate(params: GatewayUpdateParams, options: RequestOptions = {}): Promise<GatewayContract> {
-    const response = await this.request<GatewayContract>(
-      "PATCH",
-      GATEWAY,
-      gatewayPathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<GatewayContract>("PATCH", GW, params, {}, options, params.body)).data;
   }
 
   /** `DELETE .../gateways/{gatewayId}` — deletes the specified gateway. */
   async gatewayDelete(params: GatewayParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", GATEWAY, gatewayPathParams(params), {}, options);
+    await this.call<undefined>("DELETE", GW, params, {}, options);
   }
 
   /** `POST .../gateways/{gatewayId}/listKeys` — retrieves gateway keys. */
   async gatewayListKeys(params: GatewayParams, options: RequestOptions = {}): Promise<GatewayKeysContract> {
-    const response = await this.request<GatewayKeysContract>(
-      "POST",
-      `${GATEWAY}/listKeys`,
-      gatewayPathParams(params),
-      {},
-      options
-    );
-    return response.data;
+    return (await this.call<GatewayKeysContract>("POST", `${GW}/listKeys`, params, {}, options)).data;
   }
 
   /** `POST .../gateways/{gatewayId}/regenerateKey` — regenerates the specified gateway key. */
   async gatewayRegenerateKey(params: RegenerateKeyParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${GATEWAY}/regenerateKey`,
-      gatewayPathParams(params),
-      {},
-      options,
-      params.body
-    );
+    await this.call<undefined>("POST", `${GW}/regenerateKey`, params, {}, options, params.body);
   }
 
   /** `POST .../gateways/{gatewayId}/generateToken` — gets the shared access authorization token. */
   async gatewayGenerateToken(params: GenerateTokenParams, options: RequestOptions = {}): Promise<GatewayTokenContract> {
-    const response = await this.request<GatewayTokenContract>(
-      "POST",
-      `${GATEWAY}/generateToken`,
-      gatewayPathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<GatewayTokenContract>("POST", `${GW}/generateToken`, params, {}, options, params.body)).data;
   }
 
   /** `GET .../gateways/{gatewayId}/hostnameConfigurations` — lists hostname configurations. */
@@ -622,14 +546,7 @@ export class OrchidClient {
     params: HostnameListParams,
     options: RequestOptions = {}
   ): Promise<GatewayHostnameConfigurationCollection> {
-    const response = await this.request<GatewayHostnameConfigurationCollection>(
-      "GET",
-      HOSTNAMES,
-      gatewayPathParams(params),
-      listQuery(params),
-      options
-    );
-    return response.data;
+    return (await this.call<GatewayHostnameConfigurationCollection>("GET", H, params, paging(params), options)).data;
   }
 
   /** `HEAD .../hostnameConfigurations/{hcId}` — checks the hostname configuration entity tag. */
@@ -637,8 +554,7 @@ export class OrchidClient {
     params: HostnameParams,
     options: RequestOptions = {}
   ): Promise<EntityTagResult> {
-    const response = await this.request<undefined>("HEAD", HOSTNAME, this.hostnamePathParams(params), {}, options);
-    return { etag: response.etag };
+    return { etag: (await this.call<undefined>("HEAD", HC, params, {}, options)).etag };
   }
 
   /** `GET .../hostnameConfigurations/{hcId}` — gets the hostname configuration details. */
@@ -646,14 +562,7 @@ export class OrchidClient {
     params: HostnameParams,
     options: RequestOptions = {}
   ): Promise<GatewayHostnameConfigurationContract> {
-    const response = await this.request<GatewayHostnameConfigurationContract>(
-      "GET",
-      HOSTNAME,
-      this.hostnamePathParams(params),
-      {},
-      options
-    );
-    return response.data;
+    return (await this.call<GatewayHostnameConfigurationContract>("GET", HC, params, {}, options)).data;
   }
 
   /** `PUT .../hostnameConfigurations/{hcId}` — creates or updates a hostname configuration. */
@@ -661,59 +570,32 @@ export class OrchidClient {
     params: HostnameUpsertParams,
     options: RequestOptions = {}
   ): Promise<GatewayHostnameConfigurationContract> {
-    const response = await this.request<GatewayHostnameConfigurationContract>(
-      "PUT",
-      HOSTNAME,
-      this.hostnamePathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<GatewayHostnameConfigurationContract>("PUT", HC, params, {}, options, params.body)).data;
   }
 
   /** `DELETE .../hostnameConfigurations/{hcId}` — deletes the hostname configuration. */
   async gatewayHostnameConfigurationDelete(params: HostnameParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", HOSTNAME, this.hostnamePathParams(params), {}, options);
+    await this.call<undefined>("DELETE", HC, params, {}, options);
   }
 
   /** `GET .../gateways/{gatewayId}/apis` — lists the APIs associated with a gateway. */
-  async gatewayApiListByService(
-    params: GatewayApiListParams,
-    options: RequestOptions = {}
-  ): Promise<ApiCollection> {
-    const response = await this.request<ApiCollection>(
-      "GET",
-      GATEWAY_APIS,
-      gatewayPathParams(params),
-      listQuery(params),
-      options
-    );
-    return response.data;
+  async gatewayApiListByService(params: GatewayApiListParams, options: RequestOptions = {}): Promise<ApiCollection> {
+    return (await this.call<ApiCollection>("GET", A, params, paging(params), options)).data;
   }
 
   /** `HEAD .../gateways/{gatewayId}/apis/{apiId}` — checks the gateway API entity tag. */
   async gatewayApiGetEntityTag(params: GatewayApiParams, options: RequestOptions = {}): Promise<EntityTagResult> {
-    const response = await this.request<undefined>("HEAD", GATEWAY_API, this.gatewayApiPathParams(params), {}, options);
-    return { etag: response.etag };
+    return { etag: (await this.call<undefined>("HEAD", AI, params, {}, options)).etag };
   }
 
   /** `PUT .../gateways/{gatewayId}/apis/{apiId}` — adds an API to the gateway. */
   async gatewayApiCreateOrUpdate(params: GatewayApiUpsertParams, options: RequestOptions = {}): Promise<ApiContract> {
-    const response = await this.request<ApiContract>(
-      "PUT",
-      GATEWAY_API,
-      this.gatewayApiPathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<ApiContract>("PUT", AI, params, {}, options, params.body)).data;
   }
 
   /** `DELETE .../gateways/{gatewayId}/apis/{apiId}` — deletes the API from the gateway. */
   async gatewayApiDelete(params: GatewayApiParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", GATEWAY_API, this.gatewayApiPathParams(params), {}, options);
+    await this.call<undefined>("DELETE", AI, params, {}, options);
   }
 
   /** `GET .../gateways/{gatewayId}/certificateAuthorities` — lists certificate authorities. */
@@ -721,14 +603,7 @@ export class OrchidClient {
     params: AuthorityListParams,
     options: RequestOptions = {}
   ): Promise<GatewayCertificateAuthorityCollection> {
-    const response = await this.request<GatewayCertificateAuthorityCollection>(
-      "GET",
-      AUTHORITIES,
-      gatewayPathParams(params),
-      listQuery(params),
-      options
-    );
-    return response.data;
+    return (await this.call<GatewayCertificateAuthorityCollection>("GET", C, params, paging(params), options)).data;
   }
 
   /** `HEAD .../certificateAuthorities/{certificateId}` — checks the certificate assignment entity tag. */
@@ -736,8 +611,7 @@ export class OrchidClient {
     params: AuthorityParams,
     options: RequestOptions = {}
   ): Promise<EntityTagResult> {
-    const response = await this.request<undefined>("HEAD", AUTHORITY, this.authorityPathParams(params), {}, options);
-    return { etag: response.etag };
+    return { etag: (await this.call<undefined>("HEAD", CI, params, {}, options)).etag };
   }
 
   /** `GET .../certificateAuthorities/{certificateId}` — gets the assigned certificate authority details. */
@@ -745,14 +619,7 @@ export class OrchidClient {
     params: AuthorityParams,
     options: RequestOptions = {}
   ): Promise<GatewayCertificateAuthorityContract> {
-    const response = await this.request<GatewayCertificateAuthorityContract>(
-      "GET",
-      AUTHORITY,
-      this.authorityPathParams(params),
-      {},
-      options
-    );
-    return response.data;
+    return (await this.call<GatewayCertificateAuthorityContract>("GET", CI, params, {}, options)).data;
   }
 
   /** `PUT .../certificateAuthorities/{certificateId}` — assigns a certificate as a certificate authority. */
@@ -760,91 +627,71 @@ export class OrchidClient {
     params: AuthorityUpsertParams,
     options: RequestOptions = {}
   ): Promise<GatewayCertificateAuthorityContract> {
-    const response = await this.request<GatewayCertificateAuthorityContract>(
-      "PUT",
-      AUTHORITY,
-      this.authorityPathParams(params),
-      {},
-      options,
-      params.body
-    );
-    return response.data;
+    return (await this.call<GatewayCertificateAuthorityContract>("PUT", CI, params, {}, options, params.body)).data;
   }
 
   /** `DELETE .../certificateAuthorities/{certificateId}` — removes the certificate authority assignment. */
   async gatewayCertificateAuthorityDelete(params: AuthorityParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>("DELETE", AUTHORITY, this.authorityPathParams(params), {}, options);
-  }
-
-  private hostnamePathParams(params: HostnameParams): Record<string, PathValue> {
-    return { ...gatewayPathParams(params), hcId: params.hcId };
-  }
-
-  private gatewayApiPathParams(params: GatewayApiParams): Record<string, PathValue> {
-    return { ...gatewayPathParams(params), apiId: params.apiId };
-  }
-
-  private authorityPathParams(params: AuthorityParams): Record<string, PathValue> {
-    return { ...gatewayPathParams(params), certificateId: params.certificateId };
+    await this.call<undefined>("DELETE", CI, params, {}, options);
   }
 
   /**
    * Resolve the bearer token, collapsing concurrent refreshes into a single
    * in-flight promise so a burst of requests cannot race the token endpoint.
    */
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken !== "function") {
-      return this.accessToken;
+  private token(): Promise<string | undefined> {
+    const source = this.accessToken;
+    if (typeof source !== "function") {
+      return Promise.resolve(source);
     }
     if (this.refreshInFlight === null) {
-      const pending = Promise.resolve()
-        .then(() => (this.accessToken as () => string | Promise<string>)())
+      this.refreshInFlight = Promise.resolve()
+        .then(() => source())
         .finally(() => {
           this.refreshInFlight = null;
         });
-      this.refreshInFlight = pending;
     }
     return this.refreshInFlight;
   }
 
-  private async request<T>(
+  private async call<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
+    params: object,
     query: Record<string, QueryValue>,
     options: RequestOptions,
     body?: unknown
-  ): Promise<ResponseEnvelope<T>> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
+  ): Promise<Envelope<T>> {
+    const url = this.buildUrl(pathTemplate, params as Record<string, PathValue>, {
       ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
     const hasBody = body !== undefined;
     if (hasBody) {
-      assertSafePayload(body);
+      safePayload(body);
     }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       let token: string | undefined;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers.set(...headerEntry(key, value));
         }
         headers.set("Accept", "application/json");
         if (hasBody) {
           headers.set("Content-Type", "application/json");
         }
         if (options.ifMatch) {
-          headers.set("If-Match", sanitizeHeaderValue(options.ifMatch));
+          headers.set(...headerEntry("If-Match", options.ifMatch));
         }
-        token = await this.resolveToken();
+        token = await this.token();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set(...headerEntry("Authorization", `Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, {
@@ -853,15 +700,14 @@ export class OrchidClient {
           body: hasBody ? JSON.stringify(body) : undefined,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
         const etag = response.headers.get("ETag");
 
         if (response.ok) {
-          return { status: response.status, etag, data: parsed as T };
+          return { etag, data: parsed as T };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
@@ -869,7 +715,7 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        const message = redactSecrets(error instanceof Error ? error.message : String(error), [token]);
+        const message = redact(error instanceof Error ? error.message : String(error), token);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -877,14 +723,14 @@ export class OrchidClient {
         throw new Error(message);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
