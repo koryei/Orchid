@@ -8,6 +8,10 @@
  * single-segment encoded, query keys and header names/values are validated,
  * payloads are depth/size bounded before serialization, and error messages are
  * redacted so a bearer token can never leak into logs.
+ *
+ * The surface is table-driven: one row per operation feeds both the endpoint
+ * manifest and the prototype methods, so the route table is the single source
+ * of truth and the bundle stays small.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -18,9 +22,9 @@ export interface EndpointSpec {
 }
 
 const PROVIDER = "/providers/Microsoft.NetApp";
-const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
-const SUBSCRIPTION_BASE = `${SUBSCRIPTION}${PROVIDER}`;
-const ACCOUNTS = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${PROVIDER}/netAppAccounts`;
+const SUB = "/subscriptions/{subscriptionId}";
+const SUB_PROVIDER = `${SUB}${PROVIDER}`;
+const ACCOUNTS = `${SUB}/resourceGroups/{resourceGroupName}${PROVIDER}/netAppAccounts`;
 const ACCOUNT = `${ACCOUNTS}/{accountName}`;
 const POOLS = `${ACCOUNT}/capacityPools`;
 const POOL = `${POOLS}/{poolName}`;
@@ -29,41 +33,47 @@ const VOLUME = `${VOLUMES}/{volumeName}`;
 const SNAPSHOTS = `${VOLUME}/snapshots`;
 const SNAPSHOT = `${SNAPSHOTS}/{snapshotName}`;
 
-/** `[method, path, operationId]` route table backing the endpoint manifest. */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", `${PROVIDER}/operations`, "Operations_List"],
-  ["POST", `${SUBSCRIPTION_BASE}/locations/{location}/checkFilePathAvailability`, "NetAppResource_CheckFilePathAvailability"],
-  ["POST", `${SUBSCRIPTION_BASE}/locations/{location}/checkNameAvailability`, "NetAppResource_CheckNameAvailability"],
-  ["GET", ACCOUNTS, "Accounts_List"],
-  ["DELETE", ACCOUNT, "Accounts_Delete"],
-  ["GET", ACCOUNT, "Accounts_Get"],
-  ["PATCH", ACCOUNT, "Accounts_Update"],
-  ["PUT", ACCOUNT, "Accounts_CreateOrUpdate"],
-  ["GET", POOLS, "Pools_List"],
-  ["DELETE", POOL, "Pools_Delete"],
-  ["GET", POOL, "Pools_Get"],
-  ["PATCH", POOL, "Pools_Update"],
-  ["PUT", POOL, "Pools_CreateOrUpdate"],
-  ["GET", VOLUMES, "Volumes_List"],
-  ["DELETE", VOLUME, "Volumes_Delete"],
-  ["GET", VOLUME, "Volumes_Get"],
-  ["PATCH", VOLUME, "Volumes_Update"],
-  ["PUT", VOLUME, "Volumes_CreateOrUpdate"],
-  ["POST", `${VOLUME}/authorizeReplication`, "Volumes_AuthorizeReplication"],
-  ["POST", `${VOLUME}/breakReplication`, "Volumes_BreakReplication"],
-  ["POST", `${VOLUME}/deleteReplication`, "Volumes_DeleteReplication"],
-  ["GET", `${VOLUME}/mountTargets`, "MountTargets_List"],
-  ["GET", `${VOLUME}/replicationStatus`, "Volumes_ReplicationStatus"],
-  ["POST", `${VOLUME}/resyncReplication`, "Volumes_ResyncReplication"],
-  ["GET", SNAPSHOTS, "Snapshots_List"],
-  ["DELETE", SNAPSHOT, "Snapshots_Delete"],
-  ["GET", SNAPSHOT, "Snapshots_Get"],
-  ["PATCH", SNAPSHOT, "Snapshots_Update"],
-  ["PUT", SNAPSHOT, "Snapshots_Create"],
+/** `0`: path parameters, `1`: path parameters and a JSON body, `2`: options only. */
+type ArgShape = 0 | 1 | 2;
+
+/** `[methodName, httpMethod, pathTemplate, operationId, argumentShape]`. */
+type Op = readonly [string, string, string, string, ArgShape];
+
+/** Every operation of the OpenAPI document, in one table. */
+const OPS: readonly Op[] = [
+  ["listOperations", "GET", `${PROVIDER}/operations`, "Operations_List", 2],
+  ["checkFilePathAvailability", "POST", `${SUB_PROVIDER}/locations/{location}/checkFilePathAvailability`, "NetAppResource_CheckFilePathAvailability", 1],
+  ["checkNameAvailability", "POST", `${SUB_PROVIDER}/locations/{location}/checkNameAvailability`, "NetAppResource_CheckNameAvailability", 1],
+  ["listAccounts", "GET", ACCOUNTS, "Accounts_List", 0],
+  ["deleteAccount", "DELETE", ACCOUNT, "Accounts_Delete", 0],
+  ["getAccount", "GET", ACCOUNT, "Accounts_Get", 0],
+  ["updateAccount", "PATCH", ACCOUNT, "Accounts_Update", 1],
+  ["createOrUpdateAccount", "PUT", ACCOUNT, "Accounts_CreateOrUpdate", 1],
+  ["listPools", "GET", POOLS, "Pools_List", 0],
+  ["deletePool", "DELETE", POOL, "Pools_Delete", 0],
+  ["getPool", "GET", POOL, "Pools_Get", 0],
+  ["updatePool", "PATCH", POOL, "Pools_Update", 1],
+  ["createOrUpdatePool", "PUT", POOL, "Pools_CreateOrUpdate", 1],
+  ["listVolumes", "GET", VOLUMES, "Volumes_List", 0],
+  ["deleteVolume", "DELETE", VOLUME, "Volumes_Delete", 0],
+  ["getVolume", "GET", VOLUME, "Volumes_Get", 0],
+  ["updateVolume", "PATCH", VOLUME, "Volumes_Update", 1],
+  ["createOrUpdateVolume", "PUT", VOLUME, "Volumes_CreateOrUpdate", 1],
+  ["authorizeReplication", "POST", `${VOLUME}/authorizeReplication`, "Volumes_AuthorizeReplication", 1],
+  ["breakReplication", "POST", `${VOLUME}/breakReplication`, "Volumes_BreakReplication", 0],
+  ["deleteReplication", "POST", `${VOLUME}/deleteReplication`, "Volumes_DeleteReplication", 0],
+  ["listMountTargets", "GET", `${VOLUME}/mountTargets`, "MountTargets_List", 0],
+  ["getReplicationStatus", "GET", `${VOLUME}/replicationStatus`, "Volumes_ReplicationStatus", 0],
+  ["resyncReplication", "POST", `${VOLUME}/resyncReplication`, "Volumes_ResyncReplication", 0],
+  ["listSnapshots", "GET", SNAPSHOTS, "Snapshots_List", 0],
+  ["deleteSnapshot", "DELETE", SNAPSHOT, "Snapshots_Delete", 0],
+  ["getSnapshot", "GET", SNAPSHOT, "Snapshots_Get", 0],
+  ["updateSnapshot", "PATCH", SNAPSHOT, "Snapshots_Update", 1],
+  ["createSnapshot", "PUT", SNAPSHOT, "Snapshots_Create", 1],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([, method, path, operationId]) => ({
   method,
   path,
   operationId,
@@ -560,34 +570,84 @@ const REDACTED = "[redacted]";
 /**
  * Typed client for the Microsoft NetApp Azure Resource Provider API.
  *
+ * Every operation method is generated from one route table, so the manifest
+ * and the callable surface can never drift apart.
+ *
  * @example
  * const client = new OrchidClient({ accessToken: token, subscriptionId });
  * const accounts = await client.listAccounts({ resourceGroupName: "myRG" });
  */
-export class OrchidClient {
+export interface OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private readonly secrets: string[] = [];
-  private inflightToken: Promise<string | undefined> | null = null;
-  private tokenGeneration = 0;
+  /** Build a same-origin URL for a known endpoint path template. */
+  buildUrl(pathTemplate: string, pathParams?: PathParams, query?: Record<string, QueryValue>): URL;
+  listOperations(options?: RequestOptions): Promise<OperationListResult>;
+  checkFilePathAvailability(
+    params: LocationParams,
+    body: ResourceNameAvailabilityRequest,
+    options?: RequestOptions
+  ): Promise<ResourceNameAvailability>;
+  checkNameAvailability(
+    params: LocationParams,
+    body: ResourceNameAvailabilityRequest,
+    options?: RequestOptions
+  ): Promise<ResourceNameAvailability>;
+  listAccounts(params: SubscriptionParams & { resourceGroupName: string }, options?: RequestOptions): Promise<NetAppAccountList>;
+  getAccount(params: AccountParams, options?: RequestOptions): Promise<NetAppAccount>;
+  createOrUpdateAccount(params: AccountParams, body: NetAppAccount, options?: RequestOptions): Promise<NetAppAccount>;
+  updateAccount(params: AccountParams, body: NetAppAccountPatch, options?: RequestOptions): Promise<NetAppAccount>;
+  deleteAccount(params: AccountParams, options?: RequestOptions): Promise<void>;
+  listPools(params: AccountParams, options?: RequestOptions): Promise<CapacityPoolList>;
+  getPool(params: PoolParams, options?: RequestOptions): Promise<CapacityPool>;
+  createOrUpdatePool(params: PoolParams, body: CapacityPool, options?: RequestOptions): Promise<CapacityPool>;
+  updatePool(params: PoolParams, body: CapacityPoolPatch, options?: RequestOptions): Promise<CapacityPool>;
+  deletePool(params: PoolParams, options?: RequestOptions): Promise<void>;
+  listVolumes(params: PoolParams, options?: RequestOptions): Promise<VolumeList>;
+  getVolume(params: VolumeParams, options?: RequestOptions): Promise<Volume>;
+  createOrUpdateVolume(params: VolumeParams, body: Volume, options?: RequestOptions): Promise<Volume>;
+  updateVolume(params: VolumeParams, body: VolumePatch, options?: RequestOptions): Promise<Volume>;
+  deleteVolume(params: VolumeParams, options?: RequestOptions): Promise<void>;
+  authorizeReplication(params: VolumeParams, body: AuthorizeRequest, options?: RequestOptions): Promise<void>;
+  breakReplication(params: VolumeParams, options?: RequestOptions): Promise<void>;
+  deleteReplication(params: VolumeParams, options?: RequestOptions): Promise<void>;
+  resyncReplication(params: VolumeParams, options?: RequestOptions): Promise<void>;
+  listMountTargets(params: VolumeParams, options?: RequestOptions): Promise<MountTargetList>;
+  getReplicationStatus(params: VolumeParams, options?: RequestOptions): Promise<ReplicationStatus>;
+  listSnapshots(params: VolumeParams, options?: RequestOptions): Promise<SnapshotsList>;
+  getSnapshot(params: SnapshotParams, options?: RequestOptions): Promise<Snapshot>;
+  createSnapshot(params: SnapshotParams, body: Snapshot, options?: RequestOptions): Promise<Snapshot>;
+  updateSnapshot(params: SnapshotParams, body: SnapshotPatch, options?: RequestOptions): Promise<Snapshot>;
+  deleteSnapshot(params: SnapshotParams, options?: RequestOptions): Promise<void>;
+}
+
+/** Property key mangled by the bundler: `[options, body, pathParams]` of one call. */
+type CallArgs = readonly [RequestOptions | undefined, unknown, object | undefined];
+
+class Impl {
+  readonly baseUrl: string;
+  readonly subscriptionId: string;
+  private readonly v: string;
+  private readonly t: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly o: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
+  private readonly s: string[] = [];
+  private p: Promise<string | undefined> | null = null;
+  private g = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? "2019-10-01";
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.v = options.apiVersion ?? "2019-10-01";
+    this.t = options.accessToken;
+    this.h = options.headers ?? {};
+    this.o = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /**
@@ -633,163 +693,10 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.NetApp/operations` — list provider operations. */
-  listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request("GET", `${PROVIDER}/operations`, {}, options);
-  }
-
-  /** `POST .../locations/{location}/checkFilePathAvailability` — check a file path. */
-  checkFilePathAvailability(
-    params: LocationParams,
-    body: ResourceNameAvailabilityRequest,
-    options: RequestOptions = {}
-  ): Promise<ResourceNameAvailability> {
-    return this.request("POST", `${SUBSCRIPTION_BASE}/locations/{location}/checkFilePathAvailability`, params, options, body);
-  }
-
-  /** `POST .../locations/{location}/checkNameAvailability` — check a resource name. */
-  checkNameAvailability(
-    params: LocationParams,
-    body: ResourceNameAvailabilityRequest,
-    options: RequestOptions = {}
-  ): Promise<ResourceNameAvailability> {
-    return this.request("POST", `${SUBSCRIPTION_BASE}/locations/{location}/checkNameAvailability`, params, options, body);
-  }
-
-  /** `GET .../netAppAccounts` — list every NetApp account in a resource group. */
-  listAccounts(params: SubscriptionParams & { resourceGroupName: string }, options: RequestOptions = {}): Promise<NetAppAccountList> {
-    return this.request("GET", ACCOUNTS, params, options);
-  }
-
-  /** `GET .../netAppAccounts/{accountName}` — describe a NetApp account. */
-  getAccount(params: AccountParams, options: RequestOptions = {}): Promise<NetAppAccount> {
-    return this.request("GET", ACCOUNT, params, options);
-  }
-
-  /** `PUT .../netAppAccounts/{accountName}` — create or update a NetApp account. */
-  createOrUpdateAccount(params: AccountParams, body: NetAppAccount, options: RequestOptions = {}): Promise<NetAppAccount> {
-    return this.request("PUT", ACCOUNT, params, options, body);
-  }
-
-  /** `PATCH .../netAppAccounts/{accountName}` — patch a NetApp account. */
-  updateAccount(params: AccountParams, body: NetAppAccountPatch, options: RequestOptions = {}): Promise<NetAppAccount> {
-    return this.request("PATCH", ACCOUNT, params, options, body);
-  }
-
-  /** `DELETE .../netAppAccounts/{accountName}` — delete a NetApp account. */
-  async deleteAccount(params: AccountParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", ACCOUNT, params, options);
-  }
-
-  /** `GET .../capacityPools` — list capacity pools of an account. */
-  listPools(params: AccountParams, options: RequestOptions = {}): Promise<CapacityPoolList> {
-    return this.request("GET", POOLS, params, options);
-  }
-
-  /** `GET .../capacityPools/{poolName}` — describe a capacity pool. */
-  getPool(params: PoolParams, options: RequestOptions = {}): Promise<CapacityPool> {
-    return this.request("GET", POOL, params, options);
-  }
-
-  /** `PUT .../capacityPools/{poolName}` — create or update a capacity pool. */
-  createOrUpdatePool(params: PoolParams, body: CapacityPool, options: RequestOptions = {}): Promise<CapacityPool> {
-    return this.request("PUT", POOL, params, options, body);
-  }
-
-  /** `PATCH .../capacityPools/{poolName}` — patch a capacity pool. */
-  updatePool(params: PoolParams, body: CapacityPoolPatch, options: RequestOptions = {}): Promise<CapacityPool> {
-    return this.request("PATCH", POOL, params, options, body);
-  }
-
-  /** `DELETE .../capacityPools/{poolName}` — delete a capacity pool. */
-  async deletePool(params: PoolParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", POOL, params, options);
-  }
-
-  /** `GET .../volumes` — list volumes within a capacity pool. */
-  listVolumes(params: PoolParams, options: RequestOptions = {}): Promise<VolumeList> {
-    return this.request("GET", VOLUMES, params, options);
-  }
-
-  /** `GET .../volumes/{volumeName}` — describe a volume. */
-  getVolume(params: VolumeParams, options: RequestOptions = {}): Promise<Volume> {
-    return this.request("GET", VOLUME, params, options);
-  }
-
-  /** `PUT .../volumes/{volumeName}` — create or update a volume. */
-  createOrUpdateVolume(params: VolumeParams, body: Volume, options: RequestOptions = {}): Promise<Volume> {
-    return this.request("PUT", VOLUME, params, options, body);
-  }
-
-  /** `PATCH .../volumes/{volumeName}` — patch a volume. */
-  updateVolume(params: VolumeParams, body: VolumePatch, options: RequestOptions = {}): Promise<Volume> {
-    return this.request("PATCH", VOLUME, params, options, body);
-  }
-
-  /** `DELETE .../volumes/{volumeName}` — delete a volume. */
-  async deleteVolume(params: VolumeParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", VOLUME, params, options);
-  }
-
-  /** `POST .../volumes/{volumeName}/authorizeReplication` — authorize replication. */
-  async authorizeReplication(params: VolumeParams, body: AuthorizeRequest, options: RequestOptions = {}): Promise<void> {
-    await this.request("POST", `${VOLUME}/authorizeReplication`, params, options, body);
-  }
-
-  /** `POST .../volumes/{volumeName}/breakReplication` — break replication. */
-  async breakReplication(params: VolumeParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("POST", `${VOLUME}/breakReplication`, params, options);
-  }
-
-  /** `POST .../volumes/{volumeName}/deleteReplication` — delete replication. */
-  async deleteReplication(params: VolumeParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("POST", `${VOLUME}/deleteReplication`, params, options);
-  }
-
-  /** `POST .../volumes/{volumeName}/resyncReplication` — resync replication. */
-  async resyncReplication(params: VolumeParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("POST", `${VOLUME}/resyncReplication`, params, options);
-  }
-
-  /** `GET .../volumes/{volumeName}/mountTargets` — list mount targets. */
-  listMountTargets(params: VolumeParams, options: RequestOptions = {}): Promise<MountTargetList> {
-    return this.request("GET", `${VOLUME}/mountTargets`, params, options);
-  }
-
-  /** `GET .../volumes/{volumeName}/replicationStatus` — replication status. */
-  getReplicationStatus(params: VolumeParams, options: RequestOptions = {}): Promise<ReplicationStatus> {
-    return this.request("GET", `${VOLUME}/replicationStatus`, params, options);
-  }
-
-  /** `GET .../volumes/{volumeName}/snapshots` — list snapshots. */
-  listSnapshots(params: VolumeParams, options: RequestOptions = {}): Promise<SnapshotsList> {
-    return this.request("GET", SNAPSHOTS, params, options);
-  }
-
-  /** `GET .../snapshots/{snapshotName}` — describe a snapshot. */
-  getSnapshot(params: SnapshotParams, options: RequestOptions = {}): Promise<Snapshot> {
-    return this.request("GET", SNAPSHOT, params, options);
-  }
-
-  /** `PUT .../snapshots/{snapshotName}` — create a snapshot. */
-  createSnapshot(params: SnapshotParams, body: Snapshot, options: RequestOptions = {}): Promise<Snapshot> {
-    return this.request("PUT", SNAPSHOT, params, options, body);
-  }
-
-  /** `PATCH .../snapshots/{snapshotName}` — patch a snapshot. */
-  updateSnapshot(params: SnapshotParams, body: SnapshotPatch, options: RequestOptions = {}): Promise<Snapshot> {
-    return this.request("PATCH", SNAPSHOT, params, options, body);
-  }
-
-  /** `DELETE .../snapshots/{snapshotName}` — delete a snapshot. */
-  async deleteSnapshot(params: SnapshotParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", SNAPSHOT, params, options);
-  }
-
   /** Scrub every known secret from text before it can reach a message or log. */
-  private redact(text: string): string {
+  private x(text: string): string {
     let output = text;
-    for (const secret of this.secrets) {
+    for (const secret of this.s) {
       if (secret) {
         output = output.split(secret).join(REDACTED);
       }
@@ -801,12 +708,12 @@ export class OrchidClient {
    * Preserve the original error type and stack (TypeError, AbortError, …) while
    * guaranteeing its message is redacted.
    */
-  private redactedError(error: unknown, timedOut: boolean): Error {
+  private e(error: unknown, timedOut: boolean): Error {
     if (timedOut) {
-      return new Error(`Request timed out after ${this.timeoutMs}ms`);
+      return new Error(`Request timed out after ${this.o}ms`);
     }
     if (error instanceof Error) {
-      const safe = this.redact(error.message);
+      const safe = this.x(error.message);
       if (safe !== error.message) {
         error.message = safe;
       }
@@ -819,44 +726,38 @@ export class OrchidClient {
    * Resolve the bearer token, collapsing concurrent refreshes into a single
    * in-flight promise so a token endpoint is never stampeded.
    */
-  private resolveToken(): Promise<string | undefined> {
-    const source = this.accessToken;
+  private k(): Promise<string | undefined> {
+    const source = this.t;
     if (typeof source !== "function") {
       if (source) {
-        this.secrets.push(source);
+        this.s.push(source);
       }
       return Promise.resolve(source);
     }
-    if (this.inflightToken !== null) {
-      return this.inflightToken;
+    if (this.p !== null) {
+      return this.p;
     }
-    const generation = ++this.tokenGeneration;
+    const generation = ++this.g;
     const pending = Promise.resolve()
       .then(() => source())
       .then((token: string) => {
         if (token) {
-          this.secrets.push(token);
+          this.s.push(token);
         }
         return token;
       })
       .finally(() => {
-        if (this.tokenGeneration === generation) {
-          this.inflightToken = null;
+        if (this.g === generation) {
+          this.p = null;
         }
       });
-    this.inflightToken = pending;
+    this.p = pending;
     return pending;
   }
 
-  private async request<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: object,
-    options: RequestOptions,
-    body?: unknown
-  ): Promise<T> {
+  async request<T>(method: string, pathTemplate: string, pathParams: object, options: RequestOptions, body?: unknown): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams as PathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
+      "api-version": options.apiVersion ?? this.v,
     });
     let payload: string | undefined;
     if (body !== undefined) {
@@ -865,11 +766,11 @@ export class OrchidClient {
         throw new Error("Payload too large");
       }
     }
-    const token = await this.resolveToken();
+    const token = await this.k();
     const signal = options.signal;
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.r; attempt += 1) {
       if (signal?.aborted) {
         throw new Error(`Request aborted before attempt ${attempt + 1}: ${method} ${pathTemplate}`);
       }
@@ -878,12 +779,12 @@ export class OrchidClient {
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, this.timeoutMs);
+      }, this.o);
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.h)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -894,27 +795,27 @@ export class OrchidClient {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (retryable(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (retryable(response.status) && attempt < this.r) {
+          await sleep(Math.min(parseRetryAfter(response.headers.get("Retry-After")) ?? this.d * 2 ** attempt, MAX_DELAY_MS));
           continue;
         }
-        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${pathTemplate}`), response.status, parsed);
+        throw new ApiError(this.x(`HTTP ${response.status} for ${method} ${pathTemplate}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = this.redactedError(error, timedOut);
+        lastError = this.e(error, timedOut);
         if (signal?.aborted) {
           throw lastError;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.r) {
+          await sleep(this.d * (attempt + 1));
           continue;
         }
         throw lastError;
@@ -927,11 +828,30 @@ export class OrchidClient {
     throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-    return Math.min(retryAfter ?? this.baseDelayMs * 2 ** attempt, MAX_DELAY_MS);
+  /** Dispatch one table row: `c` is `[options, body, pathParams]`. */
+  a(method: string, path: string, c: CallArgs): Promise<unknown> {
+    return this.request(method, path, c[2] ?? {}, c[0] ?? {}, c[1]);
   }
 }
+
+const PROTOTYPE = Impl.prototype as unknown as Record<string, unknown>;
+
+for (const [name, method, path, , shape] of OPS) {
+  PROTOTYPE[name] = function (this: Impl, ...args: unknown[]): Promise<unknown> {
+    const c: CallArgs =
+      shape === 2
+        ? [args[0] as RequestOptions | undefined, undefined, undefined]
+        : shape === 1
+          ? [args[2] as RequestOptions | undefined, args[1], args[0] as object]
+          : [args[1] as RequestOptions | undefined, undefined, args[0] as object];
+    return this.a(method, path, c);
+  };
+}
+
+/** Constructor type of {@link OrchidClient}. */
+export const OrchidClient: new (options?: ClientOptions) => OrchidClient = Impl as unknown as new (
+  options?: ClientOptions
+) => OrchidClient;
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
