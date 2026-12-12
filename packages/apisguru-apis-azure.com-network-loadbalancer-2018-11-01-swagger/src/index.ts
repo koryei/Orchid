@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  assertSafePayload,
   createClient,
   type ApiVersionParams,
   type ArmResource,

@@ -297,6 +297,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Single-flight token source used instead of a static `accessToken`. */
+  accessTokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -305,6 +307,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in bytes (default 8 MiB). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -386,19 +390,89 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-11-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_SEGMENT_LENGTH = 512;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
+/** Header value guard: rejects CRLF and other control characters. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000-\u001f\u007f]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Header name guard: only RFC 7230 token characters. */
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  return name;
+}
+
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** True when a (possibly encoded) value tries to escape its path segment. */
+function isTraversal(value: string): boolean {
+  let decoded = value;
+  for (let round = 0; round < 3; round += 1) {
+    decoded = decodeOnce(decoded);
+    if (decoded === "." || decoded === ".." || decoded.includes("/") || decoded.includes("\\")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Rejects dot segments, raw separators and encoded traversal in one path parameter. */
 function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  if (value.length > MAX_SEGMENT_LENGTH) {
+    throw new Error(`Path parameter too long: ${label}`);
+  }
+  if (/[/\\\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid character in path parameter: ${label}`);
+  }
+  if (isTraversal(value)) {
+    throw new Error(`Path traversal blocked in parameter: ${label}`);
+  }
   return encodeURIComponent(value);
+}
+
+/** Recursively rejects prototype-polluting keys and pathological payload shapes. */
+export function assertSafePayload(value: unknown, label = "payload"): void {
+  let nodes = 0;
+  const visit = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error(`Payload too large: ${label}`);
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error(`Payload nesting too deep: ${label}`);
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    if (typeof node !== "object" || node === null) return;
+    for (const key of Object.keys(node)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe object key rejected: ${key}`);
+      }
+      visit((node as Record<string, unknown>)[key], depth + 1);
+    }
+  };
+  visit(value, 0);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -412,7 +486,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, (key, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -440,20 +514,29 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly accessTokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.accessTokenProvider = options.accessTokenProvider;
     this.headers = options.headers ?? {};
+    for (const [name, value] of Object.entries(this.headers)) {
+      sanitizeHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? 8 * 1024 * 1024;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -461,12 +544,20 @@ export class OrchidClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    for (const segment of relative.split("/")) {
+      if (isTraversal(segment)) {
+        throw new Error("Path traversal blocked");
+      }
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.pathname !== relative) {
+      throw new Error("Path traversal blocked");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -746,6 +837,27 @@ export class OrchidClient {
     };
   }
 
+  private redact(text: string): string {
+    const secret = this.accessToken;
+    if (secret === undefined || secret.length < 4) {
+      return text;
+    }
+    return text.split(secret).join("[REDACTED]");
+  }
+
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.accessTokenProvider === undefined) {
+      return this.accessToken;
+    }
+    if (this.pendingToken === null) {
+      const pending = this.accessTokenProvider().finally(() => {
+        this.pendingToken = null;
+      });
+      this.pendingToken = pending;
+    }
+    return this.pendingToken;
+  }
+
   private async send<T>(
     method: string,
     path: string,
@@ -754,6 +866,10 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertSafePayload(body, "request body");
+    }
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -764,11 +880,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -777,7 +893,14 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
+        const declared = Number(response.headers.get("Content-Length") ?? "0");
+        if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
+          throw new ApiError(`Response body too large for ${method} ${path}`, response.status, undefined);
+        }
         const text = await response.text();
+        if (text.length > this.maxResponseBytes) {
+          throw new ApiError(`Response body too large for ${method} ${path}`, response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -790,14 +913,15 @@ export class OrchidClient {
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
-          throw error;
+          throw new ApiError(this.redact(error.message), error.status, error.body);
         }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(this.redact(message));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -805,7 +929,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

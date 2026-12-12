@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  assertSafePayload,
   type BackendAddressPool,
   type BackendAddressPoolListResult,
   type FrontendIPConfiguration,
@@ -17,6 +18,7 @@ import {
   type OutboundRuleListResult,
   type Probe,
   type ProbeListResult,
+  type ResourceTags,
   type TagsObject,
 } from "./client";
 
@@ -58,22 +60,44 @@ const SERVER_VERSION = "0.0.1";
 const LOAD_BALANCERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers";
 const LOAD_BALANCER = `${LOAD_BALANCERS}/{loadBalancerName}`;
 
+/** Longest accepted path-parameter or query string (denial-of-service guard). */
+const MAX_NAME_LENGTH = 256;
+
+/** Largest serialized tool body accepted (denial-of-service guard). */
+const MAX_BODY_BYTES = 256 * 1024;
+
+/** A bounded single-line string: no control characters, no unbounded growth. */
+function boundedName(description: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .regex(/^[^\u0000-\u001f\u007f]+$/, "Must not contain control characters")
+    .describe(description);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9A-Za-z.-]+$/, "Must be a plain API version")
   .optional()
   .describe("Client API version query parameter, e.g. 2018-11-01");
 
-const subscriptionIdSchema = z
+const subscriptionIdSchema = boundedName(
+  "Subscription credentials which uniquely identify the Microsoft Azure subscription"
+);
+
+const resourceGroupNameSchema = boundedName("The name of the resource group");
+
+const loadBalancerNameSchema = boundedName("The name of the load balancer");
+
+const expandSchema = z
   .string()
-  .min(1)
-  .describe("Subscription credentials which uniquely identify the Microsoft Azure subscription");
-
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
-
-const loadBalancerNameSchema = z.string().min(1).describe("The name of the load balancer");
-
-const expandSchema = z.string().optional().describe("Expands referenced resources");
+  .max(256)
+  .regex(/^[^\u0000-\u001f\u007f]*$/, "Must not contain control characters")
+  .optional()
+  .describe("Expands referenced resources");
 
 const subscriptionScopeSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -111,7 +135,7 @@ const backendAddressPoolScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    backendAddressPoolName: z.string().min(1).describe("The name of the backend address pool"),
+    backendAddressPoolName: boundedName("The name of the backend address pool"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -121,7 +145,7 @@ const frontendIPConfigurationScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    frontendIPConfigurationName: z.string().min(1).describe("The name of the frontend IP configuration"),
+    frontendIPConfigurationName: boundedName("The name of the frontend IP configuration"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -131,7 +155,7 @@ const inboundNatRuleScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    inboundNatRuleName: z.string().min(1).describe("The name of the inbound nat rule"),
+    inboundNatRuleName: boundedName("The name of the inbound nat rule"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -141,7 +165,7 @@ const inboundNatRuleGetSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    inboundNatRuleName: z.string().min(1).describe("The name of the inbound nat rule"),
+    inboundNatRuleName: boundedName("The name of the inbound nat rule"),
     expand: expandSchema,
     apiVersion: apiVersionSchema,
   })
@@ -152,7 +176,7 @@ const loadBalancingRuleScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    loadBalancingRuleName: z.string().min(1).describe("The name of the load balancing rule"),
+    loadBalancingRuleName: boundedName("The name of the load balancing rule"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -162,7 +186,7 @@ const outboundRuleScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    outboundRuleName: z.string().min(1).describe("The name of the outbound rule"),
+    outboundRuleName: boundedName("The name of the outbound rule"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -172,7 +196,7 @@ const probeScopeSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     loadBalancerName: loadBalancerNameSchema,
-    probeName: z.string().min(1).describe("The name of the probe"),
+    probeName: boundedName("The name of the probe"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -181,23 +205,51 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isSafePayload(value: unknown, label: string): boolean {
+  try {
+    assertSafePayload(value, label);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isBoundedBody(value: unknown): boolean {
+  if (!isRecord(value) || !isSafePayload(value, "tool body")) return false;
+  try {
+    return JSON.stringify(value).length <= MAX_BODY_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 function hasValidTags(value: Record<string, unknown>): boolean {
   if (value.tags === undefined) return true;
   return isRecord(value.tags) && Object.values(value.tags).every((tag) => typeof tag === "string");
 }
 
 const loadBalancerBodySchema = z.custom<LoadBalancer>(
-  (value) => isRecord(value) && hasValidTags(value),
+  (value) => isBoundedBody(value) && hasValidTags(value as Record<string, unknown>),
   { message: "Expected a LoadBalancer resource object with optional string tags" }
 );
 
 const inboundNatRuleBodySchema = z.custom<InboundNatRule>(
-  (value) => isRecord(value) && hasValidTags(value),
+  (value) => isBoundedBody(value) && hasValidTags(value as Record<string, unknown>),
   { message: "Expected an InboundNatRule resource object with optional string tags" }
 );
 
+const tagsSchema = z.custom<ResourceTags>(
+  (value) => {
+    if (!isRecord(value) || !isSafePayload(value, "tags")) return false;
+    const entries = Object.entries(value);
+    if (entries.length > 64) return false;
+    return entries.every(([key, tag]) => key.length > 0 && key.length <= 256 && typeof tag === "string");
+  },
+  { message: "Expected a safe map of string tags" }
+);
+
 const tagsObjectSchema: z.ZodType<TagsObject> = z
-  .object({ tags: z.record(z.string()).optional() })
+  .object({ tags: tagsSchema.optional() })
   .strict();
 
 function textResult(data: unknown): McpToolResult {
