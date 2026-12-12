@@ -1,5 +1,4 @@
 export {
-  ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
@@ -13,13 +12,15 @@ export {
   type RequestParams,
 } from "./client";
 
+export { ApiError } from "./types";
+
 export { ROUTES } from "./endpoints";
 
 export { camelCase, parseRoute, pathParamsOf } from "./routes";
 
 export { querySchema } from "./query";
 
-export { install, methodSignatures, type OrchidApi } from "./sdk";
+export { methodSignatures, type OrchidApi } from "./sdk";
 
 export {
   MCP_SERVER,

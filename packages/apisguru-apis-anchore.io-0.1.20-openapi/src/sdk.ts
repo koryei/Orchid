@@ -2,22 +2,10 @@
  * Generated operation surface of the Anchore Engine SDK.
  *
  * {@link OrchidApi} is the typed method surface: it is a pure interface, so it
- * costs nothing in the bundle. {@link install} materialises exactly those
- * methods on a target (the client prototype) by walking {@link ROUTES}, which
- * keeps every path string, method name and argument list in one table instead
- * of 112 hand-written method bodies.
+ * costs nothing in the bundle. `install` (from `@factory/core`) materialises
+ * exactly those methods on the client prototype by walking {@link ROUTES}.
  */
-import type { JsonObject, OrchidClient, PathParams, QueryValue, RequestParams } from "./client";
-import { ROUTES } from "./endpoints";
-import {
-  bodyKindOf,
-  camelCase,
-  contentTypeOf,
-  methodArgs,
-  parseRoute,
-  pathParamsOf,
-  queryArgsOf,
-} from "./routes";
+import type { JsonObject, RequestParams } from "./types";
 
 /** Short aliases used by the method surface below. */
 type P = RequestParams;
@@ -146,70 +134,5 @@ export interface OrchidApi {
   versionCheck(params?: P): Promise<J>;
 }
 
-/** Encode the token-exchange form body. */
-function encodeForm(value: unknown): string {
-  const encoded = new URLSearchParams();
-  for (const [key, entry] of Object.entries(value as Record<string, string | undefined>)) {
-    if (entry !== undefined) encoded.set(key, entry);
-  }
-  return encoded.toString();
-}
-
-/** Attach the positional body/raw body of one operation to its params. */
-function applyBody(params: RequestParams, operationId: string, value: unknown): void {
-  const kind = bodyKindOf(operationId);
-  if (kind === "form") {
-    params.rawBody = encodeForm(value);
-  } else if (kind === "file") {
-    const form = new FormData();
-    form.set("archive_file", value as Blob, "archive.tar.gz");
-    params.rawBody = form;
-  } else if (kind === "raw") {
-    params.rawBody = value as BodyInit;
-  } else if (kind === "json") {
-    params.body = value;
-  }
-  const contentType = contentTypeOf(operationId);
-  if (contentType !== undefined) params.contentType = contentType;
-}
-
-/** Materialise every {@link OrchidApi} method described by the route table. */
-export function install(target: object): void {
-  const methods = target as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  for (const row of ROUTES) {
-    const spec = parseRoute(row);
-    const pathNames = pathParamsOf(spec.path);
-    const queryArgs = queryArgsOf(spec.operationId);
-    const hasBody = bodyKindOf(spec.operationId) !== undefined;
-    methods[camelCase(spec.operationId)] = function dispatch(this: OrchidClient, ...args: unknown[]): Promise<unknown> {
-      let index = 0;
-      const pathParams: PathParams = {};
-      for (const name of pathNames) {
-        pathParams[name] = args[index++] as string | number | boolean;
-      }
-      const query: Record<string, QueryValue> = {};
-      for (const [arg, key] of queryArgs) {
-        const value = args[index++] as QueryValue;
-        if (value !== undefined) query[key] = value;
-      }
-      let body: unknown;
-      if (hasBody) body = args[index++];
-      const extra = args[index];
-      const params: RequestParams = extra === undefined ? {} : { ...(extra as RequestParams) };
-      params.pathParams = { ...params.pathParams, ...pathParams };
-      params.query = { ...params.query, ...query };
-      if (hasBody) applyBody(params, spec.operationId, body);
-      return this.request(spec.method, spec.path, params);
-    };
-  }
-}
-
 /** Argument names of every generated method, in declaration order. */
-export function methodSignatures(): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const row of ROUTES) {
-    const spec = parseRoute(row);
-    out[camelCase(spec.operationId)] = methodArgs(spec);
-  }
-  return out;
-}
+export { methodSignatures } from "@factory/core/kits/apisguru-apis-anchore.io-0.1.20-openapi/sdk";
