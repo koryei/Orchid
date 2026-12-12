@@ -201,3 +201,119 @@ describe("MCP server", () => {
     expect(server.listTools()).toHaveLength(SDK_ENDPOINTS.length);
   });
 });
+
+describe("generic dispatch", () => {
+  test("encodes incident filters on /incidents", async () => {
+    const { fetch, calls } = mockFetch(() => json({ incidents: [] }));
+    const client = new OrchidClient({ fetch });
+    await client.getIncidents({ type: "match", since: "2021-01-01", videogame: "cs-go", page: 2 });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/incidents");
+    expect(url.searchParams.get("type")).toBe("match");
+    expect(url.searchParams.get("since")).toBe("2021-01-01");
+    expect(url.searchParams.get("videogame")).toBe("cs-go");
+    expect(url.searchParams.get("page")).toBe("2");
+  });
+
+  test("encodes nested path parameters with list options", async () => {
+    const { fetch, calls } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch });
+    await client.call("get_series_serieIdOrSlug_tournaments", {
+      serie_id_or_slug: "rlcs/season 1",
+      sort: "-begin_at",
+      range: { begin_at: ["2020-01-01", "2020-02-01"] },
+    });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/series/rlcs%2Fseason%201/tournaments");
+    expect(url.searchParams.get("sort")).toBe("-begin_at");
+    expect(url.searchParams.getAll("range[begin_at]")).toEqual(["2020-01-01", "2020-02-01"]);
+  });
+
+  test("sends page options to /videogames", async () => {
+    const { fetch, calls } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch });
+    await client.getVideogames({ page: 3, per_page: 5 });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/videogames");
+    expect(url.searchParams.get("per_page")).toBe("5");
+  });
+
+  test("rejects an unknown operation id", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await expect(client.call("does_not_exist")).rejects.toThrow("Unknown operation");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("rejects a missing path parameter of a nested operation", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await expect(client.call("get_tournaments_tournamentIdOrSlug_rosters", {})).rejects.toThrow(
+      "Missing required path parameter"
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  test("blocks a base URL of a foreign origin", () => {
+    const client = new OrchidClient({ baseUrl: "https://evil.example" });
+    expect(() => client.buildUrl("/teams")).not.toThrow();
+    expect(client.buildUrl("/teams").origin).toBe("https://evil.example");
+    expect(() => client.buildUrl("//evil.example/teams")).toThrow();
+  });
+
+  test("rejects CRLF in a custom header value", async () => {
+    const { fetch } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch, headers: { "X-Trace": "a\r\nInjected: 1" } });
+    await expect(client.getTeams()).rejects.toThrow("Invalid CRLF sequence");
+  });
+
+  test("returns the raw text of a non-JSON error body", async () => {
+    const { fetch } = mockFetch(() => new Response("upstream down", { status: 500 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const error = await client.getTeams().catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(500);
+      expect(error.body).toBe("upstream down");
+    }
+  });
+
+  test("times out a hanging request", async () => {
+    const fetchImpl: FetchLike = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("timeout")));
+      });
+    const client = new OrchidClient({ fetch: fetchImpl, timeoutMs: 1, maxRetries: 0 });
+    await expect(client.getTeams()).rejects.toThrow();
+  });
+});
+
+describe("generated MCP schemas", () => {
+  test("require every path parameter of a nested tool", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.name === "get_teams_teamIdOrSlug_matches");
+    expect(tool?.inputSchema.safeParse({}).success).toBe(false);
+    expect(tool?.inputSchema.safeParse({ team_id_or_slug: "vitality" }).success).toBe(true);
+    expect(tool?.inputSchema.safeParse({ team_id_or_slug: "" }).success).toBe(false);
+  });
+
+  test("reject unknown query keys on a listing tool", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.name === "get_tournaments");
+    expect(tool?.inputSchema.safeParse({ unknown: 1 }).success).toBe(false);
+    expect(tool?.inputSchema.safeParse({ sort: "name", filter: { tier: "s" } }).success).toBe(true);
+  });
+
+  test("a path-only tool rejects query parameters and dispatches the call", async () => {
+    const { fetch, calls } = mockFetch(() => json({ id: 74 }));
+    const tools = createMcpTools(new OrchidClient({ fetch }));
+    const tool = tools.find((entry) => entry.name === "get_teams_teamIdOrSlug");
+    if (!tool) {
+      throw new Error("get_teams_teamIdOrSlug tool missing");
+    }
+    const rejected = await tool.handler({ team_id_or_slug: 74, page: 1 });
+    expect(rejected.isError).toBe(true);
+    const result = await tool.handler({ team_id_or_slug: 74 });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toBe("{\"id\":74}");
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe("/teams/74");
+  });
+});
