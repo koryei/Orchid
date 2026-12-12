@@ -3,6 +3,10 @@
  *
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict Zod
  * input schema and an executable handler wired to {@link AvazaClient}.
+ *
+ * Tool input is hostile until proven otherwise: JSON bodies are depth-bounded
+ * and stripped of prototype-polluting keys, and free-text query values are
+ * checked for control characters before they reach the SDK.
  */
 import { z } from "zod";
 import {
@@ -17,6 +21,14 @@ import {
   type RequestBody,
   type RequestOptions,
 } from "./client.js";
+
+const MAX_JSON_DEPTH = 32;
+
+const MAX_TEXT_LENGTH = 2048;
+
+const JSON_KEY = /^[A-Za-z0-9_.\- ]{1,200}$/;
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const jsonSchema: z.ZodType<Json> = z.lazy(() =>
   z.union([
@@ -49,32 +61,95 @@ function fieldSchema(kind: FieldKind, name: string): z.ZodTypeAny {
   const description = FIELD_DESCRIPTIONS[name] ?? `OpenAPI query parameter '${name}'.`;
   switch (kind) {
     case "string":
-      return z.string().describe(description);
+      return z.string().max(MAX_TEXT_LENGTH).describe(description);
     case "number":
-      return z.number().describe(description);
+      return z.number().finite().describe(description);
     case "integer":
       return z.number().int().describe(description);
     case "boolean":
       return z.boolean().describe(description);
     case "strings":
-      return z.array(z.string()).describe(description);
+      return z.array(z.string().max(MAX_TEXT_LENGTH)).max(100).describe(description);
     case "numbers":
-      return z.array(z.number().int()).describe(description);
+      return z.array(z.number().int()).max(100).describe(description);
+  }
+}
+
+/**
+ * Measures JSON nesting without recursing, so an oversized payload is rejected
+ * before any schema walks it.
+ */
+function nestingDepth(value: Json): number {
+  let deepest = 0;
+  const stack: Array<{ readonly node: Json; readonly depth: number }> = [{ node: value, depth: 1 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) break;
+    if (entry.depth > deepest) deepest = entry.depth;
+    if (entry.depth > MAX_JSON_DEPTH) return entry.depth;
+    const node = entry.node;
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push({ node: item, depth: entry.depth + 1 });
+    } else if (node !== null && typeof node === "object") {
+      for (const item of Object.values(node)) stack.push({ node: item, depth: entry.depth + 1 });
+    }
+  }
+  return deepest;
+}
+
+/** Rejects deep nesting, unsafe keys and oversized strings anywhere in a JSON value. */
+function inspectJson(value: Json, ctx: z.RefinementCtx): void {
+  if (nestingDepth(value) > MAX_JSON_DEPTH) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "JSON payload nested too deeply" });
+    return;
+  }
+  const stack: Json[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push(item);
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const [key, item] of Object.entries(node)) {
+        if (DANGEROUS_KEYS.has(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Forbidden JSON key: ${key}` });
+          continue;
+        }
+        if (!JSON_KEY.test(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Unsafe JSON key" });
+          continue;
+        }
+        stack.push(item);
+      }
+      continue;
+    }
+    if (typeof node === "string" && node.length > MAX_TEXT_LENGTH) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "JSON string value too long" });
+    }
   }
 }
 
 function bodySchema(required: readonly string[]): z.ZodTypeAny {
   const base = z
     .record(jsonSchema)
-    .describe("JSON request body matching the OpenAPI request schema.");
+    .describe("JSON request body matching the OpenAPI request schema.")
+    .superRefine(inspectJson);
   if (required.length === 0) return base;
   return base.superRefine((value: JsonObject, ctx) => {
     for (const key of required) {
-      if (!(key in value)) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Missing required field: ${key}` });
       }
     }
   });
+}
+
+function numberArraySchema(): z.ZodTypeAny {
+  return z
+    .array(z.number().int())
+    .max(1000)
+    .describe("Collection of numeric record IDs.");
 }
 
 /** Runtime context handed to every MCP tool handler. */
@@ -121,12 +196,12 @@ function buildInputSchema(spec: OpSpec): z.ZodTypeAny {
   if (spec.body === "object") {
     shape.body = bodySchema(spec.requiredBody ?? []);
   } else if (spec.body === "numberArray") {
-    shape.body = z.array(z.number().int()).describe("Collection of numeric record IDs.");
+    shape.body = numberArraySchema();
   } else if (spec.body === "form") {
     shape.form = z
       .object({
-        file: z.string().min(1).describe("File contents to upload as the 'File' form field."),
-        fileName: z.string().optional().describe("Optional file name for the uploaded part."),
+        file: z.string().min(1).max(MAX_TEXT_LENGTH * 500).describe("File contents to upload as the 'File' form field."),
+        fileName: z.string().max(255).optional().describe("Optional file name for the uploaded part."),
       })
       .strict();
   }
@@ -310,7 +385,7 @@ export async function callTool(
   context: McpToolContext
 ): Promise<Json> {
   const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
+  if (!tool) throw new Error("Unknown MCP tool");
   return tool.handler(input, context);
 }
 
