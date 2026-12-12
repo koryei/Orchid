@@ -1,9 +1,11 @@
 export {
   ApiError,
+  DEFAULT_BASE_URL,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
   type ClientOptions,
+  type DeveloperFields,
   type EndpointSpec,
   type FetchLike,
   type FileDownload,
@@ -16,8 +18,8 @@ export {
   type RequestOptions,
   type StatSeries,
   type TokenProvider,
-  type DeveloperFields,
 } from "./client";
+export { ValidationError } from "./errors";
 
 export {
   MCP_SERVER,
@@ -25,6 +27,9 @@ export {
   MAX_INPUT_DEPTH,
   MAX_INPUT_LENGTH,
   UPLOAD_SCHEMA,
+  assemble,
+  buildTool,
+  buildUploadTool,
   createMcpServer,
   createMcpTools,
   parseParams,
@@ -34,6 +39,7 @@ export {
   type McpToolResult,
   type OpRow,
   type ParamRow,
+  type ZodSchema,
 } from "./mcp";
 
 export { OPS } from "./mcp-ops";
