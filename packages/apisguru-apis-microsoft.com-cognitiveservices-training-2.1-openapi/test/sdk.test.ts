@@ -129,6 +129,7 @@ describe("TrainingApiClient", () => {
     expect(call.headers.get("Content-Type")).toBe("application/json");
     const sent = JSON.parse(String(call.body)) as JsonObject;
     expect(sent.name).toBe("Better Tag Name");
+    expect(new URL(call.url).pathname.endsWith(`/tags/tag1`)).toBe(true);
   });
 
   test("204 responses resolve to undefined", async () => {
@@ -158,6 +159,20 @@ describe("TrainingApiClient", () => {
     const form = call.body as FormData;
     expect(form.get("imageData")).toBeInstanceOf(Blob);
     expect(new URL(call.url).searchParams.get("tagIds")).toBe("tag1");
+  });
+
+  test("quickTestImage accepts a Blob payload", async () => {
+    const { fetch, calls } = mockFetch(() => json({ id: "p1", predictions: [] }));
+    const client = new TrainingApiClient({ fetch });
+
+    const prediction = await client.quickTestImage({
+      projectId: PROJECT_ID,
+      imageData: new Blob(["bytes"]),
+    });
+
+    expect(prediction.id).toBe("p1");
+    const form = (calls[0] as RecordedCall).body as FormData;
+    expect(form.get("imageData")).toBeInstanceOf(Blob);
   });
 
   test("retries on 503 and then succeeds", async () => {
@@ -211,6 +226,7 @@ describe("TrainingApiClient", () => {
     const apiError = caught as TrainingApiError;
     expect(apiError.status).toBe(400);
     expect((apiError.body as JsonObject).message).toBe("invalid project id");
+    expect(apiError.message).toContain("GetProject");
     expect(calls).toHaveLength(1);
   });
 
@@ -243,6 +259,31 @@ describe("TrainingApiClient", () => {
     for (const hostile of ["//evil.test/steal", "/../../evil.test/x", "/\\evil.test/x"]) {
       expect(new URL(client.buildUrl(hostile)).origin).toBe("https://example.test");
     }
+  });
+
+  test("invoke dispatches by operation id and rejects unknown ones", async () => {
+    const { fetch, calls } = mockFetch(() => json({ id: "t1", name: "Cats" }));
+    const client = new TrainingApiClient({ fetch });
+
+    const tag = (await client.invoke("CreateTag", { projectId: PROJECT_ID, name: "Cats" })) as JsonObject;
+    expect(tag.name).toBe("Cats");
+    expect(new URL((calls[0] as RecordedCall).url).searchParams.get("name")).toBe("Cats");
+    expect(() => client.invoke("Nope", {})).toThrow(/Unknown operation/);
+  });
+
+  test("queryPredictions sends the token as the JSON body", async () => {
+    const { fetch, calls } = mockFetch(() => json({ results: [], token: { maxCount: 50 } }));
+    const client = new TrainingApiClient({ fetch });
+
+    const result = await client.queryPredictions({
+      projectId: PROJECT_ID,
+      token: { maxCount: 50, orderBy: "Suggested" },
+    });
+
+    expect(result.token?.maxCount).toBe(50);
+    const call = calls[0] as RecordedCall;
+    expect(call.headers.get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(String(call.body)) as JsonObject).toEqual({ maxCount: 50, orderBy: "Suggested" });
   });
 });
 
@@ -292,6 +333,18 @@ describe("MCP_TOOLS", () => {
       false
     );
     expect(findTool("missingTool")).toBeUndefined();
+  });
+
+  test("schemas enforce bounds on paging and enum parameters", () => {
+    const schema = findTool("getTaggedImages")?.inputSchema;
+    expect(schema?.safeParse({ projectId: PROJECT_ID }).success).toBe(true);
+    expect(schema?.safeParse({ projectId: PROJECT_ID, take: 0 }).success).toBe(false);
+    expect(schema?.safeParse({ projectId: PROJECT_ID, take: 257 }).success).toBe(false);
+    expect(schema?.safeParse({ projectId: PROJECT_ID, orderBy: "Suggested" }).success).toBe(false);
+    expect(
+      findTool("exportIteration")?.inputSchema.safeParse({ projectId: PROJECT_ID, iterationId: "i1" })
+        .success
+    ).toBe(false);
   });
 
   test("handler executes the SDK call through callTool", async () => {
