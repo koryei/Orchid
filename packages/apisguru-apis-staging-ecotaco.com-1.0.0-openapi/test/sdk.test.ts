@@ -283,3 +283,135 @@ describe("MCP server", () => {
     expect(server.listTools()).toHaveLength(EXPECTED_KEYS.length);
   });
 });
+
+describe("generated operation wrappers", () => {
+  test("every account mutation hits its documented method and path", async () => {
+    const { fetch, calls } = mockFetch(() => json({ user: { id: 1 } }));
+    const client = new OrchidClient({ fetch });
+    await client.createAccount({ email: "a@b.co", password: "x" });
+    await client.updateUser({ first_name: "Ada" });
+    await client.updatePassword({ password: "new", current_password: "old" });
+    await client.forgetPassword({ email: "a@b.co" });
+    expect(calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([
+      "POST /v2/accounts",
+      "PUT /v2/accounts",
+      "PUT /v2/accounts/update_password",
+      "POST /v2/accounts/password",
+    ]);
+    expect(JSON.parse(calls[2]?.body ?? "{}")).toEqual({ password: "new", current_password: "old" });
+  });
+
+  test("place lookups post their payload to the address endpoints", async () => {
+    const { fetch, calls } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch });
+    await client.autocompletePlaces({ search: "Brussels", latitude: 50.8, longitude: 4.3 });
+    await client.getPlaceDetails({ reference: "ref-1" });
+    expect(calls[0]?.method).toBe("POST");
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe("/v2/addresses/places_autocomplete");
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      search: "Brussels",
+      latitude: 50.8,
+      longitude: 4.3,
+    });
+    expect(new URL(calls[1]?.url ?? "").pathname).toBe("/v2/addresses/places_details");
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({ reference: "ref-1" });
+  });
+
+  test("ride lifecycle helpers reuse the compact route table", async () => {
+    const { fetch, calls } = mockFetch(() => json({ ride: { id: 3 } }));
+    const client = new OrchidClient({ fetch });
+    await client.getRide(3);
+    await client.cancelRide(3);
+    await client.getRideCancelFee(3);
+    await client.estimateRide(3);
+    await client.reserveRide(3, { booking_user_id: 7 });
+    expect(calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([
+      "GET /v2/rides/3",
+      "GET /v2/rides/3/cancel",
+      "GET /v2/rides/3/cancel_fees",
+      "GET /v2/rides/3/estimate",
+      "POST /v2/rides/3/reserve",
+    ]);
+    expect(JSON.parse(calls[4]?.body ?? "{}")).toEqual({ booking_user_id: 7 });
+  });
+
+  test("collection helpers hit the read endpoints", async () => {
+    const { fetch, calls } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch });
+    await client.listCatchementAreas();
+    await client.listPromotionalCodes();
+    await client.listPaymentMethods();
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+      "/v2/catchement_areas",
+      "/v2/promotional_codes",
+      "/v2/accounts/payment_methods",
+    ]);
+  });
+
+  test("the paged ride template rejects a missing page parameter", () => {
+    const client = new OrchidClient();
+    expect(() => client.buildUrl("/rides?page={page}&per_page={per_page}", { page: 1 })).toThrow(
+      "Missing query parameter: per_page"
+    );
+  });
+
+  test("the paged ride template keeps literal query values", () => {
+    const client = new OrchidClient();
+    const url = client.buildUrl("/rides?page={page}&per_page={per_page}&sort=desc", {
+      page: 2,
+      per_page: 5,
+    });
+    expect(url.searchParams.get("sort")).toBe("desc");
+    expect(url.searchParams.get("page")).toBe("2");
+  });
+
+  test("extra query values skip empty, null and undefined entries", () => {
+    const client = new OrchidClient();
+    const url = client.buildUrl("/products", {}, { q: "ride", empty: "", nothing: null, missing: undefined });
+    expect([...url.searchParams.keys()]).toEqual(["q"]);
+  });
+
+  test("operation ids are unique, derived from the route table", () => {
+    const ids = SDK_ENDPOINTS.map((endpoint) => endpoint.operationId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain("get_rides_id_cancel");
+    expect(ids.every((id) => /^[a-z0-9_]+$/.test(id))).toBe(true);
+  });
+});
+
+describe("error responses", () => {
+  test("a 422 keeps the redacted validation body", async () => {
+    const { fetch } = mockFetch(() =>
+      json({ code: 422, message: "invalid", errors: { email: ["is invalid"] } }, 422)
+    );
+    const client = new OrchidClient({ fetch, maxRetries: 2 });
+    const error = await client.createAccount({ email: "bad" }).catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(422);
+      expect(error.message).toBe("HTTP 422 for POST /accounts");
+      expect(error.body).toEqual({ code: 422, message: "invalid", errors: { email: ["is invalid"] } });
+    }
+  });
+
+  test("a 500 without a JSON body surfaces the status text", async () => {
+    const { fetch } = mockFetch(() => new Response("gateway down", { status: 500 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const error = await client.updateSettings({ language: "fr" }).catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.body).toBe("gateway down");
+    }
+  });
+
+  test("an empty error body is reported as undefined", async () => {
+    const { fetch } = mockFetch(() => new Response("", { status: 404 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const error = await client.getCreditCard(8).catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(404);
+      expect(error.body).toBeUndefined();
+    }
+  });
+});
