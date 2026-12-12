@@ -111,10 +111,13 @@ function errorResult(error: unknown): McpToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
-function splitParams(
-  endpoint: EndpointSpec,
-  parsed: Record<string, unknown>
-): CallParams {
+/**
+ * Splits validated tool input into path, query and multipart buckets.
+ *
+ * Empty buckets are omitted: an empty `FormData` body on a GET request is
+ * rejected by fetch, so a tool with no file fields must send no body at all.
+ */
+function splitParams(endpoint: EndpointSpec, parsed: Record<string, unknown>): CallParams {
   const path: Record<string, string> = {};
   const query: Record<string, ParamValue> = {};
   const form: Record<string, string | Blob> = {};
@@ -140,7 +143,14 @@ function splitParams(
       form[field] = value;
     }
   }
-  return { path, query, form };
+  const params: { path: Record<string, string>; query: Record<string, ParamValue>; form?: Record<string, string | Blob> } = {
+    path,
+    query,
+  };
+  if (Object.keys(form).length > 0) {
+    params.form = form;
+  }
+  return params;
 }
 
 function makeTool(client: AemClient, endpoint: EndpointSpec): McpTool {

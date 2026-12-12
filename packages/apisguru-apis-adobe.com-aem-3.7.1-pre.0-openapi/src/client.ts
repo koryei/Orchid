@@ -2,9 +2,13 @@
  * Zero-dependency TypeScript SDK for the Adobe Experience Manager (AEM) API
  * (`apisguru-apis-adobe.com-aem-3.7.1-pre.0-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData` and
- * `AbortController`. Covers 100% of the operations of the OpenAPI document.
+ * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData`,
+ * `AbortController` and `btoa`. Covers 100% of the operations of the
+ * OpenAPI document.
  */
+
+import { isRetryableStatus, retryDelay, sleep } from "./retry";
+import { SingleFlightTokenProvider } from "./oauth";
 
 /** A value accepted by a query-string parameter. */
 export type ParamValue = string | number | boolean | readonly (string | number)[] | null | undefined;
@@ -65,6 +69,8 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /** OAuth token provider; when set, a `Bearer` header replaces basic auth. */
+  readonly oauth?: SingleFlightTokenProvider;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -749,7 +755,6 @@ export function responseKindOf(path: string): ResponseKind {
   return "text";
 }
 
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const DEFAULT_BASE_URL = "http://localhost:4502";
 
@@ -758,12 +763,6 @@ function sanitizeHeaderValue(value: string): string {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
 
 function fillPath(template: string, values: Readonly<Record<string, string>> | undefined): string {
@@ -825,6 +824,7 @@ export class AemClient {
   /** Host root used to resolve every request URL. */
   readonly baseUrl: string;
   private readonly authorization: string | null;
+  private readonly oauth: SingleFlightTokenProvider | null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -837,6 +837,7 @@ export class AemClient {
       options.username !== undefined
         ? `Basic ${btoa(`${options.username}:${options.password ?? ""}`)}`
         : null;
+    this.oauth = options.oauth ?? null;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -863,11 +864,20 @@ export class AemClient {
     return url;
   }
 
-  /** Execute one operation and decode its body according to `kind`. */
+  /**
+   * Execute one operation and decode its body according to `kind`.
+   *
+   * Retries 429/502/503/504 and transport failures with bounded backoff. A
+   * caller-supplied abort stops the loop immediately; a per-attempt timeout
+   * is retried like any other transport failure.
+   */
   async call<T>(request: Request_, kind: ResponseKind = responseKindOf(request.path)): Promise<T> {
     const url = this.buildUrl(request.path, request.params?.path, request.params?.query);
     const form = request.params?.form;
     const signal = request.params?.signal;
+    if (signal?.aborted) {
+      throw new Error("Request aborted before it was sent");
+    }
 
     let body: FormData | undefined;
     if (form) {
@@ -891,7 +901,9 @@ export class AemClient {
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
-        if (this.authorization !== null) {
+        if (this.oauth !== null) {
+          headers.set("Authorization", sanitizeHeaderValue(await this.oauth.authorizationHeader()));
+        } else if (this.authorization !== null) {
           headers.set("Authorization", sanitizeHeaderValue(this.authorization));
         }
         headers.set("Accept", kind === "json" ? "application/json" : "*/*");
@@ -907,8 +919,8 @@ export class AemClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (isRetryableStatus(response.status) && attempt < this.maxRetries) {
+          await sleep(retryDelay(attempt, this.baseDelayMs, response.headers.get("Retry-After")));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${request.method} ${request.path}`, response.status, parsed);
@@ -917,6 +929,9 @@ export class AemClient {
           throw error;
         }
         lastError = error;
+        if (signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -932,14 +947,6 @@ export class AemClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${request.method} ${request.path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
