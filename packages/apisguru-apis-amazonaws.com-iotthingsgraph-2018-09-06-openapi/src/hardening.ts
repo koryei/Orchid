@@ -17,22 +17,33 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const ENCODED_PATH_TRICK = /%(?:2e|2f|5c|00)/i;
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const FOREIGN = "foreign origin";
+
+/** Defines an own enumerable property, bypassing any inherited setter. */
+function put(out: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(out, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
 
 function decodeStrict(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    throw new Error("Refusing malformed percent-encoding");
+    throw new Error("malformed percent-encoding");
   }
 }
 
 /** Rejects a header name or value carrying CRLF or other control characters. */
 export function assertHeaderSafe(name: string, value: string): void {
   if (!HEADER_NAME.test(name) || DANGEROUS_KEYS.has(name)) {
-    throw new Error("Refusing unsafe header name");
+    throw new Error("unsafe header name");
   }
   if (CONTROL_CHARS.test(value)) {
-    throw new Error(`Refusing header ${name} with control characters`);
+    throw new Error(`control characters in ${name}`);
   }
 }
 
@@ -41,12 +52,7 @@ export function sanitizeHeaders(headers: Record<string, string>): Record<string,
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
     assertHeaderSafe(name, value);
-    Object.defineProperty(out, name, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    put(out, name, value);
   }
   return out;
 }
@@ -58,20 +64,20 @@ export function sanitizeHeaders(headers: Record<string, string>): Record<string,
  */
 export function assertSafeQueryValue(name: string, value: string): string {
   if (CONTROL_CHARS.test(value)) {
-    throw new Error(`Refusing control characters in query parameter ${name}`);
+    throw new Error(`control characters in ${name}`);
   }
   if (value.includes("\\")) {
-    throw new Error(`Refusing backslashes in query parameter ${name}`);
+    throw new Error(`backslash in ${name}`);
   }
   if (ENCODED_PATH_TRICK.test(value)) {
-    throw new Error(`Refusing encoded path separators in query parameter ${name}`);
+    throw new Error(`encoded separator in ${name}`);
   }
   const decoded = decodeStrict(value);
   if (decoded.split("/").includes("..")) {
-    throw new Error(`Refusing path traversal in query parameter ${name}`);
+    throw new Error(`traversal in ${name}`);
   }
   if (DANGEROUS_KEYS.has(decoded)) {
-    throw new Error(`Refusing unsafe key in query parameter ${name}`);
+    throw new Error(`unsafe key in ${name}`);
   }
   return value;
 }
@@ -82,17 +88,17 @@ export function assertSafeQueryValue(name: string, value: string): string {
  */
 export function assertSafePathParam(name: string, value: string): string {
   if (CONTROL_CHARS.test(value) || value.includes("\\")) {
-    throw new Error(`Refusing unsafe characters in path parameter ${name}`);
+    throw new Error(`unsafe characters in ${name}`);
   }
   if (ENCODED_PATH_TRICK.test(value) || value.includes("/")) {
-    throw new Error(`Refusing path separators in path parameter ${name}`);
+    throw new Error(`separator in ${name}`);
   }
   const decoded = decodeStrict(value);
   if (decoded === "." || decoded === ".." || decoded.includes("/") || decoded.includes("\\")) {
-    throw new Error(`Refusing path traversal in path parameter ${name}`);
+    throw new Error(`traversal in ${name}`);
   }
   if (DANGEROUS_KEYS.has(decoded)) {
-    throw new Error(`Refusing unsafe key in path parameter ${name}`);
+    throw new Error(`unsafe key in ${name}`);
   }
   return value;
 }
@@ -102,9 +108,8 @@ export function assertSafePathParam(name: string, value: string): string {
  * protocol-relative paths, absolute URLs, backslashes and control characters.
  */
 export function assertSafeRelativePath(path: string): void {
-  const foreign = "Refusing to send a request to a foreign origin";
   if (CONTROL_CHARS.test(path)) {
-    throw new Error(foreign);
+    throw new Error(FOREIGN);
   }
   const decoded = decodeStrict(path);
   if (
@@ -113,7 +118,7 @@ export function assertSafeRelativePath(path: string): void {
     decoded.startsWith("//") ||
     SCHEME.test(decoded)
   ) {
-    throw new Error(foreign);
+    throw new Error(FOREIGN);
   }
 }
 
@@ -123,22 +128,21 @@ export function assertSafeRelativePath(path: string): void {
  */
 export function normalizeBaseUrl(raw: string): string {
   if (CONTROL_CHARS.test(raw)) {
-    throw new Error("Refusing base URL with control characters");
+    throw new Error("control characters in base url");
   }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("Refusing invalid base URL");
+    throw new Error("invalid base url");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("Refusing non-HTTP base URL");
+    throw new Error("non-HTTP base url");
   }
   if (url.username !== "" || url.password !== "") {
-    throw new Error("Refusing base URL with embedded credentials");
+    throw new Error("embedded credentials in base url");
   }
-  const path = url.pathname.replace(/\/+$/, "");
-  return `${url.origin}${path}`;
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
 /**
@@ -147,7 +151,7 @@ export function normalizeBaseUrl(raw: string): string {
  */
 export function sanitizeJsonValue(value: unknown, depth = 0): unknown {
   if (depth > MAX_JSON_DEPTH) {
-    throw new Error("Refusing deeply nested payload");
+    throw new Error("deeply nested payload");
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -159,14 +163,9 @@ export function sanitizeJsonValue(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(source)) {
     if (DANGEROUS_KEYS.has(key)) {
-      throw new Error(`Refusing unsafe object key: ${key}`);
+      throw new Error(`unsafe object key: ${key}`);
     }
-    Object.defineProperty(out, key, {
-      value: sanitizeJsonValue(source[key], depth + 1),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    put(out, key, sanitizeJsonValue(source[key], depth + 1));
   }
   return out;
 }
@@ -192,15 +191,15 @@ export function assertInputBudget(input: unknown, budget: InputBudget = {}): voi
   const walk = (value: unknown, depth: number): void => {
     nodes += 1;
     if (nodes > maxNodes) {
-      throw new Error("Refusing oversized input");
+      throw new Error("oversized input");
     }
     if (depth > maxDepth) {
-      throw new Error("Refusing deeply nested input");
+      throw new Error("deeply nested input");
     }
     if (typeof value === "string") {
       stringLength += value.length;
       if (stringLength > maxStringLength) {
-        throw new Error("Refusing oversized string input");
+        throw new Error("oversized string input");
       }
       return;
     }
@@ -224,10 +223,9 @@ export function assertInputBudget(input: unknown, budget: InputBudget = {}): voi
 export function redactSecrets(message: string, secrets: readonly string[]): string {
   let out = message;
   for (const secret of secrets) {
-    if (secret.length < 4) {
-      continue;
+    if (secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
     }
-    out = out.split(secret).join("[REDACTED]");
   }
   return out;
 }
