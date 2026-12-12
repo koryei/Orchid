@@ -3,6 +3,7 @@ export {
   NetworkSecurityClient,
   SDK_ENDPOINTS,
   createClient,
+  parseRetryAfter,
   redactSecrets,
 } from "./client";
 export type {
