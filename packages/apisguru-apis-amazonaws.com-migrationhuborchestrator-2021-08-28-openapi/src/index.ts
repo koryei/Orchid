@@ -1,98 +1,47 @@
+/**
+ * Public surface of the AWS Migration Hub Orchestrator SDK and MCP server.
+ *
+ * Shared guards, transport and token handling live in @factory/core; this
+ * module re-exports them so consumers have one import site.
+ */
 export {
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
   MigrationHubOrchestratorApiError,
   MigrationHubOrchestratorClient,
-  SDK_ENDPOINTS,
+  SERVICE_TARGET_PREFIX,
   createClient,
 } from "./client";
 
-export {
-  appendQuery,
-  assertNoControlChars,
-  assertSafeOrigin,
-  resolveSameOrigin,
-  stripFragment,
-} from "./url";
+export { ROUTES, SDK_ENDPOINTS, humanize, methodName } from "./routes";
 
-export type { QueryValue } from "./url";
-
-export { assertSafeHeader, assertSafeHeaderName, assertSafeHeaderValue } from "./headers";
-
-export {
-  DEFAULT_MAX_BYTES,
-  DEFAULT_MAX_DEPTH,
-  DEFAULT_MAX_NODES,
-  DEFAULT_MAX_STRING,
-  assertBoundedPayload,
-  isDangerousKey,
-  sanitizeJsonValue,
-} from "./guard";
-
-export type { PayloadLimits } from "./guard";
-
-export { MAX_RESPONSE_CHARS, parseJsonSafely } from "./parse";
-
-export { REDACTED, redactMessage, toRedactedError } from "./redact";
-
-export { SingleFlightTokenProvider } from "./auth";
-
-export type { TokenSource } from "./auth";
+export type { OperationId, Route, SdkEndpoint } from "./routes";
 
 export type {
   CreateWorkflowRequest,
-  CreateWorkflowResponse,
   CreateWorkflowStepGroupRequest,
-  CreateWorkflowStepGroupResponse,
   CreateWorkflowStepRequest,
-  CreateWorkflowStepResponse,
   DataType,
-  DeleteWorkflowResponse,
   EmptyResponse,
-  EndpointSpec,
   EntityId,
-  GetTemplateResponse,
-  GetTemplateStepGroupResponse,
-  GetTemplateStepResponse,
-  GetWorkflowResponse,
-  GetWorkflowStepGroupResponse,
-  GetWorkflowStepResponse,
-  JsonObject,
-  ListPluginsResponse,
-  ListTagsForResourceResponse,
-  ListTemplateStepGroupsResponse,
-  ListTemplateStepsResponse,
   ListTemplatesQuery,
-  ListTemplatesResponse,
-  ListWorkflowStepGroupsResponse,
-  ListWorkflowStepsResponse,
   ListWorkflowsQuery,
-  ListWorkflowsResponse,
   MaxResults,
-  MigrationHubOrchestratorClientConfig,
   MigrationWorkflowStatusEnum,
-  MigrationWorkflowSummary,
   NextToken,
+  OperationResponse,
   Owner,
   PaginatedQuery,
   PlatformCommand,
   PlatformScriptKey,
   PluginHealth,
-  PluginSummary,
-  RequestOptions,
   ResourceArn,
-  RetryWorkflowStepResponse,
   RunEnvironment,
-  SdkEndpoint,
-  StartWorkflowResponse,
   StepActionType,
-  StepAutomationConfiguration,
   StepGroupStatus,
   StepInput,
   StepInputParameters,
-  StepOutput,
   StepStatus,
-  StopWorkflowResponse,
   StringList,
   StringMap,
   StringValue,
@@ -100,26 +49,53 @@ export type {
   TagResourceRequest,
   TagValue,
   TargetType,
-  TemplateInput,
   TemplateStatus,
-  TemplateStepGroupSummary,
-  TemplateStepSummary,
-  TemplateSummary,
   Timestamp,
   Tool,
   UntagResourceQuery,
   UpdateWorkflowRequest,
-  UpdateWorkflowResponse,
   UpdateWorkflowStepGroupRequest,
-  UpdateWorkflowStepGroupResponse,
   UpdateWorkflowStepRequest,
-  UpdateWorkflowStepResponse,
   WorkflowStepAutomationConfiguration,
-  WorkflowStepGroupSummary,
   WorkflowStepOutput,
-  WorkflowStepSummary,
-} from "./client";
+} from "./types";
+
+export type {
+  ClientConfig,
+  EndpointSpec,
+  JsonObject,
+  RequestOptions,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi/transport";
+
+export {
+  REDACTED,
+  appendQuery,
+  assertBoundedPayload,
+  assertNoControlChars,
+  assertSafeHeader,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeOrigin,
+  isDangerousKey,
+  parseJsonSafely,
+  redactMessage,
+  resolveSameOrigin,
+  sanitizeJsonValue,
+  stripFragment,
+  toRedactedError,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi/guards";
+
+export type {
+  PayloadLimits,
+  QueryValue,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi/guards";
+
+export {
+  SingleFlightTokenProvider,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi/auth";
+
+export type { TokenSource } from "@factory/core/kits/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi/auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
-export type { McpTool, McpToolContext } from "./mcp";
+export type { McpTool } from "./mcp";
