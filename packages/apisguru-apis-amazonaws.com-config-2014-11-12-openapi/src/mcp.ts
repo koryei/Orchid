@@ -12,56 +12,26 @@ import {
   type JsonObject,
   type OperationId,
 } from "./client";
-
-/** Field names that would pollute the prototype chain if forwarded blindly. */
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-/** Matches CR or LF anywhere in a header-bound value. */
-const CRLF = /[\r\n]/;
-
-/** Deepest nesting level inspected by the input guard. */
-const MAX_DEPTH = 32;
+import { assertSafePayload } from "./guard";
 
 interface Issue {
   path: Array<string | number>;
   message: string;
 }
 
-/** Recursively collects unsafe keys and header-injection sequences. */
-function scan(value: unknown, path: Array<string | number>, depth: number, issues: Issue[]): void {
-  if (depth > MAX_DEPTH) {
-    issues.push({ path, message: "payload is nested too deeply" });
-    return;
-  }
-  if (typeof value === "string") {
-    if (CRLF.test(value)) {
-      issues.push({ path, message: "string must not contain CR or LF characters" });
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((entry, index) => scan(entry, [...path, index], depth + 1, issues));
-    return;
-  }
-  if (value === null || typeof value !== "object") {
-    return;
-  }
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (FORBIDDEN_KEYS.has(key)) {
-      issues.push({ path: [...path, key], message: `unsafe key "${key}" is not allowed` });
-      continue;
-    }
-    scan((value as Record<string, unknown>)[key], [...path, key], depth + 1, issues);
-  }
+/** Turns a thrown validation error into a structured Zod issue. */
+function toIssue(error: unknown): Issue {
+  return { path: [], message: error instanceof Error ? error.message : "unsafe request payload" };
 }
 
 /**
  * Builds the strict input schema of one tool.
  *
  * AWS Config request payloads are deeply nested documents that vary per
- * operation, so the schema validates the envelope (a JSON object), rejects
- * prototype-pollution keys and header-injection sequences anywhere in the
- * payload, and normalises the result to a plain JSON object.
+ * operation, so the schema validates the envelope (a JSON object) and then
+ * applies the shared guard: prototype-pollution keys, CR/LF sequences,
+ * over-deep nesting, oversized payloads and oversized strings are all refused
+ * before a handler can touch the network.
  */
 function requestSchema(operationId: string): z.ZodTypeAny {
   return z
@@ -74,9 +44,10 @@ function requestSchema(operationId: string): z.ZodTypeAny {
         });
         return;
       }
-      const issues: Issue[] = [];
-      scan(value, [], 0, issues);
-      for (const issue of issues) {
+      try {
+        assertSafePayload(value, { rejectLineBreaks: true });
+      } catch (error) {
+        const issue = toIssue(error);
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: issue.message,

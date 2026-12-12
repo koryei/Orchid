@@ -7,6 +7,7 @@
  * operation and a JSON body.
  */
 import { resolveSameOrigin } from "./http";
+import { assertHeader, assertSafePayload, redactSecrets } from "./guard";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -44,7 +45,7 @@ export class ConfigApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ConfigApiError";
     this.status = status;
     this.body = body;
@@ -246,7 +247,9 @@ const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
 /**
  * Appends query parameters before the `#fragment` of `path` so pagination
  * parameters stay on the wire without disturbing the operation selector.
- * `undefined` and empty values are dropped.
+ * `undefined` and empty values are dropped, and every value is percent-encoded
+ * by `URLSearchParams`, so a CR/LF in a token can never become a header or a
+ * second request line.
  */
 export function appendQuery(
   path: string,
@@ -277,7 +280,7 @@ function queryFromBody(operationId: string, body: JsonObject | undefined): Recor
     return out;
   }
   for (const name of names) {
-    const value = body[name];
+    const value = Object.prototype.hasOwnProperty.call(body, name) ? body[name] : undefined;
     if (typeof value === "string" || typeof value === "number") {
       out[name] = String(value);
     }
@@ -321,6 +324,16 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Copies a header bag after refusing any name or value that could inject a header. */
+function safeHeaders(source: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(source ?? {})) {
+    assertHeader(name, value);
+    out[name] = value;
+  }
+  return out;
+}
+
 /**
  * Client for AWS Config.
  *
@@ -341,7 +354,7 @@ export class ConfigClient {
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...safeHeaders(config.headers),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -359,12 +372,20 @@ export class ConfigClient {
     return operationPath(operationId);
   }
 
-  /** Performs one AWS JSON 1.1 operation with retries, timeout and abort support. */
+  /**
+   * Performs one AWS JSON 1.1 operation with retries, timeout and abort support.
+   *
+   * The payload is validated before it is serialised and every header is
+   * validated before it is sent, so a hostile body or header is refused without
+   * ever reaching the network.
+   */
   async invoke(
     operationId: OperationId,
     body: JsonObject | undefined,
     options?: RequestOptions
   ): Promise<ConfigResponse> {
+    assertSafePayload(body);
+    const extraHeaders = safeHeaders(options?.headers);
     const path = appendQuery(operationPath(operationId), queryFromBody(operationId, body));
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -384,7 +405,7 @@ export class ConfigClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
