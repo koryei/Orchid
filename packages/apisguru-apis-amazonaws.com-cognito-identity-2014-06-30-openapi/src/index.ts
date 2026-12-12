@@ -3,7 +3,6 @@ export {
   CognitoIdentityClient,
   SDK_ENDPOINTS,
   createClient,
-  sanitizeHeaderValue,
   type ClientOptions,
   type CognitoIdentityProvider,
   type CreateIdentityPoolInput,
@@ -64,6 +63,7 @@ export {
   isPrivateHost,
   redactSecret,
   sanitizeHeaderName,
+  sanitizeHeaderValue,
   sanitizePayload,
   type InputStats,
 } from "./guard";
