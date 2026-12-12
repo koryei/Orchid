@@ -1,11 +1,13 @@
 export {
   AbortError,
   ApiError,
+  DEFAULT_REGION,
   SDK_ENDPOINTS,
   TimeoutError,
   WisdomClient,
   createClient,
   parseRetryAfter,
+  queryNames,
   type AppIntegrationsConfiguration,
   type AssociationType,
   type Assistant,
@@ -35,6 +37,8 @@ export {
   type SessionSummary,
   type SourceConfiguration,
   type Tags,
+  type WisdomMethods,
+  type WisdomResponse,
 } from "./client";
 
 export {
@@ -42,6 +46,7 @@ export {
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  operationSchema,
   type McpServer,
   type McpTextContent,
   type McpTool,
