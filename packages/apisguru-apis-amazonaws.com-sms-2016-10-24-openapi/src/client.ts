@@ -1011,3 +1011,27 @@ guardedTransport.request = async function guardedRequest(
     throw redactError(error);
   }
 };
+
+/**
+ * Abort guard installed over the hardened transport.
+ *
+ * A caller signal that is already aborted must fail fast. Without this guard
+ * the request would still be sent once per retry attempt, because a listener
+ * added to an already-aborted signal never fires and the transport only reacts
+ * to the `abort` event.
+ */
+const guardedRequestFn = guardedTransport.request;
+
+guardedTransport.request = async function abortAwareRequest(
+  this: SmsClient,
+  operationId: string,
+  body?: unknown,
+  options?: RequestOptions,
+  query?: Record<string, QueryValue>
+): Promise<unknown> {
+  const external = options?.signal ?? (this as unknown as { signal?: AbortSignal }).signal;
+  if (external?.aborted === true) {
+    throw new DOMException("The operation was aborted", "AbortError");
+  }
+  return guardedRequestFn.call(this, operationId, body, options, query);
+};

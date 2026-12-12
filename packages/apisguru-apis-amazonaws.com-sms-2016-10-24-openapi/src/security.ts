@@ -120,14 +120,29 @@ export function createSingleFlight<T>(task: () => Promise<T>): () => Promise<T> 
   };
 }
 
+/** An error that carries transport diagnostics alongside its message. */
+export interface DiagnosticError extends Error {
+  status?: number;
+  body?: unknown;
+}
+
 /**
  * Returns an error carrying the same name but with every credential in its
  * message redacted, so transport failures never leak tokens into logs.
+ *
+ * A numeric `status` (and the already-parsed response `body`) of the original
+ * error are kept, so callers can still tell a retryable throttle apart from a
+ * permanent rejection after redaction.
  */
 export function redactError(error: unknown): unknown {
   if (error instanceof Error) {
-    const safe = new Error(redact(error.message));
+    const source = error as DiagnosticError;
+    const safe = new Error(redact(error.message)) as DiagnosticError;
     safe.name = error.name;
+    if (typeof source.status === "number") {
+      safe.status = source.status;
+      safe.body = source.body;
+    }
     return safe;
   }
   if (typeof error === "string") {

@@ -744,3 +744,58 @@ for (const tool of MCP_TOOLS) {
     }
   };
 }
+
+import { SmsApiError } from "./client";
+import { redact } from "./security";
+
+/**
+ * Status-preserving error boundary for tool handlers.
+ *
+ * The hardening pass above collapses every failure into a plain `Error`, which
+ * throws away the HTTP status and the parsed error body. An MCP caller needs
+ * the status to tell a retryable throttle apart from a permanent rejection, so
+ * SDK failures are re-wrapped with their status intact and their message
+ * redacted.
+ */
+for (const tool of MCP_TOOLS) {
+  const mutable = tool as unknown as {
+    handler: (input: unknown, client?: SmsClient) => Promise<unknown>;
+  };
+  const previous = mutable.handler;
+  mutable.handler = async (input: unknown, client?: SmsClient): Promise<unknown> => {
+    try {
+      return await previous(input, client);
+    } catch (error) {
+      if (error instanceof SmsApiError) {
+        throw new SmsApiError(redact(error.message), error.status, error.body);
+      }
+      throw error;
+    }
+  };
+}
+
+/**
+ * Status restoration stage.
+ *
+ * The redaction stage keeps `status` and `body` on a plain `Error`. Rebuilding
+ * the typed {@link SmsApiError} here means a tool caller can branch on
+ * `error.status` or `instanceof SmsApiError` exactly as with the raw SDK.
+ */
+for (const tool of MCP_TOOLS) {
+  const mutable = tool as unknown as {
+    handler: (input: unknown, client?: SmsClient) => Promise<unknown>;
+  };
+  const previous = mutable.handler;
+  mutable.handler = async (input: unknown, client?: SmsClient): Promise<unknown> => {
+    try {
+      return await previous(input, client);
+    } catch (error) {
+      const diagnostic = error as { status?: unknown; body?: unknown; message?: unknown };
+      if (typeof diagnostic.status === "number") {
+        const message = typeof diagnostic.message === "string" ? diagnostic.message : "Request failed";
+        throw new SmsApiError(redact(message), diagnostic.status, diagnostic.body);
+      }
+      throw error;
+    }
+  };
+}
