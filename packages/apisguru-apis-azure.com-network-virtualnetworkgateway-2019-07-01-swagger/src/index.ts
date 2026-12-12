@@ -54,6 +54,8 @@ export {
   type VpnPacketCaptureStopParameters,
 } from "./client";
 
+export { ARM } from "./client";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
