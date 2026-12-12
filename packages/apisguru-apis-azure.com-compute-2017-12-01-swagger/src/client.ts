@@ -500,7 +500,7 @@ export interface CallParams {
   signal?: AbortSignal;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/** Error thrown for non-2xx responses, malformed payloads or rejected input. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -522,7 +522,18 @@ export interface Page<T> {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-12-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const REDIRECT_STATUS = new Set<number>([301, 302, 303, 307, 308]);
 const PATH_PLACEHOLDER = /\{(\w+)\}/g;
+const MAX_NESTING_DEPTH = 64;
+const MAX_QUERY_KEY_LENGTH = 256;
+const MAX_QUERY_VALUE_LENGTH = 8192;
+const MAX_PATH_VALUE_LENGTH = 1024;
+const POLLUTED_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const UNSAFE_PATH_VALUE = /[\/\\\u0000-\u001f\u007f]/;
+const INLINE_CREDENTIAL = /([a-z][a-z0-9+.-]*:\/\/)[^/?#\s@]+@/gi;
+const BEARER_VALUE = /\b(bearer)\s+[A-Za-z0-9._~+/-]+=*/gi;
+const SECRET_QUERY = /([?&](?:sig|code|access_token|refresh_token|id_token|token|key|api[-_]?key|password|secret)=)[^&#]*/gi;
+const SENSITIVE_KEY = /token|secret|password|authorization|cookie|credential/i;
 
 /** Path parameter names used by a path template, in order of appearance. */
 export function pathParameterNames(template: string): string[] {
@@ -563,19 +574,142 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function assertPathValue(name: string, value: string): string {
+  if (value.length > MAX_PATH_VALUE_LENGTH) {
+    throw new Error(`Invalid path parameter "${name}": value is too long`);
+  }
+  const decoded = decodeOnce(value);
+  const segments = decoded.split(/[\/\\]/);
+  const traversal = segments.some((part) => part === ".." || part === ".");
+  if (UNSAFE_PATH_VALUE.test(value) || UNSAFE_PATH_VALUE.test(decoded) || traversal) {
+    throw new Error(`Invalid path parameter "${name}": traversal or control characters are not allowed`);
+  }
+  return value;
+}
+
 function fillPath(template: string, values: Record<string, string | number>): string {
   const filled = template.replace(PATH_PLACEHOLDER, (match: string, name: string): string => {
     const value = values[name];
     if (value === undefined) {
       return match;
     }
-    return encodeURIComponent(String(value));
+    const raw = assertPathValue(name, String(value));
+    return encodeURIComponent(raw);
   });
   const missing = pathParameterNames(filled);
   if (missing.length > 0) {
     throw new Error(`Missing path parameter(s): ${missing.join(", ")}`);
   }
   return filled;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertSafeKeys(value: unknown, depth = 0): void {
+  if (depth > MAX_NESTING_DEPTH) {
+    throw new Error("Input exceeds the maximum nesting depth");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeKeys(item, depth + 1);
+    }
+    return;
+  }
+  if (!isRecord(value)) {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (POLLUTED_KEYS.has(key)) {
+      throw new Error(`Unsafe property name rejected: ${key}`);
+    }
+    assertSafeKeys(value[key], depth + 1);
+  }
+}
+
+function deepFreeze<T>(value: T, seen = new Set<object>()): T {
+  if (typeof value !== "object" || value === null || seen.has(value)) {
+    return value;
+  }
+  seen.add(value);
+  for (const nested of Object.values(value)) {
+    deepFreeze(nested, seen);
+  }
+  return Object.freeze(value);
+}
+
+function serializeBody(body: unknown): string {
+  assertSafeKeys(body);
+  const payload = JSON.stringify(body);
+  if (payload === undefined) {
+    throw new Error("Request body is not JSON-serialisable");
+  }
+  return payload;
+}
+
+function sanitizeQuery(query: Record<string, QueryValue>): [string, string][] {
+  const entries: [string, string][] = [];
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    if (POLLUTED_KEYS.has(key)) {
+      throw new Error(`Unsafe query parameter name rejected: ${key}`);
+    }
+    if (key.length === 0 || key.length > MAX_QUERY_KEY_LENGTH || /[\u0000-\u001f\u007f]/.test(key)) {
+      throw new Error("Invalid query parameter name");
+    }
+    const text = String(value);
+    if (text.length > MAX_QUERY_VALUE_LENGTH) {
+      throw new Error(`Query parameter "${key}" exceeds the maximum length`);
+    }
+    entries.push([key, text]);
+  }
+  return entries;
+}
+
+function redact(text: string): string {
+  return text
+    .replace(INLINE_CREDENTIAL, "$1[redacted]@")
+    .replace(BEARER_VALUE, "$1 [redacted]")
+    .replace(SECRET_QUERY, "$1[redacted]");
+}
+
+function errorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return redact(raw);
+}
+
+function scrubBody(body: unknown): unknown {
+  if (typeof body === "string") {
+    return redact(body);
+  }
+  if (Array.isArray(body)) {
+    return body.map((item) => scrubBody(item));
+  }
+  if (!isRecord(body)) {
+    return body;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    out[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : scrubBody(value);
+  }
+  return out;
+}
+
+function assertSameOrigin(url: URL, origin: string): void {
+  if (url.origin !== origin) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
 }
 
 /**
@@ -595,17 +729,19 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly origin: string;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.subscriptionId = options.subscriptionId;
     this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.headers = deepFreeze({ ...(options.headers ?? {}) });
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.origin = new URL(this.baseUrl).origin;
   }
 
   /** Operations implemented by this client, optionally filtered by HTTP method. */
@@ -621,7 +757,7 @@ export class OrchidClient {
   endpoint(operationId: OperationId): EndpointSpec {
     const found = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
     if (!found) {
-      throw new Error(`Unknown operationId: ${operationId}`);
+      throw new Error(`Unknown operationId: ${String(operationId)}`);
     }
     return found;
   }
@@ -638,17 +774,12 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSameOrigin(url, this.origin);
     if (url.searchParams.get("api-version") === null) {
       url.searchParams.set("api-version", this.apiVersion);
     }
-    for (const [key, value] of Object.entries(params.query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    for (const [key, value] of sanitizeQuery(params.query ?? {})) {
+      url.searchParams.set(key, value);
     }
     return url;
   }
@@ -685,6 +816,10 @@ export class OrchidClient {
 
   private async fetchAbsolute<T>(href: string): Promise<T> {
     const url = new URL(href);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    assertSameOrigin(url, this.origin);
     return this.send<T>("GET", url, undefined, undefined);
   }
 
@@ -693,8 +828,23 @@ export class OrchidClient {
     return this.send<T>(method, url, params.body, params.signal);
   }
 
+  private authHeaders(payload: string | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+    }
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
   private async send<T>(method: string, url: URL, body: unknown, signal?: AbortSignal): Promise<T> {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serializeBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -703,21 +853,9 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-
         const response = await this.fetchFn(url, {
           method,
-          headers,
+          headers: this.authHeaders(payload),
           body: payload,
           signal: controller.signal,
         });
@@ -731,7 +869,12 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
+        const reason = REDIRECT_STATUS.has(response.status) ? " (redirect refused)" : "";
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${url.pathname}${reason}`,
+          response.status,
+          scrubBody(parsed)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -741,7 +884,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(errorMessage(error));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
@@ -749,7 +892,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(errorMessage(lastError));
     }
     throw new Error(`Request failed: ${method} ${url.pathname}`);
   }

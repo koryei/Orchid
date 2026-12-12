@@ -8,6 +8,7 @@ import {
   type EndpointSpec,
   type OperationId,
 } from "./client";
+import { CONTROL_CHARS, POLLUTED_KEYS, hasUnsafeStructure, isRecord, stripPollutedKeys } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,8 +44,43 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-compute-2017-12-01-swagger";
 const SERVER_VERSION = "2017-12-01";
+const MAX_PATH_PARAM_LENGTH = 256;
+const MAX_QUERY_KEY_LENGTH = 256;
+const MAX_QUERY_VALUE_LENGTH = 4096;
+const MAX_BODY_DEPTH = 32;
+const UNSAFE_PATH_SEGMENT = /[\/\\]/;
+const INLINE_CREDENTIAL = /([a-z][a-z0-9+.-]*:\/\/)[^/?#\s@]+@/gi;
+const BEARER_VALUE = /\b(bearer)\s+[A-Za-z0-9._~+/-]+=*/gi;
+const SECRET_QUERY = /([?&](?:sig|code|access_token|refresh_token|id_token|token|key|api[-_]?key|password|secret)=)[^&#]*/gi;
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const queryValueSchema = z.union([z.string().max(MAX_QUERY_VALUE_LENGTH), z.number().finite(), z.boolean()]);
+
+const querySchema = z
+  .record(z.string().min(1).max(MAX_QUERY_KEY_LENGTH), queryValueSchema)
+  .refine((record) => Object.keys(record).every((key) => !POLLUTED_KEYS.has(key) && !CONTROL_CHARS.test(key)), {
+    message: "Query parameter names must be plain and free of control characters",
+  })
+  .optional()
+  .describe("Query-string parameters such as $filter, $top or $expand");
+
+const pathParamSchema = z
+  .string()
+  .min(1)
+  .max(MAX_PATH_PARAM_LENGTH)
+  .refine((value) => !UNSAFE_PATH_SEGMENT.test(value) && !value.includes("..") && !CONTROL_CHARS.test(value), {
+    message: "Path parameter must not contain slashes, control characters or traversal sequences",
+  });
+
+const bodySchema = z
+  .unknown()
+  .refine((value) => value === undefined || isRecord(value), {
+    message: "Request body must be a JSON object",
+  })
+  .refine((value) => !hasUnsafeStructure(value, MAX_BODY_DEPTH), {
+    message: "Request body must not contain prototype-polluting keys or excessive nesting",
+  })
+  .optional()
+  .describe("JSON request body for the operation");
 
 function toolName(operationId: string): string {
   return operationId
@@ -54,25 +90,15 @@ function toolName(operationId: string): string {
 }
 
 function schemaFor(endpoint: EndpointSpec): z.ZodObject<z.ZodRawShape> {
-  const shape: z.ZodRawShape = {
-    query: z
-      .record(z.string(), queryValueSchema)
-      .optional()
-      .describe("Query-string parameters such as $filter, $top or $expand"),
-  };
-  const names = pathParameterNames(endpoint.path);
-  for (const name of names) {
-    const param =
+  const shape: z.ZodRawShape = { query: querySchema };
+  for (const name of pathParameterNames(endpoint.path)) {
+    shape[name] =
       name === "subscriptionId"
-        ? z.string().min(1).optional().describe("Azure subscription id; defaults to the client subscription")
-        : z.string().min(1).describe(`Path parameter {${name}}`);
-    shape[name] = param;
+        ? pathParamSchema.optional().describe("Azure subscription id; defaults to the client subscription")
+        : pathParamSchema.describe(`Path parameter {${name}}`);
   }
   if (endpoint.method === "PUT" || endpoint.method === "POST" || endpoint.method === "PATCH") {
-    shape.body = z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe("JSON request body for the operation");
+    shape.body = bodySchema;
   }
   return z.object(shape).strict();
 }
@@ -82,8 +108,16 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text: text ?? "null" }] };
 }
 
+function redact(text: string): string {
+  return text
+    .replace(INLINE_CREDENTIAL, "$1[redacted]@")
+    .replace(BEARER_VALUE, "$1 [redacted]")
+    .replace(SECRET_QUERY, "$1[redacted]");
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -101,7 +135,10 @@ function buildTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
     operationId: endpoint.operationId,
     inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      const parsed = inputSchema.safeParse(input ?? {});
+      if (hasUnsafeStructure(input, MAX_BODY_DEPTH)) {
+        return errorResult(new Error("Input contains prototype-polluting keys or excessive nesting"));
+      }
+      const parsed = inputSchema.safeParse(stripPollutedKeys(input ?? {}));
       if (!parsed.success) {
         return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
       }
@@ -115,9 +152,11 @@ function buildTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
       }
       const query: Record<string, string | number | boolean> = {};
       const rawQuery = values.query;
-      if (rawQuery && typeof rawQuery === "object") {
+      if (rawQuery && typeof rawQuery === "object" && !Array.isArray(rawQuery)) {
         for (const [key, value] of Object.entries(rawQuery as Record<string, string | number | boolean>)) {
-          query[key] = value;
+          if (!POLLUTED_KEYS.has(key)) {
+            query[key] = value;
+          }
         }
       }
       try {
@@ -155,7 +194,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(String(name))}` }], isError: true };
       }
       return tool.handler(input);
     },
