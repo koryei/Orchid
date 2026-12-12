@@ -296,3 +296,24 @@ export class ManagementServiceClient {
 export function createClient(config: ManagementServiceClientConfig = {}): ManagementServiceClient {
   return new ManagementServiceClient(config);
 }
+
+/** Returns the endpoint registered for an OpenAPI operationId, if any. */
+export function findEndpointByOperationId(operationId: string): EndpointSpec | undefined {
+  return SDK_ENDPOINTS.find((endpoint) => endpoint.operationId === operationId);
+}
+
+/**
+ * Dispatches an operation by its OpenAPI operationId, so callers can use the
+ * documented names instead of remembering each verb and path.
+ */
+export async function callOperation<T = unknown>(
+  client: ManagementServiceClient,
+  operationId: string,
+  options: CallOptions = {}
+): Promise<T> {
+  const endpoint = findEndpointByOperationId(operationId);
+  if (endpoint === undefined) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
+  return client.call<T>(endpoint.method, endpoint.path, options);
+}

@@ -4,8 +4,10 @@ import {
   ManagementApiError,
   ManagementServiceClient,
   SDK_ENDPOINTS,
+  callOperation,
   createClient,
   findEndpoint,
+  findEndpointByOperationId,
   type JsonObject,
 } from "../src/client";
 import { MCP_TOOLS, callTool, configureSharedClient, findTool, listTools } from "../src/mcp";
@@ -285,6 +287,61 @@ describe("MCP_TOOLS", () => {
       const res = await callTool("get-me", {});
       expect((res as JsonObject)["id"]).toBe("ME1");
       expect((server.calls[0] as RecordedCall).headers.get("X-API-Key")).toBe("shared-key");
+    } finally {
+      server.stop();
+    }
+  });
+});
+
+describe("operation dispatch", () => {
+  test("findEndpointByOperationId resolves documented operation names", () => {
+    expect(findEndpointByOperationId("get-me")?.path).toBe("/me");
+    expect(findEndpointByOperationId("post-merchants-merchantId-stores")?.method).toBe("POST");
+    expect(findEndpointByOperationId("no-such-operation")).toBeUndefined();
+  });
+
+  test("callOperation sends the request described by the operationId", async () => {
+    const server = startMockServer(() => ({ body: { id: "ME1", active: true } }));
+    try {
+      const client = new ManagementServiceClient({ baseUrl: server.baseUrl, apiKey: "op-key" });
+      const res = await callOperation<JsonObject>(client, "get-me");
+
+      expect(res["id"]).toBe("ME1");
+      const call = server.calls[0] as RecordedCall;
+      expect(call.method).toBe("GET");
+      expect(call.url).toBe(`${server.baseUrl}/me`);
+      expect(call.headers.get("X-API-Key")).toBe("op-key");
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("callOperation forwards path parameters and body", async () => {
+    const server = startMockServer(() => ({ body: { id: "STORE1" } }));
+    try {
+      const client = new ManagementServiceClient({ baseUrl: server.baseUrl });
+      await callOperation(client, "post-merchants-merchantId-stores", {
+        pathParams: { merchantId: "MERCHANT9" },
+        body: { reference: "Store-9" },
+      });
+
+      const call = server.calls[0] as RecordedCall;
+      expect(call.method).toBe("POST");
+      expect(call.url).toBe(`${server.baseUrl}/merchants/MERCHANT9/stores`);
+      expect(JSON.parse(call.body ?? "{}")).toEqual({ reference: "Store-9" });
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("callOperation rejects an unknown operationId without touching the network", async () => {
+    const server = startMockServer(() => ({ body: {} }));
+    try {
+      const client = new ManagementServiceClient({ baseUrl: server.baseUrl });
+      await expect(callOperation(client, "get-not-a-real-operation")).rejects.toThrow(
+        /Unknown operation/
+      );
+      expect(server.calls).toHaveLength(0);
     } finally {
       server.stop();
     }
