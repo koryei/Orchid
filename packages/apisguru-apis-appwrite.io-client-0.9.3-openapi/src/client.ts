@@ -110,6 +110,7 @@ export class AppwriteApiError extends Error {
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://appwrite.io/v1";
+const MAX_RETRY_AFTER_MS = 5_000;
 
 function rejectHeaderInjection(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -186,6 +187,33 @@ function parseBody(text: string): unknown {
   }
 }
 
+/**
+ * Parses a `Retry-After` header. Both forms of RFC 9110 are accepted: a
+ * non-negative number of seconds (fractions tolerated) and an HTTP-date.
+ * The result is clamped to `[0, MAX_RETRY_AFTER_MS]`.
+ */
+export function parseRetryAfter(header: string | null, now: number = Date.now()): number | undefined {
+  if (header === null) {
+    return undefined;
+  }
+  const value = header.trim();
+  if (value.length === 0) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(value)) {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds)) {
+      return undefined;
+    }
+    return Math.min(Math.max(seconds, 0) * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) {
+    return undefined;
+  }
+  return Math.min(Math.max(timestamp - now, 0), MAX_RETRY_AFTER_MS);
+}
+
 function isRetryable(err: unknown): boolean {
   if (err instanceof AppwriteApiError) {
     return RETRYABLE_STATUS.has(err.status);
@@ -209,6 +237,7 @@ export class AppwriteClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private jwtRefresh?: Promise<string | undefined>;
 
   constructor(options: AppwriteClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -223,12 +252,41 @@ export class AppwriteClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
+  /**
+   * Resolves the JWT for the next request. Concurrent requests share a single
+   * in-flight `getJwt` call (single-flight), so a token refresh race can never
+   * invalidate a rotating refresh token or stampede the auth endpoint.
+   */
+  private resolveToken(): Promise<string | undefined> {
+    if (this.jwt !== undefined) {
+      return Promise.resolve(this.jwt);
+    }
+    const supplier = this.getJwt;
+    if (!supplier) {
+      return Promise.resolve(undefined);
+    }
+    const existing = this.jwtRefresh;
+    if (existing) {
+      return existing;
+    }
+    const refresh: Promise<string | undefined> = Promise.resolve()
+      .then(() => supplier())
+      .finally(() => {
+        if (this.jwtRefresh === refresh) {
+          this.jwtRefresh = undefined;
+        }
+      });
+    this.jwtRefresh = refresh;
+    return refresh;
+  }
+
   /** Low-level transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, opts.query);
+    const token = await this.resolveToken();
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.attempt<T>(method, url, opts);
+        return await this.attempt<T>(method, url, opts, token);
       } catch (err) {
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
@@ -242,7 +300,7 @@ export class AppwriteClient {
     }
   }
 
-  private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
+  private async attempt<T>(method: string, url: string, opts: RequestOptions, token?: string): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
       headers.set(key, rejectHeaderInjection(value));
@@ -253,7 +311,6 @@ export class AppwriteClient {
     if (this.locale) {
       headers.set("X-Appwrite-Locale", rejectHeaderInjection(this.locale));
     }
-    const token = this.jwt ?? (this.getJwt ? await this.getJwt() : undefined);
     if (token) {
       headers.set("X-Appwrite-JWT", rejectHeaderInjection(token));
     }
@@ -281,9 +338,9 @@ export class AppwriteClient {
         return parsed as T;
       }
       const error = new AppwriteApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
+      const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+      if (RETRYABLE_STATUS.has(response.status) && retryAfterMs !== undefined) {
+        error.retryAfterMs = retryAfterMs;
       }
       throw error;
     } finally {

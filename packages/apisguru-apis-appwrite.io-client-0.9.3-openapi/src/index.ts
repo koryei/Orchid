@@ -1,7 +1,7 @@
 /**
  * Public entry point for the Appwrite SDK and MCP server.
  */
-export { AppwriteClient, AppwriteApiError, SDK_ENDPOINTS, buildUrl } from "./client";
+export { AppwriteClient, AppwriteApiError, SDK_ENDPOINTS, buildUrl, parseRetryAfter } from "./client";
 export type { AppwriteClientOptions, RequestOptions, SdkEndpoint } from "./client";
 export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "./mcp";
 export type { McpTool } from "./mcp";
