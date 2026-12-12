@@ -1,73 +1,7 @@
 /**
- * Path templating and origin-locked URL construction for the SDK.
- *
- * Every request URL is derived from a configured base origin so a hostile path
- * or path parameter can never redirect a request to a foreign host (SSRF
- * guard), and dot-segment traversal is refused before the URL is normalized.
+ * Path templating and origin-locked URL construction, shared through @factory/core.
  */
-import { UnsafeInputError } from "./security";
-
-/** Matches `.` or `..` path segments, including percent-encoded dot segments. */
-const DOT_SEGMENT = /(^|\/)(?:\.|%2e){1,2}(?:\/|$)/i;
-/** Matches an absolute URI with a scheme, e.g. `https://host` or `file:`. */
-const ABSOLUTE_URI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const FOREIGN = "Refusing foreign origin";
-
-/**
- * Substitutes `{name}` placeholders of an OpenAPI path template with
- * percent-encoded parameter values.
- *
- * @throws Error when a placeholder has no supplied value.
- */
-export function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${name}`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
-/**
- * Decodes one path segment and refuses traversal payloads hidden behind
- * percent-encoding (for example `%2e%2e%2f` or `..%5c`).
- */
-function assertTraversalFree(segment: string): void {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(segment);
-  } catch {
-    throw new UnsafeInputError("Refusing malformed percent-encoding");
-  }
-  if (decoded.includes("..") || decoded.includes("\\")) {
-    throw new UnsafeInputError("Refusing path traversal");
-  }
-}
-
-/**
- * Resolves `path` against `baseUrl`, refusing absolute URIs,
- * protocol-relative paths, backslash-smuggled paths or dot segments that
- * would escape the base origin.
- *
- * @throws Error when the resolved URL is not on the base origin.
- */
-export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (ABSOLUTE_URI.test(path) || relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error(FOREIGN);
-  }
-  const bare = (relative.split("#")[0] ?? "").split("?")[0] ?? "";
-  if (DOT_SEGMENT.test(bare)) {
-    throw new UnsafeInputError("Refusing path traversal");
-  }
-  for (const segment of bare.split("/")) {
-    assertTraversalFree(segment);
-  }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error(FOREIGN);
-  }
-  return url.toString();
-}
+export {
+  fillPath,
+  resolveSameOrigin,
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-worklink-2018-09-25-openapi/hardening";
