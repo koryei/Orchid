@@ -4,81 +4,31 @@ export {
   EcsClient,
   OPERATION_IDS,
   SDK_ENDPOINTS,
+  TARGET_PREFIX,
   createClient,
   parseRetryAfter,
 } from "./client";
-
-export { SingleFlightTokenProvider } from "./auth";
-
-export type { TokenProviderOptions } from "./auth";
-
 export type {
-  Attachments,
-  Attribute,
-  Attributes,
-  AutoScalingGroupProvider,
-  CapacityProvider,
-  CapacityProviderStrategy,
   ClientOptions,
-  Cluster,
-  ClusterConfiguration,
-  ClusterSettings,
-  ContainerDefinition,
-  ContainerDefinitions,
-  ContainerInstance,
-  ContainerInstances,
-  Deployment,
-  DeploymentConfiguration,
-  DeploymentController,
   EndpointSpec,
-  Failure,
-  Failures,
   FetchLike,
-  KeyValuePair,
-  LoadBalancer,
-  LoadBalancers,
-  LogConfiguration,
-  ManagedScaling,
-  NetworkConfiguration,
-  NetworkBinding,
   OperationId,
-  PlacementConstraints,
-  PlacementStrategies,
+  OperationMethods,
   QueryValue,
   RequestOptions,
-  Resource,
-  Resources,
-  Scale,
-  Secret,
-  Service,
-  ServiceConnectConfiguration,
-  ServiceEvent,
-  ServiceRegistries,
-  ServiceRegistry,
-  Services,
-  Setting,
-  Settings,
-  StringList,
-  Tag,
-  Tags,
-  Task,
-  TaskDefinition,
-  TaskDefinitionList,
-  TaskOverride,
-  TaskSet,
-  TaskSets,
-  Tasks,
-  VersionInfo,
 } from "./client";
-
+export { SingleFlightTokenProvider } from "./auth";
+export type { TokenProviderOptions } from "./auth";
+export type { ClusterRef, Pagination, ServiceRef, TaskRef } from "@factory/core/kits/apisguru-apis-amazonaws.com-ecs-2014-11-13-openapi/types";
+export type * from "@factory/core/kits/apisguru-apis-amazonaws.com-ecs-2014-11-13-openapi/models";
 export {
   MCP_OPERATION_IDS,
   MCP_SERVER,
+  MCP_TARGET_PREFIX,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
 } from "./mcp";
-
 export type {
   McpServer,
   McpTextContent,
