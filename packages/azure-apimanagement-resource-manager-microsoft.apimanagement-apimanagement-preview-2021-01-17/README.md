@@ -6,6 +6,9 @@ Reports API (`2021-01-01-preview`), generated from
 
 Server: `https://management.azure.com`
 
+The document describes 8 operations, all of them `GET` requests under one `reports`
+path. Each operation is exposed once as an SDK method and once as an MCP tool.
+
 Common path prefix:
 
 ```
