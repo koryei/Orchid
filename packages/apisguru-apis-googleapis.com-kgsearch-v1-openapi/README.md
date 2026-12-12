@@ -4,6 +4,12 @@ Zero-dependency TypeScript SDK and semantic MCP server for the
 [Google Knowledge Graph Search API](https://developers.google.com/knowledge-graph/)
 (`GET /v1/entities:search`).
 
+## Operations (1)
+
+| Method | Path | Operation | What it does |
+|---|---|---|---|
+| `GET` | `/v1/entities:search` | `kgsearch.entities.search` | Searches Knowledge Graph for entities that match the constraints. |
+
 ## SDK
 
 ```ts
