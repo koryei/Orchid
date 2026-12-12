@@ -1,0 +1,37 @@
+/**
+ * Endpoint table, part 1 of 2: controller, I/O points and the float/int32/int64
+ * tables. One row is `"<METHOD> <path> <operationId>"`.
+ */
+export const ROWS_1: readonly string[] = [
+  "GET /device readDeviceDetails",
+  "GET /device/strategy readStrategyDetails",
+  "GET /device/strategy/ios/analogInputs readAnalogInputs",
+  "GET /device/strategy/ios/analogInputs/{ioName}/eu readAnalogInputEu",
+  "GET /device/strategy/ios/analogOutputs readAnalogOutputs",
+  "GET /device/strategy/ios/analogOutputs/{ioName}/eu readAnalogOutputEu",
+  "POST /device/strategy/ios/analogOutputs/{ioName}/eu writeAnalogOutputEu",
+  "GET /device/strategy/ios/digitalInputs readDigitalInputs",
+  "GET /device/strategy/ios/digitalInputs/{ioName}/state readDigitalInputState",
+  "GET /device/strategy/ios/digitalOutputs readDigitalOutputs",
+  "GET /device/strategy/ios/digitalOutputs/{ioName}/state readDigitalOutputState",
+  "POST /device/strategy/ios/digitalOutputs/{ioName}/state writeDigitalOutputState",
+  "GET /device/strategy/tables/floats readFloatTables",
+  "GET /device/strategy/tables/floats/{tableName} readFloatTable",
+  "POST /device/strategy/tables/floats/{tableName} writeFloatTable",
+  "GET /device/strategy/tables/floats/{tableName}/{index} readFloatTableElement",
+  "POST /device/strategy/tables/floats/{tableName}/{index} writeFloatTableElement",
+  "GET /device/strategy/tables/int32s readInt32Tables",
+  "GET /device/strategy/tables/int32s/{tableName} readInt32Table",
+  "POST /device/strategy/tables/int32s/{tableName} writeInt32Table",
+  "GET /device/strategy/tables/int32s/{tableName}/{index} readInt32TableElement",
+  "POST /device/strategy/tables/int32s/{tableName}/{index} writeInt32TableElement",
+  "GET /device/strategy/tables/int64s readInt64Tables",
+  "GET /device/strategy/tables/int64s/{tableName} readInt64Table",
+  "POST /device/strategy/tables/int64s/{tableName} writeInt64Table",
+  "GET /device/strategy/tables/int64s/{tableName}/_string readInt64TableAsString",
+  "POST /device/strategy/tables/int64s/{tableName}/_string writeInt64TableAsString",
+  "GET /device/strategy/tables/int64s/{tableName}/{index} readInt64TableElement",
+  "POST /device/strategy/tables/int64s/{tableName}/{index} writeInt64TableElement",
+  "GET /device/strategy/tables/int64s/{tableName}/{index}/_string readInt64TableElementAsString",
+  "POST /device/strategy/tables/int64s/{tableName}/{index}/_string writeInt64TableElementAsString",
+];

@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ApiError,
-  OrchidClient,
-  createClient,
-  type FetchLike,
-} from "../src/client";
+import { ApiError, OrchidClient, createClient, type FetchLike } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 import {
   assertSafeDepth,
@@ -112,7 +107,7 @@ describe("red-team: prototype pollution", () => {
     const hostile = JSON.parse('{"__proto__":{"polluted":true},"value":3}');
     const { fetch } = mockFetch(() => json(hostile));
     const client = new OrchidClient({ fetch });
-    const result = await client.readFloatVar("f1");
+    const result = (await client.readFloatVar("f1")) as Record<string, unknown>;
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(Object.keys(result).sort()).toEqual(["value"]);
     expect(() => assertSafeQueryKey("__proto__")).toThrow("Unsafe query parameter");
