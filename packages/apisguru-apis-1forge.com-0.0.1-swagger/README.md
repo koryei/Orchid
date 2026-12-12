@@ -26,8 +26,18 @@ It gives you two ways to call the same API:
 
 | Method | Path | Operation | What it does |
 |---|---|---|---|
-| `GET` | `/quotes` |  | Get quotes for all symbols |
-| `GET` | `/symbols` |  | Get a list of symbols for which we provide real-time quotes |
+| `GET` | `/quotes` | `getQuotes` | Get quotes for all symbols |
+| `GET` | `/symbols` | `getSymbols` | Get a list of symbols for which we provide real-time quotes |
+
+Both operations are exposed as methods on `OrchidClient`:
+
+```ts
+import { OrchidClient } from "apisguru-apis-1forge.com-0.0.1-swagger";
+
+const client = new OrchidClient();
+const symbols = await client.getSymbols();
+const quotes = await client.getQuotes({ symbols: symbols.slice(0, 3) });
+```
 
 ## Check it yourself
 
