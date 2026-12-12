@@ -22,6 +22,8 @@
     "./secure-payload": "./src/secure-payload.ts",
     "./billing-conductor": "./src/billing-conductor.ts",
     "./billing-conductor-types": "./src/billing-conductor-types.ts",
-    "./billing-conductor-client": "./src/billing-conductor-client.ts"
+    "./billing-conductor-client": "./src/billing-conductor-client.ts",
+    "./eventgrid-client": "./src/eventgrid-client.ts",
+    "./eventgrid-mcp": "./src/eventgrid-mcp.ts"
   }
 }

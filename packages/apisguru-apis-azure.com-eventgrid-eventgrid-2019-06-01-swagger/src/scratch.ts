@@ -1,1 +1,2 @@
-export { boundedJson, guardedJson, inspectJson, measureDepth, INPUT_LIMITS, UNSAFE_KEYS } from "./limits";
+/** Legacy alias of the shared hardening helpers in {@link ./limits}. */
+export * from "./limits";
