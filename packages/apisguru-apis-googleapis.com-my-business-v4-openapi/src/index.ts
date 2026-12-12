@@ -1,5 +1,6 @@
 export {
   ApiError,
+  ENDPOINT_ROWS,
   OrchidClient,
   SDK_ENDPOINTS,
   assertSafeBaseUrl,
@@ -22,6 +23,8 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  SERVER_NAME,
+  SERVER_VERSION,
   createMcpServer,
   createMcpTools,
   type McpServer,
