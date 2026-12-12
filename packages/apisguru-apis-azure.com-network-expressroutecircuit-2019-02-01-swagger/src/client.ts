@@ -480,7 +480,11 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-02-01";
 const DEFAULT_MAX_BODY_BYTES = 1_048_576;
 const MAX_JSON_DEPTH = 32;
+const MAX_RETRY_AFTER_MS = 2_000;
 const RETRYABLE: readonly number[] = [429, 502, 503, 504];
+
+/** Methods that may be replayed safely: a retry can never duplicate a write. */
+const IDEMPOTENT: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 
 /** Keys that can reach a prototype when merged into an object. */
 const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
@@ -553,6 +557,38 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     }
     return text;
   }
+}
+
+/**
+ * Delay requested by a `Retry-After` header: seconds or an HTTP date.
+ * Returns 0 when the header is absent or unparsable, and never more than
+ * {@link MAX_RETRY_AFTER_MS} so a hostile header cannot park a request.
+ */
+function retryAfterMs(header: string | null, now = Date.now()): number {
+  if (!header) {
+    return 0;
+  }
+  const trimmed = header.trim();
+  if (trimmed === "") {
+    return 0;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.min(Math.max(date - now, 0), MAX_RETRY_AFTER_MS);
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  return new Error("Request aborted");
 }
 
 /** Typed surface generated from {@link ROUTES} and implemented on the client prototype. */
@@ -721,6 +757,7 @@ export class OrchidClient {
   /**
    * Resolve the bearer token, refreshing at most once for concurrent callers
    * so a burst of parallel requests cannot stampede the identity endpoint.
+   * A failed refresh clears the cache so the next request tries again.
    */
   private async accessToken(): Promise<string | null> {
     const source = this.t;
@@ -743,7 +780,19 @@ export class OrchidClient {
         this.tokenFlight = null;
       });
     }
-    return this.tokenFlight;
+    try {
+      return await this.tokenFlight;
+    } catch (error) {
+      this.token = null;
+      this.tokenExpiresAt = 0;
+      throw error;
+    }
+  }
+
+  /** Delay before the next attempt: `Retry-After` when present, else linear backoff. */
+  private backoff(attempt: number, header: string | null): number {
+    const hinted = retryAfterMs(header);
+    return hinted > 0 ? hinted : this.d * (attempt + 1);
   }
 
   /** Execute one operation with retries, timeout and abort forwarding. */
@@ -755,6 +804,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(template, params, { "api-version": options.apiVersion ?? this.v });
+    const replayable = IDEMPOTENT.has(method.toUpperCase());
     let payload: string | undefined;
     if (body !== undefined) {
       assertSafeJson(body);
@@ -765,9 +815,13 @@ export class OrchidClient {
     }
 
     for (let attempt = 0; ; attempt += 1) {
+      const canRetry = replayable && attempt < this.r;
+      if (options.signal?.aborted) {
+        throw abortReason(options.signal);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.o);
-      const forwardAbort = (): void => controller.abort();
+      const forwardAbort = (): void => controller.abort(options.signal?.reason);
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
@@ -784,14 +838,15 @@ export class OrchidClient {
         }
 
         const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok, response.status);
+        const text = await response.text();
+        const ok = response.ok || (response.status >= 200 && response.status < 300);
+        const parsed = parseBody(text, ok, response.status);
 
-        if (response.ok) {
+        if (ok) {
           return parsed as T;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.r) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.d * (attempt + 1));
+        if (RETRYABLE.includes(response.status) && canRetry) {
+          await sleep(this.backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
@@ -799,11 +854,16 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.r) {
+        if (options.signal?.aborted) {
+          throw abortReason(options.signal);
+        }
+        if (canRetry) {
           await sleep(this.d * (attempt + 1));
           continue;
         }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
+        const timedOut = controller.signal.aborted;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(timedOut ? `Request timed out after ${this.o}ms` : message));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
