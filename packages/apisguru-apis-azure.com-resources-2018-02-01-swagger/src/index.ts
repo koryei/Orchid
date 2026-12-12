@@ -3,15 +3,19 @@ export {
   ResourceManagementClient,
   ROWS,
   SDK_ENDPOINTS,
+  createClient,
+} from "./client.js";
+
+export {
   assertSafeHeader,
   assertSafePayload,
   buildPath,
-  createClient,
   parseRetryAfter,
   redactSecrets,
   sanitizePathParam,
-  type ResourceManagementApi,
-} from "./client.js";
+} from "@factory/core/kits/apisguru-apis-azure.com-resources-2018-02-01-swagger/guards";
+
+export type { ResourceManagementApi } from "@factory/core/kits/apisguru-apis-azure.com-resources-2018-02-01-swagger/types";
 
 export * from "./types.js";
 
