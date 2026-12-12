@@ -5,6 +5,8 @@
  * same code runs in browsers, Bun, Deno and Node 18+ without polyfills.
  */
 
+import { buildUrl } from "./url.js";
+
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -219,22 +221,25 @@ export class ApiError extends Error {
   }
 }
 
+export { buildUrl };
+
 const DEFAULT_BASE_URL = "https://rest.ably.io";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
+
+/** Rejects CR/LF/NUL without running a regular expression per call. */
+function hasUnsafeChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 10 || code === 13 || code === 0) return true;
+  }
+  return false;
+}
 
 function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) {
+  if (hasUnsafeChars(value)) {
     throw new Error(`Unsafe characters in header ${name}`);
   }
   return value;
-}
-
-function encodePathSegment(value: string): string {
-  if (value.length === 0 || value.includes("..") || value.includes("/") || value.includes("\\") || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function encodeBase64(value: string): string {
@@ -255,35 +260,6 @@ function parseBody(text: string): unknown {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams?: { readonly [key: string]: string },
-  query?: QueryParams
-): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = pathParams?.[key];
-    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathSegment(value);
-  });
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
-    }
-  }
-  return url;
 }
 
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -347,26 +323,31 @@ export class AblyPlatformClient {
     const query: QueryParams | undefined = this.format
       ? { ...options?.query, format: this.format }
       : options?.query;
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, query);
+    const urlString = buildUrl(this.baseUrl, pathTemplate, pathParams, query).toString();
+    const extraHeaders = options?.headers;
+    const bodyValue = options?.body;
+    const signal = options?.signal;
     let attempt = 0;
     for (;;) {
       const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
+      if (extraHeaders !== undefined) {
+        for (const key in extraHeaders) {
+          headers.set(key, assertSafeHeader(key, extraHeaders[key] ?? ""));
+        }
       }
       let body: string | undefined;
-      if (options?.body !== undefined) {
+      if (bodyValue !== undefined) {
         headers.set("Content-Type", "application/json");
-        body = JSON.stringify(options.body);
+        body = JSON.stringify(bodyValue);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      if (options?.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+      if (signal !== undefined) {
+        if (signal.aborted) controller.abort();
+        else signal.addEventListener("abort", () => controller.abort(), { once: true });
       }
       try {
-        const response = await this.fetchImpl(url.toString(), {
+        const response = await this.fetchImpl(urlString, {
           method,
           headers,
           body,
