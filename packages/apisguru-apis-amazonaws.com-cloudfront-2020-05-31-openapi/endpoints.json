@@ -1,0 +1,8 @@
+{
+  "api": "Amazon CloudFront",
+  "version": "2020-05-31",
+  "spec": "specs/valid/apisguru-apis-amazonaws.com-cloudfront-2020-05-31-openapi.json",
+  "operationsInSpec": 106,
+  "operationsExported": 106,
+  "sourceOfTruth": "src/client.ts SDK_OPERATIONS"
+}

@@ -1,0 +1,10 @@
+OpenAPI parity report for apisguru-apis-amazonaws.com-cloudfront-2020-05-31-openapi
+
+Spec: specs/valid/apisguru-apis-amazonaws.com-cloudfront-2020-05-31-openapi.json
+Operations in spec: 106
+Operations exported by SDK_OPERATIONS: 106
+MISSING (in spec, not in SDK): none
+EXTRA (in SDK, not in spec): none
+
+Each operation is compared on method, path, operationId, declared parameters
+(name, location, required) and request-body presence.
