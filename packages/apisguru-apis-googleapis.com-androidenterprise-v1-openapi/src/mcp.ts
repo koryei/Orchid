@@ -1,15 +1,24 @@
 import { z } from "zod";
 import {
-  ApiError,
-  OrchidClient,
-  SDK_ENDPOINTS,
-  type ClientOptions,
+  bodySchema,
+  pathParamSchema,
+  querySchema,
+  safeText,
+} from "@factory/core/kits/apisguru-apis-googleapis.com-androidenterprise-v1-openapi/mcp-guards";
+import {
+  pathParamNames,
+  toolName,
   type EndpointSpec,
+} from "@factory/core/kits/apisguru-apis-googleapis.com-androidenterprise-v1-openapi/endpoint-table";
+import {
+  ApiError,
+  type ClientOptions,
   type JsonObject,
   type PathParams,
   type QueryParams,
   type RequestBody,
 } from "./client";
+import { OrchidClient, SDK_ENDPOINTS } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,81 +55,6 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-androidenterprise-v1-openapi";
 const SERVER_VERSION = "0.0.1";
 
-/** Maximum accepted nesting depth of an MCP tool argument tree. */
-const MAX_INPUT_DEPTH = 16;
-/** Maximum accepted node count of an MCP tool argument tree. */
-const MAX_INPUT_NODES = 5_000;
-/** Maximum accepted length of a single path or query string value. */
-const MAX_STRING_LENGTH = 2_048;
-/** Maximum accepted length of any text echoed back to the MCP caller. */
-const MAX_RESULT_TEXT = 65_536;
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
-const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const TRAVERSAL = /(?:^|[\\/])\.\.(?:[\\/]|$)|%2e|%2f|%5c|%00/i;
-
-/**
- * Inspect the raw argument tree before Zod rebuilds it: a `__proto__` key
- * would otherwise be silently swallowed while Zod copies record entries.
- */
-function unsafeInput(value: unknown): string | null {
-  const budget = { nodes: 0 };
-  const walk = (node: unknown, depth: number): string | null => {
-    budget.nodes += 1;
-    if (budget.nodes > MAX_INPUT_NODES) {
-      return "input exceeds maximum node count";
-    }
-    if (depth > MAX_INPUT_DEPTH) {
-      return "input exceeds maximum nesting depth";
-    }
-    if (node === null || typeof node !== "object") {
-      return null;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        const problem = walk(item, depth + 1);
-        if (problem !== null) {
-          return problem;
-        }
-      }
-      return null;
-    }
-    const record = node as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      if (FORBIDDEN_KEYS.has(key)) {
-        return `forbidden key: ${key}`;
-      }
-      const problem = walk(record[key], depth + 1);
-      if (problem !== null) {
-        return problem;
-      }
-    }
-    return null;
-  };
-  return walk(value, 0);
-}
-
-function guarded<T extends z.ZodTypeAny>(inner: T, label: string): z.ZodType<z.output<T>> {
-  const check = z.unknown().superRefine((value, ctx) => {
-    const problem = unsafeInput(value);
-    if (problem !== null) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label}: ${problem}` });
-    }
-  });
-  return check.pipe(inner) as z.ZodType<z.output<T>>;
-}
-
-const queryValueSchema = z.union([z.string().max(MAX_STRING_LENGTH), z.number().finite(), z.boolean()]);
-const querySchema = guarded(z.record(queryValueSchema), "query");
-const bodySchema = guarded(z.record(z.unknown()), "body");
-
-function safeText(text: string): string {
-  return text
-    .replace(CONTROL_CHARS, "")
-    .slice(0, MAX_RESULT_TEXT)
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
-    .replace(/([?&](?:key|access_token|token)=)[^&\s]+/gi, "$1[REDACTED]");
-}
-
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
   return { content: [{ type: "text", text: safeText(text) }] };
@@ -128,38 +62,19 @@ function textResult(data: unknown): McpToolResult {
 
 function errorResult(error: unknown): McpToolResult {
   const raw = error instanceof Error ? error.message : "Unknown error";
-  const message = safeText(raw);
   const status = error instanceof ApiError ? error.status : 0;
-  const label = status >= 400 ? `${status}: ` : "";
-  return { content: [{ type: "text", text: `${label}${message}` }], isError: true };
+  return {
+    content: [{ type: "text", text: `${status >= 400 ? `${status}: ` : ""}${safeText(raw)}` }],
+    isError: true,
+  };
 }
 
-function toolName(operationId: string): string {
-  const normalized = operationId.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  return normalized.length > 0 ? normalized.toLowerCase() : "operation";
-}
-
-function pathParamNames(path: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of path.matchAll(/\{([^{}]+)\}/g)) {
-    const name = match[1];
-    if (name !== undefined) {
-      names.push(name);
-    }
-  }
-  return names;
-}
+/** Builds one tool: path parameters, optional query and optional body. */
 function buildTool(endpoint: EndpointSpec, client: OrchidClient): McpTool {
   const paramNames = pathParamNames(endpoint.path);
   const shape: z.ZodRawShape = {};
   for (const name of paramNames) {
-    shape[name] = z
-      .string()
-      .min(1)
-      .max(MAX_STRING_LENGTH)
-      .refine((value) => !TRAVERSAL.test(value), { message: "path traversal sequences are not allowed" })
-      .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), { message: "control characters are not allowed" })
-      .describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema(name);
   }
   shape.query = querySchema.optional().describe("Query string parameters (see the OpenAPI document)");
   shape.body = bodySchema.optional().describe("JSON request body for operations that accept one");
@@ -185,11 +100,7 @@ function buildTool(endpoint: EndpointSpec, client: OrchidClient): McpTool {
       const query = values.query as QueryParams | undefined;
       const body = values.body as RequestBody;
       try {
-        const data: JsonObject = await client.call<JsonObject>(endpoint.method, endpoint.path, {
-          pathParams,
-          query,
-          body,
-        });
+        const data = await client.call<JsonObject>(endpoint.method, endpoint.path, { pathParams, query, body });
         return textResult(data);
       } catch (error) {
         return errorResult(error);
