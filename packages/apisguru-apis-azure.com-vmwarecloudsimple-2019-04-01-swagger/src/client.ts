@@ -5,6 +5,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { assertSafePayload, redactBody, redactSecret, safeHeader, safeSegment } from "./sanitize";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -485,25 +487,11 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecret(message));
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactBody(body);
   }
-}
-
-function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function seg(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -745,6 +733,9 @@ export class OrchidClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -764,7 +755,10 @@ export class OrchidClient {
         query[key] = values[key.replace("$", "")] as QueryValue;
       }
     }
-    const path = row[1].replace(/\{(\w+)\}/g, (_match, name: string) => seg(String(values[name] ?? ""), name));
+    const path = row[1].replace(/\{(\w+)\}/g, (_match, name: string) => safeSegment(String(values[name] ?? ""), name));
+    if (values.body !== undefined) {
+      assertSafePayload(values.body, "request body");
+    }
     return this.request<T>(row[0], path, query, values.body, {
       ...options,
       referer: values.referer as string | undefined,
@@ -789,14 +783,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, clean(value));
+          headers.set(safeHeader(key, "header name"), safeHeader(value, "header"));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${clean(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${safeHeader(this.accessToken, "authorization")}`);
         }
         if (options.referer !== undefined) {
-          headers.set("Referer", clean(options.referer));
+          headers.set("Referer", safeHeader(options.referer, "referer"));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
