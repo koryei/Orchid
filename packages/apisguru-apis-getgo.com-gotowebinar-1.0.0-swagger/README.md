@@ -1,6 +1,6 @@
 # GoToWebinar
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The GoToWebinar API provides seamless integration of webinar registrant and attendee data into your existing infrastructure or third-party applications.
 
@@ -10,7 +10,7 @@
 | **API version** | 1.0.0 |
 | **Operations** | 38 |
 | **Base URL** | `https://api.getgo.com/G2W/rest` |
-| **Authentication** | none declared in the OpenAPI document |
+| **Authentication** | An access token in the `Authorization` header. Every operation declares it as a required header parameter; the document defines no security scheme of its own. |
 
 ## What is in this package
 
@@ -19,8 +19,43 @@ It gives you two ways to call the same API:
 
 - `src/client.ts` — a zero-dependency TypeScript SDK built only on web standards (`fetch`, `URL`, `Headers`, `AbortController`). It exports `SDK_ENDPOINTS`, one entry for every operation below.
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
-- `src/index.ts` — re-exports both.
+- `src/security.ts` — the shared hardening helpers: path filling, payload checks, header cleaning and error redaction.
+- `src/index.ts` — re-exports the client, the MCP server and their types.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+Install nothing: the SDK needs no runtime dependencies. Import it, create a client and call an operation.
+
+```ts
+import { ApiError, createClient } from "@orchid/apisguru-apis-getgo.com-gotowebinar-1.0.0-swagger";
+
+const client = createClient({ accessToken: process.env.GOTOWEBINAR_TOKEN });
+
+// List an organizer's upcoming webinars.
+const webinars = await client.getUpcomingWebinars({ organizerKey: 987654321 });
+for (const webinar of webinars) {
+  console.log(webinar.webinarKey, webinar.subject);
+}
+
+// Create a webinar, then cancel it.
+try {
+  const created = await client.createWebinar({
+    organizerKey: 987654321,
+    body: {
+      subject: "Quarterly update",
+      times: [{ startTime: "2026-01-15T15:00:00Z", endTime: "2026-01-15T16:00:00Z" }],
+    },
+  });
+  await client.cancelWebinar({ organizerKey: 987654321, webinarKey: created.webinarKey ?? "" });
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(error.status, error.message);
+  }
+}
+```
+
+`createClient` and `new OrchidClient(options)` are the same thing. Options come from `ClientOptions`: `baseUrl`, `accessToken`, `refreshAccessToken`, `headers`, `timeoutMs` (default 15000), `maxRetries` (default 2), `baseDelayMs` (default 50) and `fetch`.
 
 ## Operations (38)
 
@@ -65,8 +100,16 @@ It gives you two ways to call the same API:
 | `GET` | `/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/questions` | `getQuestions` | Get session questions |
 | `GET` | `/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/surveys` | `getSurveys` | Get session surveys |
 
+## What the client does for you
+
+- Retries `429`, `502`, `503` and `504` responses (and network failures) with backoff, honouring `Retry-After`.
+- Aborts a slow request after `timeoutMs`, or when you pass your own `AbortSignal`.
+- Refreshes an expired token once, even when many calls get a `401` at the same moment, through `refreshAccessToken`.
+- URL-encodes path parameters and rejects hostile input: paths that try to escape the base URL, header values with line breaks, and payloads with prototype-polluting keys.
+- Throws `ApiError` (with `status` and the parsed `body`) for failed responses, and `SecurityError` for rejected input. Access tokens are removed from error bodies.
+
 ## Check it yourself
 
-From this folder run the tests with `bun test`. The same checks run for every package before Orchid accepts it.
+From this folder run the tests with `bun test`, and type-check with `bun run typecheck`. The same checks run for every package before Orchid accepts it.
 
 See also: [`SKILL.md`](SKILL.md) (a short guide written for AI assistants) and the [package catalog](../../CATALOG.md).
