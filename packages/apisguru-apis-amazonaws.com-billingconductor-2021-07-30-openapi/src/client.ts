@@ -1,691 +1,80 @@
 /**
  * Zero-dependency TypeScript SDK for the AWS Billing Conductor API (2021-07-30).
  *
- * Every operation is one row of a table; the SDK methods, `SDK_ENDPOINTS` and
- * the MCP tool schemas are derived from that table, so the bundle stays small.
- * Only Web Standards are used: fetch, URL, URLSearchParams, Headers and
- * AbortController.
+ * Every operation is one short row of the operation table; the SDK methods,
+ * `SDK_ENDPOINTS` and the MCP tool metadata are derived from that table, so an
+ * operation costs one row instead of a method plus a schema. Only Web Standards
+ * are used: fetch, URL, URLSearchParams, Headers and AbortController.
+ *
+ * The public type surface lives in `./types` and is re-exported here; types are
+ * erased at build time so they cost nothing in the shipped bundle.
  */
+import type * as T from "./types";
 
-/** Loose JSON object shape used for free-form payloads. */
-export interface JsonObject {
-  [key: string]: unknown;
-}
+export * from "./types";
 
-/** Shape of one entry of {@link SDK_ENDPOINTS}. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export const DEFAULT_REGION = "us-east-1";
+export const DEFAULT_BASE_URL = `https://billingconductor.${DEFAULT_REGION}.amazonaws.com`;
 
-/** Options accepted by every SDK method. */
-export interface RequestOptions {
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
-
-/** Configuration for {@link BillingConductorClient}. */
-export interface BillingConductorClientConfig {
-  baseUrl?: string;
-  region?: string;
-  headers?: Record<string, string>;
-  fetch?: typeof globalThis.fetch;
-  timeoutMs?: number;
-  maxRetries?: number;
-  signal?: AbortSignal;
-  /** Supplies a short-lived bearer/security token; concurrent callers share one refresh. */
-  tokenProvider?: (staleToken?: string) => Promise<string>;
-  /** Header the token is written to. Defaults to `Authorization`. */
-  authHeader?: string;
-}
-
-/** Query values accepted by the paginated operations. */
-export type QueryValue = string | number | readonly string[] | undefined;
-
-/** 12 digit AWS account identifier. */
-export type AccountId = string;
-/** Billing period formatted as `YYYY-MM`. */
-export type BillingPeriod = string;
-/** Opaque pagination token. */
-export type Token = string;
-/** Amazon Resource Name of any Billing Conductor resource. */
-export type ResourceArn = string;
-/** Amazon Resource Name of a billing group. */
-export type BillingGroupArn = string;
-/** Amazon Resource Name of a pricing plan. */
-export type PricingPlanArn = string;
-/** Amazon Resource Name of a pricing rule. */
-export type PricingRuleArn = string;
-/** Amazon Resource Name of a custom line item. */
-export type CustomLineItemArn = string;
-/** Fully qualified pricing plan ARN. */
-export type PricingPlanFullArn = string;
-/** Tag key/value map attached to a resource. */
-export type TagMap = Record<string, string>;
-
-/** Status of a billing group. */
-export type BillingGroupStatus = "ACTIVE" | "PRIMARY_ACCOUNT_MISSING";
-/** Scope a pricing rule applies to. */
-export type PricingRuleScope = "GLOBAL" | "SERVICE" | "BILLING_ENTITY" | "SKU";
-/** Kind of modifier a pricing rule applies. */
-export type PricingRuleType = "MARKUP" | "DISCOUNT" | "TIERING";
-/** Whether a custom line item is a fee or a credit. */
-export type CustomLineItemType = "CREDIT" | "FEE";
-/** Currency of a custom line item charge. */
-export type CurrencyCode = "USD" | "CNY";
-/** Relationship between a custom line item and a resource. */
-export type CustomLineItemRelationship = "PARENT" | "CHILD";
-/** Reason a resource association failed. */
-export type AssociateResourceErrorReason =
-  | "INVALID_ARN"
-  | "SERVICE_LIMIT_EXCEEDED"
-  | "ILLEGAL_CUSTOMLINEITEM"
-  | "INTERNAL_SERVER_EXCEPTION"
-  | "INVALID_BILLING_PERIOD_RANGE";
-
-/** Billing period window a mutation applies to. */
-export interface CustomLineItemBillingPeriodRange {
-  InclusiveStartBillingPeriod: BillingPeriod;
-  ExclusiveEndBillingPeriod?: BillingPeriod;
-}
-
-/** Preferences used to compute charges for a billing group. */
-export interface ComputationPreference {
-  PricingPlanArn: PricingPlanFullArn;
-}
-
-/** Accounts grouped under a billing group. */
-export interface AccountGrouping {
-  LinkedAccountIds: AccountId[];
-  AutoAssociate?: boolean;
-}
-
-/** Account grouping flags reported for an existing billing group. */
-export interface ListBillingGroupAccountGrouping {
-  AutoAssociate?: boolean;
-}
-
-/** Free tier configuration of a tiering rule. */
-export interface FreeTierConfig {
-  Activated: boolean;
-}
-
-/** Tiering configuration of a pricing rule. */
-export interface Tiering {
-  FreeTier: FreeTierConfig;
-}
-
-/** Charge details shared by custom line item reads and writes. */
-export interface ListCustomLineItemChargeDetails {
-  Flat?: { ChargeValue?: number };
-  Percentage?: { PercentageValue?: number };
-  Type: CustomLineItemType;
-}
-
-/** Charge details supplied when creating a custom line item. */
-export interface CustomLineItemChargeDetails {
-  Flat?: { ChargeValue: number };
-  Percentage?: { PercentageValue: number; AssociatedValues?: string[] };
-  Type: CustomLineItemType;
-}
-
-/** Charge details supplied when updating a custom line item. */
-export interface UpdateCustomLineItemChargeDetails {
-  Flat?: { ChargeValue: number };
-  Percentage?: { PercentageValue: number };
-}
-
-/** A linked account together with its billing group. */
-export interface AccountAssociationsListElement {
-  AccountId?: AccountId;
-  BillingGroupArn?: BillingGroupArn;
-  AccountName?: string;
-  AccountEmail?: string;
-}
-
-/** Filter applied to {@link BillingConductorClient.listAccountAssociations}. */
-export interface ListAccountAssociationsFilter {
-  Association?: string;
-  AccountId?: AccountId;
-  AccountIds?: AccountId[];
-}
-
-/** Cost report row for one billing group. */
-export interface BillingGroupCostReportElement {
-  Arn?: BillingGroupArn;
-  AWSCost?: string;
-  ProformaCost?: string;
-  Margin?: string;
-  MarginPercentage?: string;
-  Currency?: string;
-}
-
-/** Filter applied to {@link BillingConductorClient.listBillingGroupCostReports}. */
-export interface ListBillingGroupCostReportsFilter {
-  BillingGroupArns?: BillingGroupArn[];
-}
-
-/** Billing group summary row. */
-export interface BillingGroupListElement {
-  Name?: string;
-  Arn?: BillingGroupArn;
-  Description?: string;
-  PrimaryAccountId?: AccountId;
-  ComputationPreference?: ComputationPreference;
-  Size?: number;
-  CreationTime?: number;
-  LastModifiedTime?: number;
-  Status?: BillingGroupStatus;
-  StatusReason?: string;
-  AccountGrouping?: ListBillingGroupAccountGrouping;
-}
-
-/** Filter applied to {@link BillingConductorClient.listBillingGroups}. */
-export interface ListBillingGroupsFilter {
-  Arns?: BillingGroupArn[];
-  PricingPlan?: PricingPlanFullArn;
-  Statuses?: BillingGroupStatus[];
-  AutoAssociate?: boolean;
-}
-
-/** Filter applied when listing custom line item versions. */
-export interface ListCustomLineItemVersionsFilter {
-  BillingPeriodRange?: { StartBillingPeriod?: BillingPeriod; EndBillingPeriod?: BillingPeriod };
-}
-
-/** Custom line item version row. */
-export interface CustomLineItemVersionListElement {
-  Name?: string;
-  ChargeDetails?: ListCustomLineItemChargeDetails;
-  CurrencyCode?: CurrencyCode;
-  Description?: string;
-  ProductCode?: string;
-  BillingGroupArn?: BillingGroupArn;
-  CreationTime?: number;
-  LastModifiedTime?: number;
-  AssociationSize?: number;
-  StartBillingPeriod?: BillingPeriod;
-  EndBillingPeriod?: BillingPeriod;
-  Arn?: CustomLineItemArn;
-  StartTime?: number;
-}
-
-/** Filter applied to {@link BillingConductorClient.listCustomLineItems}. */
-export interface ListCustomLineItemsFilter {
-  Names?: string[];
-  BillingGroups?: BillingGroupArn[];
-  Arns?: CustomLineItemArn[];
-}
-
-/** Custom line item summary row. */
-export interface CustomLineItemListElement {
-  Arn?: CustomLineItemArn;
-  Name?: string;
-  ChargeDetails?: ListCustomLineItemChargeDetails;
-  CurrencyCode?: CurrencyCode;
-  Description?: string;
-  ProductCode?: string;
-  BillingGroupArn?: BillingGroupArn;
-  CreationTime?: number;
-  LastModifiedTime?: number;
-  AssociationSize?: number;
-}
-
-/** Filter applied to {@link BillingConductorClient.listPricingPlans}. */
-export interface ListPricingPlansFilter {
-  Arns?: PricingPlanArn[];
-}
-
-/** Pricing plan summary row. */
-export interface PricingPlanListElement {
-  Name?: string;
-  Arn?: PricingPlanArn;
-  Description?: string;
-  Size?: number;
-  CreationTime?: number;
-  LastModifiedTime?: number;
-}
-
-/** Filter applied to {@link BillingConductorClient.listPricingRules}. */
-export interface ListPricingRulesFilter {
-  Arns?: PricingRuleArn[];
-}
-
-/** Pricing rule summary row. */
-export interface PricingRuleListElement {
-  Name?: string;
-  Arn?: PricingRuleArn;
-  Description?: string;
-  Scope?: PricingRuleScope;
-  Type?: PricingRuleType;
-  ModifierPercentage?: number;
-  Service?: string;
-  AssociatedPricingPlanCount?: number;
-  CreationTime?: number;
-  LastModifiedTime?: number;
-  BillingEntity?: string;
-  Tiering?: Tiering;
-  UsageType?: string;
-  Operation?: string;
-}
-
-/** Filter applied to resource association listings. */
-export interface ListResourcesAssociatedToCustomLineItemFilter {
-  Relationship?: CustomLineItemRelationship;
-}
-
-/** Resource association row. */
-export interface ListResourcesAssociatedToCustomLineItemResponseElement {
-  Arn?: string;
-  Relationship?: CustomLineItemRelationship;
-  EndBillingPeriod?: BillingPeriod;
-}
-
-/** Error reported for a failed batch resource association. */
-export interface AssociateResourceError {
-  Message?: string;
-  Reason?: AssociateResourceErrorReason;
-}
-
-/** Result of one resource association attempt. */
-export interface AssociateResourceResponseElement {
-  Arn?: string;
-  Error?: AssociateResourceError;
-}
-
-/** Result of one resource disassociation attempt. */
-export interface DisassociateResourceResponseElement {
-  Arn?: string;
-  Error?: AssociateResourceError;
-}
-
-/** Request body for {@link BillingConductorClient.associateAccounts}. */
-export type AssociateAccountsRequest = JsonObject & { Arn: BillingGroupArn; AccountIds: AccountId[] };
-/** Request body for {@link BillingConductorClient.associatePricingRules}. */
-export type AssociatePricingRulesRequest = JsonObject & { Arn: PricingPlanArn; PricingRuleArns: PricingRuleArn[] };
-/** Request body for {@link BillingConductorClient.batchAssociateResourcesToCustomLineItem}. */
-export type BatchAssociateResourcesToCustomLineItemRequest = JsonObject & {
-  TargetArn: CustomLineItemArn;
-  ResourceArns: string[];
-  BillingPeriodRange?: CustomLineItemBillingPeriodRange;
-};
-/** Request body for {@link BillingConductorClient.batchDisassociateResourcesFromCustomLineItem}. */
-export type BatchDisassociateResourcesFromCustomLineItemRequest = JsonObject & {
-  TargetArn: CustomLineItemArn;
-  ResourceArns: string[];
-  BillingPeriodRange?: CustomLineItemBillingPeriodRange;
-};
-/** Request body for {@link BillingConductorClient.createBillingGroup}. */
-export type CreateBillingGroupRequest = JsonObject & {
-  Name: string;
-  AccountGrouping: AccountGrouping;
-  ComputationPreference: ComputationPreference;
-  PrimaryAccountId?: AccountId;
-  Description?: string;
-  Tags?: TagMap;
-};
-/** Request body for {@link BillingConductorClient.createCustomLineItem}. */
-export type CreateCustomLineItemRequest = JsonObject & {
-  Name: string;
-  Description: string;
-  BillingGroupArn: BillingGroupArn;
-  ChargeDetails: CustomLineItemChargeDetails;
-  BillingPeriodRange?: CustomLineItemBillingPeriodRange;
-  Tags?: TagMap;
-};
-/** Request body for {@link BillingConductorClient.createPricingPlan}. */
-export type CreatePricingPlanRequest = JsonObject & {
-  Name: string;
-  Description?: string;
-  PricingRuleArns?: PricingRuleArn[];
-  Tags?: TagMap;
-};
-/** Tiering configuration supplied when creating a pricing rule. */
-export interface CreateTieringInput {
-  FreeTier: FreeTierConfig;
-}
-/** Request body for {@link BillingConductorClient.createPricingRule}. */
-export type CreatePricingRuleRequest = JsonObject & {
-  Name: string;
-  Scope: PricingRuleScope;
-  Type: PricingRuleType;
-  Description?: string;
-  ModifierPercentage?: number;
-  Service?: string;
-  Tags?: TagMap;
-  BillingEntity?: string;
-  Tiering?: CreateTieringInput;
-  UsageType?: string;
-  Operation?: string;
-};
-/** Request body for {@link BillingConductorClient.deleteBillingGroup}. */
-export type DeleteBillingGroupRequest = JsonObject & { Arn: BillingGroupArn };
-/** Request body for {@link BillingConductorClient.deleteCustomLineItem}. */
-export type DeleteCustomLineItemRequest = JsonObject & {
-  Arn: CustomLineItemArn;
-  BillingPeriodRange?: CustomLineItemBillingPeriodRange;
-};
-/** Request body for {@link BillingConductorClient.deletePricingPlan}. */
-export type DeletePricingPlanRequest = JsonObject & { Arn: PricingPlanArn };
-/** Request body for {@link BillingConductorClient.deletePricingRule}. */
-export type DeletePricingRuleRequest = JsonObject & { Arn: PricingRuleArn };
-/** Request body for {@link BillingConductorClient.disassociateAccounts}. */
-export type DisassociateAccountsRequest = JsonObject & { Arn: BillingGroupArn; AccountIds: AccountId[] };
-/** Request body for {@link BillingConductorClient.disassociatePricingRules}. */
-export type DisassociatePricingRulesRequest = JsonObject & { Arn: PricingPlanArn; PricingRuleArns: PricingRuleArn[] };
-/** Request body for {@link BillingConductorClient.listAccountAssociations}. */
-export type ListAccountAssociationsRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  Filters?: ListAccountAssociationsFilter;
-  NextToken?: Token;
-};
-/** Request body for {@link BillingConductorClient.listBillingGroupCostReports}. */
-export type ListBillingGroupCostReportsRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-  Filters?: ListBillingGroupCostReportsFilter;
-};
-/** Request body for {@link BillingConductorClient.listBillingGroups}. */
-export type ListBillingGroupsRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-  Filters?: ListBillingGroupsFilter;
-};
-/** Request body for {@link BillingConductorClient.listCustomLineItemVersions}. */
-export type ListCustomLineItemVersionsRequest = JsonObject & {
-  Arn: CustomLineItemArn;
-  MaxResults?: number;
-  NextToken?: Token;
-  Filters?: ListCustomLineItemVersionsFilter;
-};
-/** Request body for {@link BillingConductorClient.listCustomLineItems}. */
-export type ListCustomLineItemsRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-  Filters?: ListCustomLineItemsFilter;
-};
-/** Request body for {@link BillingConductorClient.listPricingPlans}. */
-export type ListPricingPlansRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  Filters?: ListPricingPlansFilter;
-  MaxResults?: number;
-  NextToken?: Token;
-};
-/** Request body for {@link BillingConductorClient.listPricingPlansAssociatedWithPricingRule}. */
-export type ListPricingPlansAssociatedWithPricingRuleRequest = JsonObject & {
-  PricingRuleArn: PricingRuleArn;
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-};
-/** Request body for {@link BillingConductorClient.listPricingRules}. */
-export type ListPricingRulesRequest = JsonObject & {
-  BillingPeriod?: BillingPeriod;
-  Filters?: ListPricingRulesFilter;
-  MaxResults?: number;
-  NextToken?: Token;
-};
-/** Request body for {@link BillingConductorClient.listPricingRulesAssociatedToPricingPlan}. */
-export type ListPricingRulesAssociatedToPricingPlanRequest = JsonObject & {
-  PricingPlanArn: PricingPlanArn;
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-};
-/** Request body for {@link BillingConductorClient.listResourcesAssociatedToCustomLineItem}. */
-export type ListResourcesAssociatedToCustomLineItemRequest = JsonObject & {
-  Arn: CustomLineItemArn;
-  BillingPeriod?: BillingPeriod;
-  MaxResults?: number;
-  NextToken?: Token;
-  Filters?: ListResourcesAssociatedToCustomLineItemFilter;
-};
-/** Request body for {@link BillingConductorClient.tagResource}. */
-export type TagResourceRequest = JsonObject & { Tags: TagMap };
-/** Request body for {@link BillingConductorClient.updateBillingGroup}. */
-export type UpdateBillingGroupRequest = JsonObject & {
-  Arn: BillingGroupArn;
-  Name?: string;
-  Status?: BillingGroupStatus;
-  ComputationPreference?: ComputationPreference;
-  Description?: string;
-  AccountGrouping?: ListBillingGroupAccountGrouping;
-};
-/** Request body for {@link BillingConductorClient.updateCustomLineItem}. */
-export type UpdateCustomLineItemRequest = JsonObject & {
-  Arn: CustomLineItemArn;
-  Name?: string;
-  Description?: string;
-  ChargeDetails?: UpdateCustomLineItemChargeDetails;
-  BillingPeriodRange?: CustomLineItemBillingPeriodRange;
-};
-/** Request body for {@link BillingConductorClient.updatePricingPlan}. */
-export type UpdatePricingPlanRequest = JsonObject & {
-  Arn: PricingPlanArn;
-  Name?: string;
-  Description?: string;
-};
-/** Tiering configuration supplied when updating a pricing rule. */
-export interface UpdateTieringInput {
-  FreeTier: FreeTierConfig;
-}
-/** Request body for {@link BillingConductorClient.updatePricingRule}. */
-export type UpdatePricingRuleRequest = JsonObject & {
-  Arn: PricingRuleArn;
-  Name?: string;
-  Description?: string;
-  Type?: PricingRuleType;
-  ModifierPercentage?: number;
-  Tiering?: UpdateTieringInput;
-};
-
-/** Response of {@link BillingConductorClient.associateAccounts}. */
-export interface AssociateAccountsOutput {
-  Arn?: BillingGroupArn;
-}
-/** Response of {@link BillingConductorClient.associatePricingRules}. */
-export interface AssociatePricingRulesOutput {
-  Arn?: PricingPlanArn;
-}
-/** Response of {@link BillingConductorClient.batchAssociateResourcesToCustomLineItem}. */
-export interface BatchAssociateResourcesToCustomLineItemOutput {
-  SuccessfullyAssociatedResources?: AssociateResourceResponseElement[];
-  FailedAssociatedResources?: AssociateResourceResponseElement[];
-}
-/** Response of {@link BillingConductorClient.batchDisassociateResourcesFromCustomLineItem}. */
-export interface BatchDisassociateResourcesFromCustomLineItemOutput {
-  SuccessfullyDisassociatedResources?: DisassociateResourceResponseElement[];
-  FailedDisassociatedResources?: DisassociateResourceResponseElement[];
-}
-/** Response carrying the ARN of a created or deleted billing group. */
-export interface BillingGroupArnOutput {
-  Arn?: BillingGroupArn;
-}
-/** Response carrying the ARN of a created or deleted custom line item. */
-export interface CustomLineItemArnOutput {
-  Arn?: CustomLineItemArn;
-}
-/** Response carrying the ARN of a created or deleted pricing plan. */
-export interface PricingPlanArnOutput {
-  Arn?: PricingPlanArn;
-}
-/** Response carrying the ARN of a created or deleted pricing rule. */
-export interface PricingRuleArnOutput {
-  Arn?: PricingRuleArn;
-}
-/** Response of {@link BillingConductorClient.listAccountAssociations}. */
-export interface ListAccountAssociationsOutput {
-  LinkedAccounts?: AccountAssociationsListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listBillingGroupCostReports}. */
-export interface ListBillingGroupCostReportsOutput {
-  BillingGroupCostReports?: BillingGroupCostReportElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listBillingGroups}. */
-export interface ListBillingGroupsOutput {
-  BillingGroups?: BillingGroupListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listCustomLineItemVersions}. */
-export interface ListCustomLineItemVersionsOutput {
-  CustomLineItemVersions?: CustomLineItemVersionListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listCustomLineItems}. */
-export interface ListCustomLineItemsOutput {
-  CustomLineItems?: CustomLineItemListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listPricingPlans}. */
-export interface ListPricingPlansOutput {
-  BillingPeriod?: BillingPeriod;
-  PricingPlans?: PricingPlanListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listPricingPlansAssociatedWithPricingRule}. */
-export interface ListPricingPlansAssociatedWithPricingRuleOutput {
-  BillingPeriod?: BillingPeriod;
-  PricingRuleArn?: PricingRuleArn;
-  PricingPlanArns?: PricingPlanArn[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listPricingRules}. */
-export interface ListPricingRulesOutput {
-  BillingPeriod?: BillingPeriod;
-  PricingRules?: PricingRuleListElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listPricingRulesAssociatedToPricingPlan}. */
-export interface ListPricingRulesAssociatedToPricingPlanOutput {
-  BillingPeriod?: BillingPeriod;
-  PricingPlanArn?: PricingPlanArn;
-  PricingRuleArns?: PricingRuleArn[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listResourcesAssociatedToCustomLineItem}. */
-export interface ListResourcesAssociatedToCustomLineItemOutput {
-  Arn?: CustomLineItemArn;
-  AssociatedResources?: ListResourcesAssociatedToCustomLineItemResponseElement[];
-  NextToken?: Token;
-}
-/** Response of {@link BillingConductorClient.listTagsForResource}. */
-export interface ListTagsForResourceResponse {
-  Tags?: TagMap;
-}
-/** Response of {@link BillingConductorClient.updateBillingGroup}. */
-export interface UpdateBillingGroupOutput {
-  Arn?: BillingGroupArn;
-  Name?: string;
-  Description?: string;
-  PrimaryAccountId?: AccountId;
-  PricingPlanArn?: PricingPlanArn;
-  Size?: number;
-  LastModifiedTime?: number;
-  Status?: BillingGroupStatus;
-  StatusReason?: string;
-  AccountGrouping?: ListBillingGroupAccountGrouping;
-}
-/** Response of {@link BillingConductorClient.updateCustomLineItem}. */
-export interface UpdateCustomLineItemOutput {
-  Arn?: CustomLineItemArn;
-  BillingGroupArn?: BillingGroupArn;
-  Name?: string;
-  Description?: string;
-  ChargeDetails?: ListCustomLineItemChargeDetails;
-  LastModifiedTime?: number;
-  AssociationSize?: number;
-}
-/** Response of {@link BillingConductorClient.updatePricingPlan}. */
-export interface UpdatePricingPlanOutput {
-  Arn?: PricingPlanArn;
-  Name?: string;
-  Description?: string;
-  Size?: number;
-  LastModifiedTime?: number;
-}
-/** Response of {@link BillingConductorClient.updatePricingRule}. */
-export interface UpdatePricingRuleOutput {
-  Arn?: PricingRuleArn;
-  Name?: string;
-  Description?: string;
-  Scope?: PricingRuleScope;
-  Type?: PricingRuleType;
-  ModifierPercentage?: number;
-  Service?: string;
-  AssociatedPricingPlanCount?: number;
-  LastModifiedTime?: number;
-  BillingEntity?: string;
-  Tiering?: Tiering;
-  UsageType?: string;
-  Operation?: string;
-}
-/** Empty success payload returned by the tagging operations. */
-export type EmptyResponse = JsonObject;
-
-/** One row of the service operation table: HTTP method, path template, operation id. */
-export type Operation = readonly [method: string, path: string, operationId: string];
-
-/** One row of {@link OPERATIONS}. */
-export type SdkEndpoint = Operation;
-
-/** Query values of the paginated operations. */
-export type PagingQuery = Record<string, QueryValue>;
+/** Deepest object nesting accepted in a request body. */
+export const MAX_PAYLOAD_DEPTH = 32;
+/** Largest serialized request body accepted, in characters. */
+export const MAX_PAYLOAD_BYTES = 1_048_576;
 
 /**
- * Service operation table: one short row per OpenAPI operation.
- *
- * Every SDK method, `SDK_ENDPOINTS` and the MCP tool metadata are derived from
- * these rows, so an operation costs one row instead of a method plus a schema.
+ * Operation table: one line per OpenAPI operation, `METHOD path operationId`,
+ * with a trailing `q` when the operation also accepts query parameters.
  */
-export const OPERATIONS: readonly Operation[] = [
-  ["POST", "/associate-accounts", "AssociateAccounts"],
-  ["PUT", "/associate-pricing-rules", "AssociatePricingRules"],
-  ["PUT", "/batch-associate-resources-to-custom-line-item", "BatchAssociateResourcesToCustomLineItem"],
-  ["PUT", "/batch-disassociate-resources-from-custom-line-item", "BatchDisassociateResourcesFromCustomLineItem"],
-  ["POST", "/create-billing-group", "CreateBillingGroup"],
-  ["POST", "/create-custom-line-item", "CreateCustomLineItem"],
-  ["POST", "/create-pricing-plan", "CreatePricingPlan"],
-  ["POST", "/create-pricing-rule", "CreatePricingRule"],
-  ["POST", "/delete-billing-group", "DeleteBillingGroup"],
-  ["POST", "/delete-custom-line-item", "DeleteCustomLineItem"],
-  ["POST", "/delete-pricing-plan", "DeletePricingPlan"],
-  ["POST", "/delete-pricing-rule", "DeletePricingRule"],
-  ["POST", "/disassociate-accounts", "DisassociateAccounts"],
-  ["PUT", "/disassociate-pricing-rules", "DisassociatePricingRules"],
-  ["POST", "/list-account-associations", "ListAccountAssociations"],
-  ["POST", "/list-billing-group-cost-reports", "ListBillingGroupCostReports"],
-  ["POST", "/list-billing-groups", "ListBillingGroups"],
-  ["POST", "/list-custom-line-item-versions", "ListCustomLineItemVersions"],
-  ["POST", "/list-custom-line-items", "ListCustomLineItems"],
-  ["POST", "/list-pricing-plans", "ListPricingPlans"],
-  ["POST", "/list-pricing-plans-associated-with-pricing-rule", "ListPricingPlansAssociatedWithPricingRule"],
-  ["POST", "/list-pricing-rules", "ListPricingRules"],
-  ["POST", "/list-pricing-rules-associated-to-pricing-plan", "ListPricingRulesAssociatedToPricingPlan"],
-  ["POST", "/list-resources-associated-to-custom-line-item", "ListResourcesAssociatedToCustomLineItem"],
-  ["GET", "/tags/{ResourceArn}", "ListTagsForResource"],
-  ["POST", "/tags/{ResourceArn}", "TagResource"],
-  ["DELETE", "/tags/{ResourceArn}#tagKeys", "UntagResource"],
-  ["POST", "/update-billing-group", "UpdateBillingGroup"],
-  ["POST", "/update-custom-line-item", "UpdateCustomLineItem"],
-  ["PUT", "/update-pricing-plan", "UpdatePricingPlan"],
-  ["PUT", "/update-pricing-rule", "UpdatePricingRule"],
-];
+const TABLE = `POST /associate-accounts AssociateAccounts
+PUT /associate-pricing-rules AssociatePricingRules
+PUT /batch-associate-resources-to-custom-line-item BatchAssociateResourcesToCustomLineItem
+PUT /batch-disassociate-resources-from-custom-line-item BatchDisassociateResourcesFromCustomLineItem
+POST /create-billing-group CreateBillingGroup
+POST /create-custom-line-item CreateCustomLineItem
+POST /create-pricing-plan CreatePricingPlan
+POST /create-pricing-rule CreatePricingRule
+POST /delete-billing-group DeleteBillingGroup
+POST /delete-custom-line-item DeleteCustomLineItem
+POST /delete-pricing-plan DeletePricingPlan
+POST /delete-pricing-rule DeletePricingRule
+POST /disassociate-accounts DisassociateAccounts
+PUT /disassociate-pricing-rules DisassociatePricingRules
+POST /list-account-associations ListAccountAssociations q
+POST /list-billing-group-cost-reports ListBillingGroupCostReports q
+POST /list-billing-groups ListBillingGroups q
+POST /list-custom-line-item-versions ListCustomLineItemVersions q
+POST /list-custom-line-items ListCustomLineItems q
+POST /list-pricing-plans ListPricingPlans q
+POST /list-pricing-plans-associated-with-pricing-rule ListPricingPlansAssociatedWithPricingRule q
+POST /list-pricing-rules ListPricingRules q
+POST /list-pricing-rules-associated-to-pricing-plan ListPricingRulesAssociatedToPricingPlan q
+POST /list-resources-associated-to-custom-line-item ListResourcesAssociatedToCustomLineItem q
+GET /tags/{ResourceArn} ListTagsForResource
+POST /tags/{ResourceArn} TagResource
+DELETE /tags/{ResourceArn}#tagKeys UntagResource q
+POST /update-billing-group UpdateBillingGroup
+POST /update-custom-line-item UpdateCustomLineItem
+PUT /update-pricing-plan UpdatePricingPlan
+PUT /update-pricing-rule UpdatePricingRule`;
+
+/** One row of {@link OPERATIONS}: method, path template, operation id, query flag. */
+export type OperationRow = readonly [method: string, path: string, operationId: string, paged: boolean];
+
+/** Every operation of the service, parsed once from {@link TABLE}. */
+export const OPERATIONS: readonly OperationRow[] = TABLE.split("\n").map((line) => {
+  const [method = "", path = "", operationId = "", flag] = line.split(" ");
+  return [method, path, operationId, flag === "q"] as const;
+});
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly T.EndpointSpec[] = OPERATIONS.map(([method, path, operationId]) => ({
   method,
   path,
   operationId,
 }));
 
 /** Looks up one row of {@link OPERATIONS} by operation id. */
-function findOperation(operationId: string): Operation {
+function findOperation(operationId: string): OperationRow {
   const operation = OPERATIONS.find((row) => row[2] === operationId);
   if (operation === undefined) {
     throw new Error(`Unknown operation: ${operationId}`);
@@ -693,20 +82,12 @@ function findOperation(operationId: string): Operation {
   return operation;
 }
 
-/** Deepest object nesting accepted in a request body. */
-export const MAX_PAYLOAD_DEPTH = 32;
-/** Largest serialized request body accepted, in characters. */
-export const MAX_PAYLOAD_BYTES = 1_048_576;
-
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const CRLF = /[\r\n]/;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const PRE_ENCODED_TRAVERSAL = /%2e|%2f|%5c/i;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://billingconductor.${DEFAULT_REGION}.amazonaws.com`;
 
 /** Encodes one path segment, rejecting CRLF and traversal attempts. */
 export function encodeSegment(value: string): string {
@@ -743,7 +124,7 @@ function assertSafeQueryPart(key: string, value: string): void {
 }
 
 /** Appends query parameters to `path`, preserving any fragment. */
-export function appendQuery(path: string, params: Record<string, QueryValue>): string {
+export function appendQuery(path: string, params: Record<string, T.QueryValue>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === "") {
@@ -839,12 +220,12 @@ export function sanitizeJsonValue(value: unknown, depth = 0, seen = new WeakSet<
 }
 
 /** Sanitizes a request body and enforces the maximum serialized size. */
-export function sanitizePayload(body: JsonObject): JsonObject {
+export function sanitizePayload(body: T.JsonObject): T.JsonObject {
   const clean = sanitizeJsonValue(body) as Record<string, unknown>;
   if (JSON.stringify(clean).length > MAX_PAYLOAD_BYTES) {
     throw new Error("Payload exceeds maximum size");
   }
-  return clean as JsonObject;
+  return clean as T.JsonObject;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -871,7 +252,7 @@ function parseBody(text: string): unknown {
   }
 }
 
-function backoffMs(attempt: number, retryAfter: string | null): number {
+function backoff(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
 }
@@ -915,9 +296,6 @@ function resolveBaseUrl(raw: string): URL {
   return url;
 }
 
-/** Transport signature shared by every endpoint method. */
-type Send = (method: string, path: string, body?: JsonObject, options?: RequestOptions) => Promise<unknown>;
-
 /**
  * Client for the AWS Billing Conductor API.
  *
@@ -934,11 +312,10 @@ export class BillingConductorClient {
   private readonly signal: AbortSignal | undefined;
   private readonly tokenProvider: ((staleToken?: string) => Promise<string>) | undefined;
   private readonly authHeader: string;
-  private readonly send: Send;
   private cachedToken: string | null = null;
   private pendingToken: Promise<string> | null = null;
 
-  constructor(config: BillingConductorClientConfig = {}) {
+  constructor(config: T.BillingConductorClientConfig = {}) {
     const base = resolveBaseUrl(
       config.baseUrl ?? `https://billingconductor.${config.region ?? DEFAULT_REGION}.amazonaws.com`
     );
@@ -954,77 +331,6 @@ export class BillingConductorClient {
     this.signal = config.signal;
     this.tokenProvider = config.tokenProvider;
     this.authHeader = config.authHeader ?? "Authorization";
-    this.send = async (method, path, body, options) => {
-      const external = options?.signal ?? this.signal;
-      if (aborted(external)) {
-        throw new Error(`Request aborted before dispatch: ${path}`);
-      }
-      const url = this.buildUrl(path);
-      const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
-      const baseHeaders = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        const safe = sanitizeHeader(key, value);
-        baseHeaders.set(safe.name, safe.value);
-      }
-      let token = await this.authToken();
-      let lastError: unknown;
-
-      for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        const onAbort = (): void => controller.abort();
-        external?.addEventListener("abort", onAbort);
-        try {
-          const headers = new Headers(baseHeaders);
-          if (token !== null) {
-            headers.set(this.authHeader, token);
-          }
-          const response = await this.fetchImpl(url, {
-            method,
-            headers,
-            body: payload,
-            signal: controller.signal,
-          });
-          const parsed = parseBody(await response.text());
-          if (response.ok) {
-            return parsed;
-          }
-          if (response.status === 401 && token !== null) {
-            const refreshed = await this.refreshAfterUnauthorized(token);
-            if (refreshed !== null && attempt < this.maxRetries) {
-              token = refreshed;
-              continue;
-            }
-          }
-          if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-            await sleep(backoffMs(attempt, response.headers.get("Retry-After")), external);
-            continue;
-          }
-          throw new BillingConductorApiError(
-            redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
-            response.status,
-            parsed
-          );
-        } catch (error) {
-          lastError = error;
-          if (error instanceof BillingConductorApiError) {
-            throw error;
-          }
-          if (aborted(external) || attempt >= this.maxRetries) {
-            break;
-          }
-          try {
-            await sleep(backoffMs(attempt, null), external);
-          } catch {
-            break;
-          }
-        } finally {
-          clearTimeout(timer);
-          external?.removeEventListener("abort", onAbort);
-        }
-      }
-      throw new Error(redactSecrets(lastError instanceof Error ? lastError.message : String(lastError)));
-    };
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -1085,294 +391,267 @@ export class BillingConductorClient {
     return this.authToken();
   }
 
+  /** One request: sanitization, auth, timeout, retry and error mapping. */
+  private async send(
+    method: string,
+    path: string,
+    body?: T.JsonObject,
+    options?: T.RequestOptions
+  ): Promise<unknown> {
+    const external = options?.signal ?? this.signal;
+    if (aborted(external)) {
+      throw new Error(`Request aborted before dispatch: ${path}`);
+    }
+    const url = this.buildUrl(path);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
+    const baseHeaders = new Headers(this.defaultHeaders);
+    for (const [key, value] of Object.entries(options?.headers ?? {})) {
+      const safe = sanitizeHeader(key, value);
+      baseHeaders.set(safe.name, safe.value);
+    }
+    let token = await this.authToken();
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const onAbort = (): void => controller.abort();
+      external?.addEventListener("abort", onAbort);
+      try {
+        const headers = new Headers(baseHeaders);
+        if (token !== null) {
+          headers.set(this.authHeader, token);
+        }
+        const response = await this.fetchImpl(url, {
+          method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const parsed = parseBody(await response.text());
+        if (response.ok) {
+          return parsed;
+        }
+        if (response.status === 401 && token !== null) {
+          const refreshed = await this.refreshAfterUnauthorized(token);
+          if (refreshed !== null && attempt < this.maxRetries) {
+            token = refreshed;
+            continue;
+          }
+        }
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          await sleep(backoff(attempt, response.headers.get("Retry-After")), external);
+          continue;
+        }
+        throw new BillingConductorApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
+      } catch (error) {
+        lastError = error;
+        if (error instanceof BillingConductorApiError) {
+          throw error;
+        }
+        if (aborted(external) || attempt >= this.maxRetries) {
+          break;
+        }
+        try {
+          await sleep(backoff(attempt, null), external);
+        } catch {
+          break;
+        }
+      } finally {
+        clearTimeout(timer);
+        external?.removeEventListener("abort", onAbort);
+      }
+    }
+    throw new Error(redactSecrets(lastError instanceof Error ? lastError.message : String(lastError)));
+  }
+
   /** Dispatches a row of {@link OPERATIONS} by operation id. */
   dispatch(
     operationId: string,
-    body?: JsonObject,
-    query: Record<string, QueryValue> = {},
+    body?: T.JsonObject,
+    query: Record<string, T.QueryValue> = {},
     pathParams: Record<string, string> = {},
-    options?: RequestOptions
+    options?: T.RequestOptions
   ): Promise<unknown> {
     const [method, template] = findOperation(operationId);
-    return this.send(method, appendQuery(fillPath(template, pathParams), query), body, options);
-  }
-
-  /** Connects an array of account IDs to a billing group. */
-  associateAccounts(body: AssociateAccountsRequest, options?: RequestOptions): Promise<AssociateAccountsOutput> {
-    return this.send("POST", "/associate-accounts", body, options) as Promise<AssociateAccountsOutput>;
-  }
-
-  /** Connects pricing rule ARNs to a pricing plan. */
-  associatePricingRules(
-    body: AssociatePricingRulesRequest,
-    options?: RequestOptions
-  ): Promise<AssociatePricingRulesOutput> {
-    return this.send("PUT", "/associate-pricing-rules", body, options) as Promise<AssociatePricingRulesOutput>;
-  }
-
-  /** Associates a batch of resources to a percentage custom line item. */
-  batchAssociateResourcesToCustomLineItem(
-    body: BatchAssociateResourcesToCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<BatchAssociateResourcesToCustomLineItemOutput> {
     return this.send(
-      "PUT",
-      "/batch-associate-resources-to-custom-line-item",
+      method,
+      appendQuery(fillPath(template.split("#")[0] ?? template, pathParams), query),
       body,
       options
-    ) as Promise<BatchAssociateResourcesToCustomLineItemOutput>;
-  }
-
-  /** Disassociates a batch of resources from a percentage custom line item. */
-  batchDisassociateResourcesFromCustomLineItem(
-    body: BatchDisassociateResourcesFromCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<BatchDisassociateResourcesFromCustomLineItemOutput> {
-    return this.send(
-      "PUT",
-      "/batch-disassociate-resources-from-custom-line-item",
-      body,
-      options
-    ) as Promise<BatchDisassociateResourcesFromCustomLineItemOutput>;
-  }
-
-  /** Creates a billing group that resembles a consolidated billing family. */
-  createBillingGroup(body: CreateBillingGroupRequest, options?: RequestOptions): Promise<BillingGroupArnOutput> {
-    return this.send("POST", "/create-billing-group", body, options) as Promise<BillingGroupArnOutput>;
-  }
-
-  /** Creates a one-time fixed charge or discount on a billing group. */
-  createCustomLineItem(
-    body: CreateCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<CustomLineItemArnOutput> {
-    return this.send("POST", "/create-custom-line-item", body, options) as Promise<CustomLineItemArnOutput>;
-  }
-
-  /** Creates a pricing plan used for computing charges for billing groups. */
-  createPricingPlan(body: CreatePricingPlanRequest, options?: RequestOptions): Promise<PricingPlanArnOutput> {
-    return this.send("POST", "/create-pricing-plan", body, options) as Promise<PricingPlanArnOutput>;
-  }
-
-  /** Creates a pricing rule that can be associated to pricing plans. */
-  createPricingRule(body: CreatePricingRuleRequest, options?: RequestOptions): Promise<PricingRuleArnOutput> {
-    return this.send("POST", "/create-pricing-rule", body, options) as Promise<PricingRuleArnOutput>;
-  }
-
-  /** Deletes a billing group. */
-  deleteBillingGroup(body: DeleteBillingGroupRequest, options?: RequestOptions): Promise<BillingGroupArnOutput> {
-    return this.send("POST", "/delete-billing-group", body, options) as Promise<BillingGroupArnOutput>;
-  }
-
-  /** Deletes a custom line item in the current or previous billing period. */
-  deleteCustomLineItem(
-    body: DeleteCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<CustomLineItemArnOutput> {
-    return this.send("POST", "/delete-custom-line-item", body, options) as Promise<CustomLineItemArnOutput>;
-  }
-
-  /** Deletes a pricing plan that is not associated with any billing group. */
-  deletePricingPlan(body: DeletePricingPlanRequest, options?: RequestOptions): Promise<PricingPlanArnOutput> {
-    return this.send("POST", "/delete-pricing-plan", body, options) as Promise<PricingPlanArnOutput>;
-  }
-
-  /** Deletes the pricing rule identified by the input ARN. */
-  deletePricingRule(body: DeletePricingRuleRequest, options?: RequestOptions): Promise<PricingRuleArnOutput> {
-    return this.send("POST", "/delete-pricing-rule", body, options) as Promise<PricingRuleArnOutput>;
-  }
-
-  /** Removes the specified account IDs from the given billing group. */
-  disassociateAccounts(
-    body: DisassociateAccountsRequest,
-    options?: RequestOptions
-  ): Promise<AssociateAccountsOutput> {
-    return this.send("POST", "/disassociate-accounts", body, options) as Promise<AssociateAccountsOutput>;
-  }
-
-  /** Disassociates a list of pricing rules from a pricing plan. */
-  disassociatePricingRules(
-    body: DisassociatePricingRulesRequest,
-    options?: RequestOptions
-  ): Promise<AssociatePricingRulesOutput> {
-    return this.send("PUT", "/disassociate-pricing-rules", body, options) as Promise<AssociatePricingRulesOutput>;
-  }
-
-  /** Lists linked accounts associated with the payer account. */
-  listAccountAssociations(
-    body: ListAccountAssociationsRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListAccountAssociationsOutput> {
-    return this.send("POST", appendQuery("/list-account-associations", query), body, options) as Promise<
-      ListAccountAssociationsOutput
-    >;
-  }
-
-  /** Summarises actual and computed charges for each billing group. */
-  listBillingGroupCostReports(
-    body: ListBillingGroupCostReportsRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListBillingGroupCostReportsOutput> {
-    return this.send("POST", appendQuery("/list-billing-group-cost-reports", query), body, options) as Promise<
-      ListBillingGroupCostReportsOutput
-    >;
-  }
-
-  /** Lists billing groups for the given billing period. */
-  listBillingGroups(
-    body: ListBillingGroupsRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListBillingGroupsOutput> {
-    return this.send("POST", appendQuery("/list-billing-groups", query), body, options) as Promise<
-      ListBillingGroupsOutput
-    >;
-  }
-
-  /** Lists every custom line item version. */
-  listCustomLineItemVersions(
-    body: ListCustomLineItemVersionsRequest,
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListCustomLineItemVersionsOutput> {
-    return this.send("POST", appendQuery("/list-custom-line-item-versions", query), body, options) as Promise<
-      ListCustomLineItemVersionsOutput
-    >;
-  }
-
-  /** Lists all custom line items for the given billing period. */
-  listCustomLineItems(
-    body: ListCustomLineItemsRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListCustomLineItemsOutput> {
-    return this.send("POST", appendQuery("/list-custom-line-items", query), body, options) as Promise<
-      ListCustomLineItemsOutput
-    >;
-  }
-
-  /** Lists pricing plans for the given billing period. */
-  listPricingPlans(
-    body: ListPricingPlansRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListPricingPlansOutput> {
-    return this.send("POST", appendQuery("/list-pricing-plans", query), body, options) as Promise<
-      ListPricingPlansOutput
-    >;
-  }
-
-  /** Lists the pricing plans associated with a pricing rule. */
-  listPricingPlansAssociatedWithPricingRule(
-    body: ListPricingPlansAssociatedWithPricingRuleRequest,
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListPricingPlansAssociatedWithPricingRuleOutput> {
-    return this.send(
-      "POST",
-      appendQuery("/list-pricing-plans-associated-with-pricing-rule", query),
-      body,
-      options
-    ) as Promise<ListPricingPlansAssociatedWithPricingRuleOutput>;
-  }
-
-  /** Lists pricing rules that can be associated to pricing plans. */
-  listPricingRules(
-    body: ListPricingRulesRequest = {},
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListPricingRulesOutput> {
-    return this.send("POST", appendQuery("/list-pricing-rules", query), body, options) as Promise<
-      ListPricingRulesOutput
-    >;
-  }
-
-  /** Lists the pricing rules associated with a pricing plan. */
-  listPricingRulesAssociatedToPricingPlan(
-    body: ListPricingRulesAssociatedToPricingPlanRequest,
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListPricingRulesAssociatedToPricingPlanOutput> {
-    return this.send(
-      "POST",
-      appendQuery("/list-pricing-rules-associated-to-pricing-plan", query),
-      body,
-      options
-    ) as Promise<ListPricingRulesAssociatedToPricingPlanOutput>;
-  }
-
-  /** Lists the resources associated with a custom line item. */
-  listResourcesAssociatedToCustomLineItem(
-    body: ListResourcesAssociatedToCustomLineItemRequest,
-    query: PagingQuery = {},
-    options?: RequestOptions
-  ): Promise<ListResourcesAssociatedToCustomLineItemOutput> {
-    return this.send(
-      "POST",
-      appendQuery("/list-resources-associated-to-custom-line-item", query),
-      body,
-      options
-    ) as Promise<ListResourcesAssociatedToCustomLineItemOutput>;
+    );
   }
 
   /** Lists the tags of a resource. */
-  listTagsForResource(resourceArn: ResourceArn, options?: RequestOptions): Promise<ListTagsForResourceResponse> {
-    return this.send("GET", fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), undefined, options) as Promise<
-      ListTagsForResourceResponse
+  listTagsForResource(resourceArn: T.ResourceArn, options?: T.RequestOptions): Promise<T.ListTagsForResourceResponse> {
+    return this.dispatch("ListTagsForResource", undefined, {}, { ResourceArn: resourceArn }, options) as Promise<
+      T.ListTagsForResourceResponse
     >;
   }
 
   /** Associates the specified tags with a resource. */
   tagResource(
-    resourceArn: ResourceArn,
-    body: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.send("POST", fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), body, options) as Promise<
-      EmptyResponse
-    >;
+    resourceArn: T.ResourceArn,
+    body: T.TagResourceRequest,
+    options?: T.RequestOptions
+  ): Promise<T.EmptyResponse> {
+    return this.dispatch("TagResource", body, {}, { ResourceArn: resourceArn }, options) as Promise<T.EmptyResponse>;
   }
 
   /** Deletes specified tags from a resource. */
   untagResource(
-    resourceArn: ResourceArn,
+    resourceArn: T.ResourceArn,
     tagKeys: readonly string[],
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    const path = appendQuery(fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), { tagKeys });
-    return this.send("DELETE", path, undefined, options) as Promise<EmptyResponse>;
-  }
-
-  /** Updates an existing billing group. */
-  updateBillingGroup(
-    body: UpdateBillingGroupRequest,
-    options?: RequestOptions
-  ): Promise<UpdateBillingGroupOutput> {
-    return this.send("POST", "/update-billing-group", body, options) as Promise<UpdateBillingGroupOutput>;
-  }
-
-  /** Updates an existing custom line item in the current or previous billing period. */
-  updateCustomLineItem(
-    body: UpdateCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<UpdateCustomLineItemOutput> {
-    return this.send("POST", "/update-custom-line-item", body, options) as Promise<UpdateCustomLineItemOutput>;
-  }
-
-  /** Updates an existing pricing plan. */
-  updatePricingPlan(body: UpdatePricingPlanRequest, options?: RequestOptions): Promise<UpdatePricingPlanOutput> {
-    return this.send("PUT", "/update-pricing-plan", body, options) as Promise<UpdatePricingPlanOutput>;
-  }
-
-  /** Updates an existing pricing rule. */
-  updatePricingRule(body: UpdatePricingRuleRequest, options?: RequestOptions): Promise<UpdatePricingRuleOutput> {
-    return this.send("PUT", "/update-pricing-rule", body, options) as Promise<UpdatePricingRuleOutput>;
+    options?: T.RequestOptions
+  ): Promise<T.EmptyResponse> {
+    return this.dispatch(
+      "UntagResource",
+      undefined,
+      { tagKeys },
+      { ResourceArn: resourceArn },
+      options
+    ) as Promise<T.EmptyResponse>;
   }
 }
 
+/** Typed method surface generated from {@link OPERATIONS}, merged into the client. */
+export interface BillingConductorClient {
+  associateAccounts(body: T.AssociateAccountsRequest, options?: T.RequestOptions): Promise<T.AssociateAccountsOutput>;
+  associatePricingRules(
+    body: T.AssociatePricingRulesRequest,
+    options?: T.RequestOptions
+  ): Promise<T.AssociatePricingRulesOutput>;
+  batchAssociateResourcesToCustomLineItem(
+    body: T.BatchAssociateResourcesToCustomLineItemRequest,
+    options?: T.RequestOptions
+  ): Promise<T.BatchAssociateResourcesToCustomLineItemOutput>;
+  batchDisassociateResourcesFromCustomLineItem(
+    body: T.BatchDisassociateResourcesFromCustomLineItemRequest,
+    options?: T.RequestOptions
+  ): Promise<T.BatchDisassociateResourcesFromCustomLineItemOutput>;
+  createBillingGroup(
+    body: T.CreateBillingGroupRequest,
+    options?: T.RequestOptions
+  ): Promise<T.BillingGroupArnOutput>;
+  createCustomLineItem(
+    body: T.CreateCustomLineItemRequest,
+    options?: T.RequestOptions
+  ): Promise<T.CustomLineItemArnOutput>;
+  createPricingPlan(body: T.CreatePricingPlanRequest, options?: T.RequestOptions): Promise<T.PricingPlanArnOutput>;
+  createPricingRule(body: T.CreatePricingRuleRequest, options?: T.RequestOptions): Promise<T.PricingRuleArnOutput>;
+  deleteBillingGroup(
+    body: T.DeleteBillingGroupRequest,
+    options?: T.RequestOptions
+  ): Promise<T.BillingGroupArnOutput>;
+  deleteCustomLineItem(
+    body: T.DeleteCustomLineItemRequest,
+    options?: T.RequestOptions
+  ): Promise<T.CustomLineItemArnOutput>;
+  deletePricingPlan(body: T.DeletePricingPlanRequest, options?: T.RequestOptions): Promise<T.PricingPlanArnOutput>;
+  deletePricingRule(body: T.DeletePricingRuleRequest, options?: T.RequestOptions): Promise<T.PricingRuleArnOutput>;
+  disassociateAccounts(
+    body: T.DisassociateAccountsRequest,
+    options?: T.RequestOptions
+  ): Promise<T.AssociateAccountsOutput>;
+  disassociatePricingRules(
+    body: T.DisassociatePricingRulesRequest,
+    options?: T.RequestOptions
+  ): Promise<T.AssociatePricingRulesOutput>;
+  listAccountAssociations(
+    body?: T.ListAccountAssociationsRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListAccountAssociationsOutput>;
+  listBillingGroupCostReports(
+    body?: T.ListBillingGroupCostReportsRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListBillingGroupCostReportsOutput>;
+  listBillingGroups(
+    body?: T.ListBillingGroupsRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListBillingGroupsOutput>;
+  listCustomLineItemVersions(
+    body: T.ListCustomLineItemVersionsRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListCustomLineItemVersionsOutput>;
+  listCustomLineItems(
+    body?: T.ListCustomLineItemsRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListCustomLineItemsOutput>;
+  listPricingPlans(
+    body?: T.ListPricingPlansRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListPricingPlansOutput>;
+  listPricingPlansAssociatedWithPricingRule(
+    body: T.ListPricingPlansAssociatedWithPricingRuleRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListPricingPlansAssociatedWithPricingRuleOutput>;
+  listPricingRules(
+    body?: T.ListPricingRulesRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListPricingRulesOutput>;
+  listPricingRulesAssociatedToPricingPlan(
+    body: T.ListPricingRulesAssociatedToPricingPlanRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListPricingRulesAssociatedToPricingPlanOutput>;
+  listResourcesAssociatedToCustomLineItem(
+    body: T.ListResourcesAssociatedToCustomLineItemRequest,
+    query?: T.PagingQuery,
+    options?: T.RequestOptions
+  ): Promise<T.ListResourcesAssociatedToCustomLineItemOutput>;
+  updateBillingGroup(
+    body: T.UpdateBillingGroupRequest,
+    options?: T.RequestOptions
+  ): Promise<T.UpdateBillingGroupOutput>;
+  updateCustomLineItem(
+    body: T.UpdateCustomLineItemRequest,
+    options?: T.RequestOptions
+  ): Promise<T.UpdateCustomLineItemOutput>;
+  updatePricingPlan(
+    body: T.UpdatePricingPlanRequest,
+    options?: T.RequestOptions
+  ): Promise<T.UpdatePricingPlanOutput>;
+  updatePricingRule(body: T.UpdatePricingRuleRequest, options?: T.RequestOptions): Promise<T.UpdatePricingRuleOutput>;
+}
+
+type GeneratedMethod = (
+  body?: T.JsonObject,
+  second?: unknown,
+  third?: T.RequestOptions
+) => Promise<unknown>;
+
+const methodTable = BillingConductorClient.prototype as unknown as Record<string, GeneratedMethod>;
+
+// One generated method per body/query operation; the path operations are written above.
+for (const [, path, operationId, paged] of OPERATIONS) {
+  if (path.includes("{")) {
+    continue;
+  }
+  methodTable[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: BillingConductorClient,
+    body?: T.JsonObject,
+    second?: unknown,
+    third?: T.RequestOptions
+  ): Promise<unknown> {
+    return paged
+      ? this.dispatch(operationId, body, (second ?? {}) as T.PagingQuery, {}, third)
+      : this.dispatch(operationId, body, {}, {}, second as T.RequestOptions);
+  };
+}
+
 /** Creates a client with the given configuration. */
-export function createClient(config: BillingConductorClientConfig = {}): BillingConductorClient {
+export function createClient(config: T.BillingConductorClientConfig = {}): BillingConductorClient {
   return new BillingConductorClient(config);
 }
