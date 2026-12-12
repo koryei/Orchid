@@ -2,15 +2,26 @@
  * Zero-dependency TypeScript SDK for the Azure Consumption Management API
  * (`apisguru-apis-azure.com-consumption-2018-10-01-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * The retrying, origin-locked request engine lives in `@factory/core`; this
+ * module only declares the endpoint manifest and one thin method per row.
  */
+import {
+  ApiError,
+  ConsumptionTransport,
+  type CallOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type Query,
+  type QueryValue,
+  type RequestOptions,
+  type TransportOptions,
+} from "@factory/core/kits/apisguru-apis-azure.com-consumption-2018-10-01-swagger/transport";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export { ApiError, ConsumptionTransport };
+export type { CallOptions, EndpointSpec, FetchLike, Query, QueryValue, RequestOptions };
+
+/** Constructor options for {@link OrchidClient}. */
+export type ClientOptions = TransportOptions;
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -63,66 +74,17 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Consumption/budgets/{budgetName}", operationId: "Budgets_CreateOrUpdateByResourceGroupName" },
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Query-string bag shared by every operation. */
-export type Query = Record<string, QueryValue>;
-
-/** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
-  baseUrl?: string;
-  /** API version sent as `api-version` (default `2018-10-01`). */
-  apiVersion?: string;
-  /** Bearer token for the Azure AD OAuth2 flow. */
-  accessToken?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
-/** Options accepted by {@link OrchidClient.request}. */
-export interface CallOptions extends RequestOptions {
-  pathParams?: Record<string, string>;
-  query?: Query;
-  body?: unknown;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 /** Generic resource envelope shared by most Consumption responses. */
 export interface Resource {
   readonly id?: string;
   readonly name?: string;
   readonly type?: string;
   readonly tags?: Record<string, string>;
+}
+
+/** Resource carrying an untyped ARM `properties` bag. */
+interface WithProperties extends Resource {
+  readonly properties?: Record<string, unknown>;
 }
 
 /** Generic paged list envelope. */
@@ -132,186 +94,46 @@ export interface ListResult<Item> {
 }
 
 /** Balance resource. */
-export interface Balance extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
+export type Balance = WithProperties;
+/** Charge summary resource. */
+export type ChargeSummary = WithProperties;
+/** Marketplace usage record. */
+export type Marketplace = WithProperties;
+/** Usage detail record. */
+export type UsageDetail = WithProperties;
+/** Reservation detail record. */
+export type ReservationDetail = WithProperties;
+/** Reservation summary record. */
+export type ReservationSummary = WithProperties;
+/** Tenant detail resource. */
+export type Tenant = WithProperties;
+/** Aggregated cost resource. */
+export type ManagementGroupAggregatedCostResult = WithProperties;
+/** Forecast resource. */
+export type Forecast = WithProperties;
+/** Price sheet resource. */
+export type PriceSheetResult = WithProperties;
 
 /** Budget resource. */
-export interface Budget extends Resource {
+export interface Budget extends WithProperties {
   readonly eTag?: string;
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Charge summary resource. */
-export interface ChargeSummary extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Marketplace usage record. */
-export interface Marketplace extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Usage detail record. */
-export interface UsageDetail extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Reservation detail record. */
-export interface ReservationDetail extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Reservation summary record. */
-export interface ReservationSummary extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Reservation recommendation record. */
-export interface ReservationRecommendation extends Resource {
-  readonly properties?: Record<string, unknown>;
-  readonly sku?: string;
-  readonly location?: string;
-}
-
-/** Price sheet resource. */
-export interface PriceSheetResult extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Tenant detail resource. */
-export interface Tenant extends Resource {
-  readonly properties?: Record<string, unknown>;
 }
 
 /** Tag resource. */
-export interface TagsResult extends Resource {
+export interface TagsResult extends WithProperties {
   readonly eTag?: string;
-  readonly properties?: Record<string, unknown>;
 }
 
-/** Aggregated cost resource. */
-export interface ManagementGroupAggregatedCostResult extends Resource {
-  readonly properties?: Record<string, unknown>;
+/** Reservation recommendation record. */
+export interface ReservationRecommendation extends WithProperties {
+  readonly sku?: string;
+  readonly location?: string;
 }
 
 /** Consumption REST API operation. */
 export interface Operation {
   readonly name?: string;
   readonly display?: Record<string, unknown>;
-}
-
-/** Forecast resource. */
-export interface Forecast extends Resource {
-  readonly properties?: Record<string, unknown>;
-}
-
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-10-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_RETRY_AFTER_MS = 2_000;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function fillPath(template: string, params: Record<string, string> | undefined): string {
-  return template.replace(/\{([^{}]+)\}/g, (_match: string, key: string): string => {
-    const value = params?.[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-/** Parse a `Retry-After` header (delta-seconds or HTTP date) into milliseconds. */
-function parseRetryAfter(header: string | null): number {
-  if (header === null) {
-    return 0;
-  }
-  const trimmed = header.trim();
-  if (trimmed.length === 0) {
-    return 0;
-  }
-  const seconds = Number(trimmed);
-  if (Number.isFinite(seconds)) {
-    return seconds > 0 ? seconds * 1000 : 0;
-  }
-  const at = Date.parse(trimmed);
-  if (Number.isFinite(at)) {
-    return Math.max(0, at - Date.now());
-  }
-  return 0;
-}
-
-function abortError(signal: AbortSignal): unknown {
-  const reason: unknown = signal.reason;
-  if (reason instanceof Error) {
-    return reason;
-  }
-  if (typeof reason === "string") {
-    return new Error(reason);
-  }
-  return new Error("The operation was aborted");
-}
-
-function isAbortLike(error: unknown): boolean {
-  if (error === null || typeof error !== "object") {
-    return false;
-  }
-  const named = error as { name?: unknown; code?: unknown };
-  return (
-    named.name === "AbortError" ||
-    named.name === "TimeoutError" ||
-    named.code === "ABORT_ERR" ||
-    named.code === "ETIMEDOUT"
-  );
-}
-
-/** Sleep that rejects as soon as the caller aborts. */
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal === undefined) {
-    return sleep(ms);
-  }
-  if (signal.aborted) {
-    return Promise.reject(abortError(signal));
-  }
-  return new Promise<void>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(abortError(signal));
-    };
-    timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /**
@@ -321,138 +143,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
  * const budgets = await client.budgetsList("subscription-id");
  */
-export class OrchidClient {
-  readonly baseUrl: string;
-  readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-  }
-
-  /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Query): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url;
-  }
-
-  /**
-   * Execute one operation: path templating, query encoding, retries and decoding.
-   *
-   * A caller abort is terminal: it is never retried and never masked by a
-   * transport error. A per-attempt timeout is terminal as well and surfaces as
-   * a `Request timed out after <n>ms` error, while 429/502/503/504 responses and
-   * transport failures are retried with `Retry-After`-aware exponential backoff.
-   */
-  async request<T>(method: string, pathTemplate: string, options: CallOptions = {}): Promise<T> {
-    const path = fillPath(pathTemplate, options.pathParams);
-    const url = this.buildUrl(path, { "api-version": this.apiVersion, ...options.query });
-    const caller = options.signal;
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (caller?.aborted) {
-        throw abortError(caller);
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort(caller?.reason ?? new Error("The operation was aborted"));
-      caller?.addEventListener("abort", forwardAbort, { once: true });
-      let retry: number | null = null;
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        let body: string | undefined;
-        if (options.body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          body = JSON.stringify(options.body);
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          retry = this.retryDelay(response, attempt);
-        } else {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-        }
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (caller?.aborted) {
-          throw abortError(caller);
-        }
-        if (controller.signal.aborted) {
-          throw controller.signal.reason instanceof Error
-            ? controller.signal.reason
-            : new Error(`Request timed out after ${this.timeoutMs}ms`);
-        }
-        lastError = isAbortLike(error) ? new Error(`Request aborted: ${method} ${path}`) : error;
-        if (attempt < this.maxRetries) {
-          retry = this.baseDelayMs * 2 ** attempt;
-        }
-      } finally {
-        clearTimeout(timer);
-        caller?.removeEventListener("abort", forwardAbort);
-      }
-
-      if (retry !== null) {
-        await delay(retry, caller);
-        continue;
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  /** Retry delay in milliseconds, honouring `Retry-After` up to a bounded cap. */
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-    if (retryAfter > 0) {
-      return Math.min(retryAfter, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * 2 ** attempt;
-  }
-
+export class OrchidClient extends ConsumptionTransport {
   /** `Tenants_Get` — gets a Tenant Properties. */
   tenantsGet(billingAccountId: string, billingProfileId: string, query: Query = {}, options: RequestOptions = {}): Promise<ListResult<Tenant>> {
     return this.request("GET", "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/billingProfiles/{billingProfileId}/providers/Microsoft.Consumption/tenants", { pathParams: { billingAccountId, billingProfileId }, query, ...options });
