@@ -1,6 +1,6 @@
 # Twilio - Autopilot
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > This is the public Twilio REST API.
 
@@ -10,7 +10,7 @@
 | **API version** | 1.53.0 |
 | **Operations** | 52 |
 | **Base URL** | `https://autopilot.twilio.com` |
-| **Authentication** | HTTP Basic (`accountSidauthToken`) |
+| **Authentication** | HTTP Basic: your Twilio account SID as the user name and your auth token as the password |
 
 ## What is in this package
 
@@ -19,8 +19,50 @@ It gives you two ways to call the same API:
 
 - `src/client.ts` — a zero-dependency TypeScript SDK built only on web standards (`fetch`, `URL`, `Headers`, `AbortController`). It exports `SDK_ENDPOINTS`, one entry for every operation below.
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
-- `src/index.ts` — re-exports both.
+- `src/oauth.ts` — `OAuthTokenProvider`, which caches one access token and refreshes it at most once at a time.
+- `src/index.ts` — re-exports the SDK, the MCP server and the OAuth helper.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+```ts
+import {
+  createClient,
+  type Assistant,
+} from "@orchid/apisguru-apis-twilio.com-twilio_autopilot_v1-1.53.0-openapi";
+
+const client = createClient({
+  accountSid: process.env.TWILIO_ACCOUNT_SID,
+  authToken: process.env.TWILIO_AUTH_TOKEN,
+});
+
+// List the Assistants on the account, one page at a time.
+const page = await client.listAssistant({ PageSize: 20 });
+const assistants: Assistant[] = page.assistants ?? [];
+
+// Create an Assistant, then read it back by SID.
+const created = await client.createAssistant({ FriendlyName: "Support bot" });
+const sid = created.sid ?? "";
+const fetched = await client.fetchAssistant(sid);
+
+// Work on one of its Tasks and add an example utterance.
+const task = await client.createTask(sid, { UniqueName: "greet" });
+await client.createSample(sid, task.sid ?? "", {
+  Language: "en-US",
+  TaggedText: "hello there",
+});
+```
+
+Every method rejects with `ApiError` when the API answers with a non-2xx status, and retries `429`, `502`, `503` and `504` responses (twice by default) before giving up.
+
+To use the MCP tools instead, build a server from the same client and call a tool by name:
+
+```ts
+import { createMcpServer } from "@orchid/apisguru-apis-twilio.com-twilio_autopilot_v1-1.53.0-openapi";
+
+const server = createMcpServer(client);
+const result = await server.callTool("list_assistant", { PageSize: 20 });
+```
 
 ## Operations (40 of 52 shown)
 
