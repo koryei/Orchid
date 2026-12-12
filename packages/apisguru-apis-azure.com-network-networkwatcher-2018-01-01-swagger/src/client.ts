@@ -4,21 +4,32 @@
  *
  * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation lives in one compact route table and the typed method surface is
- * generated from it at load time, which keeps the minified bundle tiny.
+ * generated from it at load time; the request pipeline itself is shared through
+ * `@factory/core`, which keeps the minified bundle tiny.
  */
+import {
+  DirectApiError,
+  buildOriginUrl,
+  sendDirectRequest,
+  type DirectClientConfig,
+  type DirectResponse,
+} from "@factory/core/direct-request";
+import { watcherParamNames } from "@factory/core/network-watcher-params";
+import { pathParamsOf } from "./part-call";
 import type {
   ClientOptions,
   EndpointSpec,
-  FetchLike,
   MethodName,
   OperationMeta,
+  Params,
   PathParams,
-  PathValue,
   RequestOptions,
-  ResponseEnvelope,
 } from "./types";
 
 export * from "./types";
+
+/** Error thrown for non-2xx responses or malformed payloads. */
+export const ApiError = DirectApiError;
 
 const S = "/subscriptions/{subscriptionId}";
 const G = `${S}/resourceGroups/{resourceGroupName}`;
@@ -81,7 +92,7 @@ const BODY_IDS = new Set<string>([
 
 /** `NetworkWatchers_ListAll` -> `networkWatchersListAll`. */
 function methodName(operationId: string): MethodName {
-  const [group, action] = operationId.split("_") as [string, string];
+  const [group = "", action = ""] = operationId.split("_");
   const head = group.charAt(0).toLowerCase() + group.slice(1);
   const tail = action.charAt(0).toUpperCase() + action.slice(1);
   return `${head}${tail}` as MethodName;
@@ -89,7 +100,7 @@ function methodName(operationId: string): MethodName {
 
 /** Every operation of the OpenAPI document with its generated method name. */
 export const OPERATIONS: readonly OperationMeta[] = TABLE.map((row) => {
-  const [method, path, operationId] = row.split("|") as [string, string, string];
+  const [method = "", path = "", operationId = ""] = row.split("|");
   return {
     method,
     path,
@@ -115,67 +126,10 @@ export function operationFor(name: string): OperationMeta | undefined {
 }
 
 /** Placeholder names (`subscriptionId`, ...) used by a path template. */
-export function pathParamNames(template: string): readonly string[] {
-  return Array.from(template.matchAll(/\{([^}]+)\}/g), (match) => match[1] as string);
-}
+export const pathParamNames = watcherParamNames;
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-01";
-const RETRYABLE = new Set([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("\0")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
-    return text;
-  }
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-/** Parameters accepted by a generated method: path placeholders plus an optional body. */
-export type Params = { readonly body?: unknown } & Readonly<Record<string, unknown>>;
 
 /** Generated method surface, merged into {@link OrchidClient} below. */
 export type ApiMethods = {
@@ -191,45 +145,18 @@ export type ApiMethods = {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  readonly apiVersion: string;
+  private readonly config: DirectClientConfig;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.config = { ...options, baseUrl: this.baseUrl, apiVersion: this.apiVersion };
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(pathTemplate: string, pathParams: PathParams = {}): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = Object.prototype.hasOwnProperty.call(pathParams, key) ? pathParams[key] : undefined;
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return sanitizePathParam(value);
-    });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    return url;
+    return buildOriginUrl(this.baseUrl, pathTemplate, pathParams);
   }
 
   /** Invoke one operation from the route table by generated method name. */
@@ -238,93 +165,17 @@ export class OrchidClient {
     if (!operation) {
       throw new Error(`Unknown operation: ${name}`);
     }
-    const response = await this.request(operation, params as PathParams, params.body, options);
+    const response = await this.request(operation, pathParamsOf(params), params.body, options);
     return response.data;
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private async request(
+  private request(
     operation: OperationMeta,
     pathParams: PathParams,
     body: unknown,
     options: RequestOptions
-  ): Promise<ResponseEnvelope<unknown>> {
-    const { method, path } = operation;
-    const url = this.buildUrl(path, pathParams);
-    url.searchParams.set("api-version", options.apiVersion ?? this.apiVersion);
-    const hasBody = body !== undefined;
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (hasBody) {
-          headers.set("Content-Type", "application/json");
-        }
-        const token = await this.resolveToken();
-        if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: hasBody ? JSON.stringify(body) : undefined,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
-        if (response.ok) {
-          return { status: response.status, data: parsed };
-        }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+  ): Promise<DirectResponse> {
+    return sendDirectRequest(this.config, operation.method, operation.path, pathParams, body, options);
   }
 }
 

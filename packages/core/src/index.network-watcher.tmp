@@ -1,0 +1,8 @@
+Scratch note left by the Network Watcher loc-purge ticket.
+The shared helpers it names now live in real modules:
+  direct-request.ts        request pipeline (URL, headers, retry, timeout)
+  mcp-kit.ts               MCP tool and server assembly
+  network-watcher-params.ts  path placeholder names
+  network-watcher-types.ts   Azure Network Watcher resource shapes
+  network-watcher-models.ts  Azure Network Watcher request/response shapes
+This file is not compiled and can be removed.

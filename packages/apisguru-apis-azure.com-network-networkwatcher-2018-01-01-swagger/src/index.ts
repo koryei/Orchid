@@ -16,7 +16,6 @@ export {
   createMcpServer,
   createMcpTools,
   type McpServer,
-  type McpTextContent,
   type McpTool,
   type McpToolResult,
 } from "./mcp";

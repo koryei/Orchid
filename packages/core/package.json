@@ -24,6 +24,11 @@
     "./billing-conductor-types": "./src/billing-conductor-types.ts",
     "./billing-conductor-client": "./src/billing-conductor-client.ts",
     "./eventgrid-client": "./src/eventgrid-client.ts",
-    "./eventgrid-mcp": "./src/eventgrid-mcp.ts"
+    "./eventgrid-mcp": "./src/eventgrid-mcp.ts",
+    "./direct-request": "./src/direct-request.ts",
+    "./mcp-kit": "./src/mcp-kit.ts",
+    "./network-watcher-types": "./src/network-watcher-types.ts",
+    "./network-watcher-models": "./src/network-watcher-models.ts",
+    "./network-watcher-params": "./src/network-watcher-params.ts"
   }
 }
