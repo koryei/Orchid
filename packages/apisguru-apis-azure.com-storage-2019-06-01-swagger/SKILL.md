@@ -11,12 +11,45 @@ description: Call the StorageManagementClient API (version 2019-06-01, 24 operat
 
 Use it when you need to talk to the StorageManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+## Trigger phrases
+
+Reach for this package when a request sounds like one of these. Each line names
+the operation that answers it.
+
+- "List the storage accounts in my subscription" → `StorageAccountsList`
+  (`storage_accounts_list`).
+- "Which storage accounts are in resource group X?" → `StorageAccountsListByResourceGroup`
+  (`storage_accounts_list_by_resource_group`).
+- "Show me the settings for storage account X" → `StorageAccountsGetProperties`
+  (`storage_accounts_get_properties`).
+- "Create a storage account", "Change the SKU or tags of a storage account" or
+  "Delete a storage account" → `StorageAccountsCreate`, `StorageAccountsUpdate` and
+  `StorageAccountsDelete`.
+- "Is this storage account name free?" → `StorageAccountsCheckNameAvailability`.
+- "How much storage quota has a location used?" → `UsagesListByLocation`.
+- "Which storage SKUs can I use?" → `SkusList`.
+- "List the access keys of a storage account", "Regenerate a key" or "Revoke
+  user delegation keys" → `StorageAccountsListKeys`, `StorageAccountsRegenerateKey` and
+  `StorageAccountsRevokeUserDelegationKeys`.
+- "Create an account SAS or a service SAS token" → `StorageAccountsListAccountSAS` and
+  `StorageAccountsListServiceSAS`.
+- "Fail over this storage account" → `StorageAccountsFailover`.
+- "Restore blobs in these ranges" → `StorageAccountsRestoreBlobRanges`.
+- "Get, set or delete the lifecycle management policy" → `ManagementPoliciesGet`,
+  `ManagementPoliciesCreateOrUpdate` and `ManagementPoliciesDelete`.
+- "Approve or remove a private endpoint connection", or "which private link
+  resources does this account need?" → `PrivateEndpointConnectionsGet`,
+  `PrivateEndpointConnectionsPut`, `PrivateEndpointConnectionsDelete` and
+  `PrivateLinkResourcesListByStorageAccount`.
+- "What operations does the Storage provider expose?" → `OperationsList`.
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-storage-2019-06-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
 2. MCP: the tools live in `packages/apisguru-apis-azure.com-storage-2019-06-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azureauth`). Pass the token as `accessToken`; the client sends it as `Authorization: Bearer <token>`.
+5. Subscription: pass `subscriptionId` to the constructor so you do not repeat it in every path.
 
 ## Operations (24)
 

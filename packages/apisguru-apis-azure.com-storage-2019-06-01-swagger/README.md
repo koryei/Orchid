@@ -1,6 +1,6 @@
 # StorageManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Azure Storage Management API.
 
@@ -21,6 +21,32 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+The client sends your bearer token in the `Authorization` header and fills the `subscriptionId` path segment for you.
+
+```ts
+import { OrchidClient } from "@orchid/apisguru-apis-azure.com-storage-2019-06-01-swagger";
+
+const client = new OrchidClient({
+  subscriptionId: "<subscription-id>",
+  accessToken: "<oauth-access-token>",
+});
+
+// GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts
+const accounts = await client.listStorageAccounts();
+console.log(accounts.value?.[0]?.name);
+
+// GET .../resourceGroups/{resourceGroupName}/.../storageAccounts/{accountName}
+const account = await client.getAccount({
+  resourceGroupName: "my-resource-group",
+  accountName: "mystorageaccount",
+});
+console.log(account.properties?.provisioningState);
+```
+
+`createClient(options)` returns the same client without `new`. Pass a function as `accessToken` if your token changes: the client calls it once per request and shares one in-flight refresh across concurrent calls. Retries for `429`, `502`, `503` and `504` responses are on by default (`maxRetries: 2`), and every option (`timeoutMs`, `baseUrl`, `fetch`, ...) is documented on `ClientOptions`.
 
 ## Operations (24)
 
