@@ -1,5 +1,4 @@
 export {
-  API_PATHS,
   ApiError,
   DEFAULT_API_VERSION,
   DEFAULT_BASE_URL,
@@ -43,6 +42,8 @@ export {
   type VirtualMachineScaleSetVM,
   type VirtualMachineSize,
 } from "./client";
+
+export type { OrchidMethods } from "./endpoints/methods";
 
 export {
   MAX_INPUT_STRING,

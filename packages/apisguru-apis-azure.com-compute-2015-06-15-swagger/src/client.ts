@@ -1,14 +1,6 @@
-/**
- * Zero-dependency TypeScript SDK for the Azure Compute Management API
- * (`2015-06-15`) built on Web Standards only: `fetch`, `URL`, `Headers`,
- * `AbortController`.
- *
- * Every user-controlled value (path parameters, query values, header names and
- * values, tokens, JSON bodies) passes through the hardening helpers below before
- * it reaches the network, blocking SSRF origin overrides, path traversal,
- * prototype pollution, CRLF header injection, unbounded payloads and token
- * leakage in error messages.
- */
+import { ROWS } from "./endpoints";
+import type { OrchidMethods } from "./endpoints/methods";
+import { presentQuery } from "./buildUrl";
 
 /** HTTP verbs used by the Compute API. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -26,10 +18,10 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Per-call options. */
 export type RequestOptions = { signal?: AbortSignal };
 
-/** Parameters accepted by {@link OrchidClient.invoke}. */
+/** Parameters accepted by `invoke`. */
 export type CallParams = RequestOptions & Record<string, unknown>;
 
-/** Constructor options for {@link OrchidClient}. */
+/** Constructor options for the client. */
 export type ClientOptions = {
   /** API root, defaults to the Azure Resource Manager endpoint. */
   baseUrl?: string;
@@ -149,115 +141,8 @@ export const MAX_BODY_DEPTH = 12;
 /** Largest accepted JSON request body node count. */
 export const MAX_BODY_NODES = 2000;
 
-const ARM = "/subscriptions/{subscriptionId}";
-const RG = `${ARM}/resourceGroups/{resourceGroupName}`;
-const COMPUTE = `${ARM}/providers/Microsoft.Compute`;
-const MICROSOFT_COMPUTE = COMPUTE.slice(ARM.length + 1);
-const LOCATION = `${COMPUTE}/locations/{location}`;
-const IMAGE = `${LOCATION}/publishers/{publisherName}/artifacttypes`;
-const VERSIONS = `${IMAGE}/vmimage/offers/{offer}/skus/{skus}/versions`;
-const EXTENSIONS = `${IMAGE}/vmextension/types/{type}/versions`;
-const SCALE_SETS = `${RG}/${MICROSOFT_COMPUTE}/virtualMachineScaleSets`;
-const SCALE_SET = `${SCALE_SETS}/{vmScaleSetName}`;
-const SCALE_SET_VM = `${SCALE_SETS}/{vmScaleSetName}/virtualmachines/{instanceId}`;
-const VMS = `${RG}/${MICROSOFT_COMPUTE}/virtualMachines`;
-const VM = `${VMS}/{vmName}`;
-const VM_EXTENSIONS = `${VM}/extensions/{vmExtensionName}`;
-const AVAILABILITY_SETS = `${RG}/${MICROSOFT_COMPUTE}/availabilitySets`;
-
-/** Path templates of every operation, shared by the SDK and the MCP server. */
-export const API_PATHS = {
-  publishers: `${LOCATION}/publishers`,
-  extensionTypes: `${IMAGE}/vmextension/types`,
-  extensionVersions: EXTENSIONS,
-  extensionVersion: `${EXTENSIONS}/{version}`,
-  offers: `${IMAGE}/vmimage/offers`,
-  skus: `${IMAGE}/vmimage/offers/{offer}/skus`,
-  imageVersions: VERSIONS,
-  imageVersion: `${VERSIONS}/{version}`,
-  usages: `${LOCATION}/usages`,
-  vmSizes: `${LOCATION}/vmSizes`,
-  subscriptionScaleSets: `${COMPUTE}/virtualMachineScaleSets`,
-  subscriptionVms: `${COMPUTE}/virtualMachines`,
-  availabilitySets: AVAILABILITY_SETS,
-  availabilitySet: `${AVAILABILITY_SETS}/{availabilitySetName}`,
-  availabilitySetSizes: `${AVAILABILITY_SETS}/{availabilitySetName}/vmSizes`,
-  scaleSets: SCALE_SETS,
-  scaleSet: SCALE_SET,
-  scaleSetVms: `${SCALE_SETS}/{virtualMachineScaleSetName}/virtualMachines`,
-  scaleSetVm: SCALE_SET_VM,
-  vms: VMS,
-  vm: VM,
-  vmExtensions: VM_EXTENSIONS,
-  vmSizesOfVm: `${VM}/vmSizes`,
-} as const;
-
-const P = API_PATHS;
-
-/** One operation: `[method, path template, operationId]`. */
-type Op = readonly [HttpMethod, string, string];
-
-/** Every operation keyed by its typed SDK method name. */
-const OPS: Record<string, Op> = {
-  listPublishers: ["GET", P.publishers, "VirtualMachineImages_ListPublishers"],
-  listExtensionTypes: ["GET", P.extensionTypes, "VirtualMachineExtensionImages_ListTypes"],
-  listExtensionVersions: ["GET", P.extensionVersions, "VirtualMachineExtensionImages_ListVersions"],
-  getExtensionImage: ["GET", P.extensionVersion, "VirtualMachineExtensionImages_Get"],
-  listOffers: ["GET", P.offers, "VirtualMachineImages_ListOffers"],
-  listSkus: ["GET", P.skus, "VirtualMachineImages_ListSkus"],
-  listImageVersions: ["GET", P.imageVersions, "VirtualMachineImages_List"],
-  getImage: ["GET", P.imageVersion, "VirtualMachineImages_Get"],
-  listUsages: ["GET", P.usages, "Usage_List"],
-  listVmSizes: ["GET", P.vmSizes, "VirtualMachineSizes_List"],
-  listAllScaleSets: ["GET", P.subscriptionScaleSets, "VirtualMachineScaleSets_ListAll"],
-  listAllVirtualMachines: ["GET", P.subscriptionVms, "VirtualMachines_ListAll"],
-  listAvailabilitySets: ["GET", P.availabilitySets, "AvailabilitySets_List"],
-  deleteAvailabilitySet: ["DELETE", P.availabilitySet, "AvailabilitySets_Delete"],
-  getAvailabilitySet: ["GET", P.availabilitySet, "AvailabilitySets_Get"],
-  createOrUpdateAvailabilitySet: ["PUT", P.availabilitySet, "AvailabilitySets_CreateOrUpdate"],
-  listAvailabilitySetSizes: ["GET", P.availabilitySetSizes, "AvailabilitySets_ListAvailableSizes"],
-  listScaleSets: ["GET", P.scaleSets, "VirtualMachineScaleSets_List"],
-  listScaleSetVMs: ["GET", P.scaleSetVms, "VirtualMachineScaleSetVMs_List"],
-  deleteScaleSet: ["DELETE", P.scaleSet, "VirtualMachineScaleSets_Delete"],
-  getScaleSet: ["GET", P.scaleSet, "VirtualMachineScaleSets_Get"],
-  createOrUpdateScaleSet: ["PUT", P.scaleSet, "VirtualMachineScaleSets_CreateOrUpdate"],
-  deallocateScaleSet: ["POST", `${P.scaleSet}/deallocate`, "VirtualMachineScaleSets_Deallocate"],
-  deleteScaleSetInstances: ["POST", `${P.scaleSet}/delete`, "VirtualMachineScaleSets_DeleteInstances"],
-  getScaleSetInstanceView: ["GET", `${P.scaleSet}/instanceView`, "VirtualMachineScaleSets_GetInstanceView"],
-  updateScaleSetInstances: ["POST", `${P.scaleSet}/manualupgrade`, "VirtualMachineScaleSets_UpdateInstances"],
-  powerOffScaleSet: ["POST", `${P.scaleSet}/poweroff`, "VirtualMachineScaleSets_PowerOff"],
-  reimageScaleSet: ["POST", `${P.scaleSet}/reimage`, "VirtualMachineScaleSets_Reimage"],
-  restartScaleSet: ["POST", `${P.scaleSet}/restart`, "VirtualMachineScaleSets_Restart"],
-  listScaleSetSkus: ["GET", `${P.scaleSet}/skus`, "VirtualMachineScaleSets_ListSkus"],
-  startScaleSet: ["POST", `${P.scaleSet}/start`, "VirtualMachineScaleSets_Start"],
-  deleteScaleSetVM: ["DELETE", P.scaleSetVm, "VirtualMachineScaleSetVMs_Delete"],
-  getScaleSetVM: ["GET", P.scaleSetVm, "VirtualMachineScaleSetVMs_Get"],
-  deallocateScaleSetVM: ["POST", `${P.scaleSetVm}/deallocate`, "VirtualMachineScaleSetVMs_Deallocate"],
-  getScaleSetVMInstanceView: ["GET", `${P.scaleSetVm}/instanceView`, "VirtualMachineScaleSetVMs_GetInstanceView"],
-  powerOffScaleSetVM: ["POST", `${P.scaleSetVm}/poweroff`, "VirtualMachineScaleSetVMs_PowerOff"],
-  reimageScaleSetVM: ["POST", `${P.scaleSetVm}/reimage`, "VirtualMachineScaleSetVMs_Reimage"],
-  restartScaleSetVM: ["POST", `${P.scaleSetVm}/restart`, "VirtualMachineScaleSetVMs_Restart"],
-  startScaleSetVM: ["POST", `${P.scaleSetVm}/start`, "VirtualMachineScaleSetVMs_Start"],
-  listVirtualMachines: ["GET", P.vms, "VirtualMachines_List"],
-  deleteVirtualMachine: ["DELETE", P.vm, "VirtualMachines_Delete"],
-  getVirtualMachine: ["GET", P.vm, "VirtualMachines_Get"],
-  createOrUpdateVirtualMachine: ["PUT", P.vm, "VirtualMachines_CreateOrUpdate"],
-  captureVirtualMachine: ["POST", `${P.vm}/capture`, "VirtualMachines_Capture"],
-  deallocateVirtualMachine: ["POST", `${P.vm}/deallocate`, "VirtualMachines_Deallocate"],
-  deleteVirtualMachineExtension: ["DELETE", P.vmExtensions, "VirtualMachineExtensions_Delete"],
-  getVirtualMachineExtension: ["GET", P.vmExtensions, "VirtualMachineExtensions_Get"],
-  updateVirtualMachineExtension: ["PATCH", P.vmExtensions, "VirtualMachineExtensions_Update"],
-  createOrUpdateVirtualMachineExtension: ["PUT", P.vmExtensions, "VirtualMachineExtensions_CreateOrUpdate"],
-  generalizeVirtualMachine: ["POST", `${P.vm}/generalize`, "VirtualMachines_Generalize"],
-  powerOffVirtualMachine: ["POST", `${P.vm}/powerOff`, "VirtualMachines_PowerOff"],
-  redeployVirtualMachine: ["POST", `${P.vm}/redeploy`, "VirtualMachines_Redeploy"],
-  restartVirtualMachine: ["POST", `${P.vm}/restart`, "VirtualMachines_Restart"],
-  startVirtualMachine: ["POST", `${P.vm}/start`, "VirtualMachines_Start"],
-  listVirtualMachineSizes: ["GET", P.vmSizesOfVm, "VirtualMachines_ListAvailableSizes"],
-};
-
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(OPS).map(([method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
   method,
   path,
   operationId,
@@ -283,8 +168,6 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const UNSAFE_SEGMENT = /[/\\?#@:]/;
 const CRLF = /[\r\n\u0000]/;
 const PLACEHOLDER = /\{([^}]+)\}/g;
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Repeatedly percent-decode a value so encoded traversal cannot slip through. */
 export function decodeRepeatedly(text: string, rounds = 3): string {
@@ -457,13 +340,6 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
   return out;
 }
 
-function errorMessage(error: unknown, method: string, path: string): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-  return `Request failed: ${method} ${path}`;
-}
-
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -478,351 +354,8 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function compact(entries: Record<string, QueryValue>): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  for (const [key, value] of Object.entries(entries)) {
-    if (value !== undefined && value !== null && value !== "") {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
-/** Typed operation methods of {@link OrchidClient} (one per OpenAPI operation). */
-export interface OrchidClient {
-  /** `VirtualMachineImages_ListPublishers` */
-  listPublishers(location: string, options?: RequestOptions): Promise<VirtualMachineImageResource[]>;
-  /** `VirtualMachineExtensionImages_ListTypes` */
-  listExtensionTypes(
-    location: string,
-    publisherName: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtensionImage[]>;
-  /** `VirtualMachineExtensionImages_ListVersions` */
-  listExtensionVersions(
-    location: string,
-    publisherName: string,
-    type: string,
-    query?: { filter?: string; top?: number; orderby?: string },
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtensionImage[]>;
-  /** `VirtualMachineExtensionImages_Get` */
-  getExtensionImage(
-    location: string,
-    publisherName: string,
-    type: string,
-    version: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtensionImage>;
-  /** `VirtualMachineImages_ListOffers` */
-  listOffers(location: string, publisherName: string, options?: RequestOptions): Promise<VirtualMachineImageResource[]>;
-  /** `VirtualMachineImages_ListSkus` */
-  listSkus(
-    location: string,
-    publisherName: string,
-    offer: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineImageResource[]>;
-  /** `VirtualMachineImages_List` */
-  listImageVersions(
-    location: string,
-    publisherName: string,
-    offer: string,
-    skus: string,
-    query?: { filter?: string; top?: number; orderby?: string },
-    options?: RequestOptions
-  ): Promise<VirtualMachineImageResource[]>;
-  /** `VirtualMachineImages_Get` */
-  getImage(
-    location: string,
-    publisherName: string,
-    offer: string,
-    skus: string,
-    version: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineImage>;
-  /** `Usage_List` */
-  listUsages(location: string, options?: RequestOptions): Promise<ListResult<Usage>>;
-  /** `VirtualMachineSizes_List` */
-  listVmSizes(location: string, options?: RequestOptions): Promise<ListResult<VirtualMachineSize>>;
-  /** `VirtualMachineScaleSets_ListAll` */
-  listAllScaleSets(options?: RequestOptions): Promise<ListResult<VirtualMachineScaleSet>>;
-  /** `VirtualMachines_ListAll` */
-  listAllVirtualMachines(options?: RequestOptions): Promise<ListResult<VirtualMachine>>;
-  /** `AvailabilitySets_List` */
-  listAvailabilitySets(resourceGroupName: string, options?: RequestOptions): Promise<ListResult<AvailabilitySet>>;
-  /** `AvailabilitySets_Delete` */
-  deleteAvailabilitySet(
-    resourceGroupName: string,
-    availabilitySetName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `AvailabilitySets_Get` */
-  getAvailabilitySet(
-    resourceGroupName: string,
-    availabilitySetName: string,
-    options?: RequestOptions
-  ): Promise<AvailabilitySet>;
-  /** `AvailabilitySets_CreateOrUpdate` */
-  createOrUpdateAvailabilitySet(
-    resourceGroupName: string,
-    availabilitySetName: string,
-    body: AvailabilitySet,
-    options?: RequestOptions
-  ): Promise<AvailabilitySet>;
-  /** `AvailabilitySets_ListAvailableSizes` */
-  listAvailabilitySetSizes(
-    resourceGroupName: string,
-    availabilitySetName: string,
-    options?: RequestOptions
-  ): Promise<ListResult<VirtualMachineSize>>;
-  /** `VirtualMachineScaleSets_List` */
-  listScaleSets(resourceGroupName: string, options?: RequestOptions): Promise<ListResult<VirtualMachineScaleSet>>;
-  /** `VirtualMachineScaleSetVMs_List` */
-  listScaleSetVMs(
-    resourceGroupName: string,
-    virtualMachineScaleSetName: string,
-    query?: { filter?: string; select?: string; expand?: string },
-    options?: RequestOptions
-  ): Promise<ListResult<VirtualMachineScaleSetVM>>;
-  /** `VirtualMachineScaleSets_Delete` */
-  deleteScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_Get` */
-  getScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineScaleSet>;
-  /** `VirtualMachineScaleSets_CreateOrUpdate` */
-  createOrUpdateScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body: VirtualMachineScaleSet,
-    options?: RequestOptions
-  ): Promise<VirtualMachineScaleSet>;
-  /** `VirtualMachineScaleSets_Deallocate` */
-  deallocateScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body?: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_DeleteInstances` */
-  deleteScaleSetInstances(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_GetInstanceView` */
-  getScaleSetInstanceView(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    options?: RequestOptions
-  ): Promise<JsonObject>;
-  /** `VirtualMachineScaleSets_UpdateInstances` */
-  updateScaleSetInstances(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_PowerOff` */
-  powerOffScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body?: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_Reimage` */
-  reimageScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_Restart` */
-  restartScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body?: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSets_ListSkus` */
-  listScaleSetSkus(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    options?: RequestOptions
-  ): Promise<ListResult<JsonObject>>;
-  /** `VirtualMachineScaleSets_Start` */
-  startScaleSet(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    body?: JsonObject,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_Delete` */
-  deleteScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_Get` */
-  getScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineScaleSetVM>;
-  /** `VirtualMachineScaleSetVMs_Deallocate` */
-  deallocateScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_GetInstanceView` */
-  getScaleSetVMInstanceView(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<JsonObject>;
-  /** `VirtualMachineScaleSetVMs_PowerOff` */
-  powerOffScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_Reimage` */
-  reimageScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_Restart` */
-  restartScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineScaleSetVMs_Start` */
-  startScaleSetVM(
-    resourceGroupName: string,
-    vmScaleSetName: string,
-    instanceId: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_List` */
-  listVirtualMachines(resourceGroupName: string, options?: RequestOptions): Promise<ListResult<VirtualMachine>>;
-  /** `VirtualMachines_Delete` */
-  deleteVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_Get` */
-  getVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    expand?: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachine>;
-  /** `VirtualMachines_CreateOrUpdate` */
-  createOrUpdateVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    body: VirtualMachine,
-    options?: RequestOptions
-  ): Promise<VirtualMachine>;
-  /** `VirtualMachines_Capture` */
-  captureVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject>;
-  /** `VirtualMachines_Deallocate` */
-  deallocateVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineExtensions_Delete` */
-  deleteVirtualMachineExtension(
-    resourceGroupName: string,
-    vmName: string,
-    vmExtensionName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachineExtensions_Get` */
-  getVirtualMachineExtension(
-    resourceGroupName: string,
-    vmName: string,
-    vmExtensionName: string,
-    expand?: string,
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtension>;
-  /** `VirtualMachineExtensions_Update` */
-  updateVirtualMachineExtension(
-    resourceGroupName: string,
-    vmName: string,
-    vmExtensionName: string,
-    body: VirtualMachineExtension,
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtension>;
-  /** `VirtualMachineExtensions_CreateOrUpdate` */
-  createOrUpdateVirtualMachineExtension(
-    resourceGroupName: string,
-    vmName: string,
-    vmExtensionName: string,
-    body: VirtualMachineExtension,
-    options?: RequestOptions
-  ): Promise<VirtualMachineExtension>;
-  /** `VirtualMachines_Generalize` */
-  generalizeVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_PowerOff` */
-  powerOffVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_Redeploy` */
-  redeployVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_Restart` */
-  restartVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_Start` */
-  startVirtualMachine(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<OperationStatusResponse>;
-  /** `VirtualMachines_ListAvailableSizes` */
-  listVirtualMachineSizes(
-    resourceGroupName: string,
-    vmName: string,
-    options?: RequestOptions
-  ): Promise<ListResult<VirtualMachineSize>>;
-}
+/** Typed operation methods merged onto the {@link OrchidClient} class type. */
+export interface OrchidClient extends OrchidMethods {}
 
 /**
  * Typed client for the Azure Compute Management API (2015-06-15).
@@ -884,7 +417,7 @@ export class OrchidClient {
     if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(compact(query))) {
+    for (const [key, value] of Object.entries(presentQuery(query))) {
       assertSafeKey(key, "query parameters");
       const text = String(value);
       if (text.length > MAX_QUERY_LENGTH) {
@@ -900,11 +433,11 @@ export class OrchidClient {
 
   /** Execute any operation of {@link SDK_ENDPOINTS} by its `operationId`. */
   invoke<T = JsonValue>(operationId: string, options: CallOptions = {}): Promise<T> {
-    const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
-    if (!endpoint) {
+    const row = ROWS.find((entry) => entry[2] === operationId);
+    if (!row) {
       throw new Error(`Unknown operationId: ${operationId}`);
     }
-    return this.send<T>(endpoint.method as HttpMethod, endpoint.path, options);
+    return this.send<T>(row[0] as HttpMethod, row[1], options);
   }
 
   /**
@@ -932,7 +465,7 @@ export class OrchidClient {
   /** Sleep that wakes up immediately when the caller aborts. */
   private async pause(ms: number, signal?: AbortSignal): Promise<void> {
     if (!signal) {
-      await sleep(ms);
+      await new Promise<void>((resolve) => setTimeout(resolve, ms));
       return;
     }
     await new Promise<void>((resolve) => {
@@ -958,6 +491,13 @@ export class OrchidClient {
     const token = await this.resolveToken();
     let attempt = 0;
     let lastError: unknown = null;
+    const fail = (error: unknown): Error =>
+      new Error(
+        redactSecrets(
+          error instanceof Error && error.message.length > 0 ? error.message : `Request failed: ${method} ${path}`,
+          [token]
+        )
+      );
 
     while (attempt <= this.maxRetries) {
       const controller = new AbortController();
@@ -985,7 +525,8 @@ export class OrchidClient {
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           attempt += 1;
-          await this.pause(this.retryDelay(response, attempt), caller);
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await this.pause(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * attempt, caller);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -996,7 +537,7 @@ export class OrchidClient {
         lastError = error;
         // A caller abort is final: never retry or wait on behalf of a cancelled request.
         if (caller?.aborted || attempt >= this.maxRetries) {
-          throw new Error(redactSecrets(errorMessage(error, method, path), [token]));
+          throw fail(error);
         }
         attempt += 1;
         await this.pause(this.baseDelayMs * attempt, caller);
@@ -1006,15 +547,7 @@ export class OrchidClient {
       }
     }
 
-    throw new Error(redactSecrets(errorMessage(lastError, method, path), [token]));
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * attempt;
+    throw fail(lastError);
   }
 }
 
@@ -1027,11 +560,11 @@ const isOptions = (value: unknown): value is RequestOptions =>
 
 const generated = OrchidClient.prototype as unknown as Record<string, Generated>;
 
-for (const [name, [method, path]] of Object.entries(OPS)) {
+for (const [method, path, operationId, name] of ROWS) {
   const keys = [...path.matchAll(PLACEHOLDER)]
     .map((match) => match[1] ?? "")
     .filter((key) => key.length > 0 && key !== "subscriptionId");
-  generated[name] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+  const dispatch = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
     const pathParams: Record<string, string | number> = {};
     keys.forEach((key, index) => {
       const value = args[index];
@@ -1063,8 +596,10 @@ for (const [name, [method, path]] of Object.entries(OPS)) {
         body = arg;
       }
     });
-    return this.send(method, path, { pathParams, query, body, signal });
+    return this.send(method as HttpMethod, path, { pathParams, query, body, signal });
   };
+  generated[name] = dispatch;
+  generated[operationId] = dispatch;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
