@@ -1,12 +1,2 @@
-import { OrchidClient } from "./client";
-import type { ClientOptions } from "./types";
-
-/**
- * Convenience factory mirroring `new OrchidClient(options)`.
- *
- * Kept in its own module so callers that only need the class never pull the
- * factory into their bundle.
- */
-export function createClient(options: ClientOptions = {}): OrchidClient {
-  return new OrchidClient(options);
-}
+/** Public entry point of the client factory. */
+export * from "@factory/core/kits/apisguru-apis-azure.com-batch-batchmanagement-2018-12-01-swagger/factory";
