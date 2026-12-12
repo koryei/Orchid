@@ -1,12 +1,11 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Cost Management API
- * (`apisguru-apis-azure.com-cost-management-costmanagement-2018-12-01-preview-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Cost Management API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of a compact route table; the typed methods,
+ * `SDK_ENDPOINTS` and the request plumbing are all derived from that table.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers` and `AbortController`.
  */
-
 import {
-  assertBaseUrlShape,
   encodeSegment,
   normalizeRequestPath,
   parseBaseUrl,
@@ -26,110 +25,19 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/departments/{departmentId}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageByDepartment",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/departments/{departmentId}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageByDepartment",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/departments/{departmentId}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListByDepartment",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageByEnrollmentAccount",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageByEnrollmentAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListByEnrollmentAccount",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageByBillingAccount",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.CostManagement/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageByManagmentGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageByManagmentGroup",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListByManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageBySubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CostManagement/dimensions",
-    operationId: "Dimensions_ListByResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.CostManagement/Forecast",
-    operationId: "Forecast_UsageByResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.CostManagement/Query",
-    operationId: "Query_UsageByResourceGroup",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Object carrying path, query and body parameters of one operation. */
+export type Params = Record<string, unknown>;
+
+/** Per-call options. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
 
 /** Granularity of the rows returned by a query or forecast. */
 export type GranularityType = "Daily" | "Monthly";
@@ -222,7 +130,7 @@ export interface OperationDisplay {
 }
 
 /** A Cost Management REST API operation. */
-export interface Operation {
+export interface OperationEntry {
   readonly display?: OperationDisplay;
   readonly name?: string;
 }
@@ -230,7 +138,7 @@ export interface Operation {
 /** Result of listing Cost Management operations. */
 export interface OperationListResult {
   readonly nextLink?: string;
-  readonly value?: readonly Operation[];
+  readonly value?: readonly OperationEntry[];
 }
 
 /** Aggregation expression used in a report. */
@@ -314,11 +222,6 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
 }
 
 /** Options accepted by `Operations_List`. */
@@ -421,15 +324,87 @@ export class ApiError extends Error {
   }
 }
 
+const COST_MANAGEMENT = "/providers/Microsoft.CostManagement";
+const BILLING_ACCOUNT = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
+const MANAGEMENT_GROUP = "/providers/Microsoft.Management/managementGroups/{managementGroupId}";
+const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
+const RESOURCE_GROUP = `${SUBSCRIPTION}/resourcegroups/{resourceGroupName}`;
+const DEPARTMENT = `${BILLING_ACCOUNT}/departments/{departmentId}`;
+const ENROLLMENT_ACCOUNT = `${BILLING_ACCOUNT}/enrollmentAccounts/{enrollmentAccountId}`;
+
+/** One operation: exported method name, HTTP verb and OpenAPI path template. */
+type Route = readonly [name: string, method: string, path: string];
+
+const ROUTES: readonly Route[] = [
+  ["operationsList", "GET", `${COST_MANAGEMENT}/operations`],
+  ["queryUsageByBillingAccount", "POST", `${BILLING_ACCOUNT}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageByBillingAccount", "POST", `${BILLING_ACCOUNT}${COST_MANAGEMENT}/Forecast`],
+  ["dimensionsListByBillingAccount", "GET", `${BILLING_ACCOUNT}${COST_MANAGEMENT}/dimensions`],
+  ["queryUsageByDepartment", "POST", `${DEPARTMENT}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageByDepartment", "POST", `${DEPARTMENT}${COST_MANAGEMENT}/Forecast`],
+  ["dimensionsListByDepartment", "GET", `${DEPARTMENT}${COST_MANAGEMENT}/dimensions`],
+  ["queryUsageByEnrollmentAccount", "POST", `${ENROLLMENT_ACCOUNT}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageByEnrollmentAccount", "POST", `${ENROLLMENT_ACCOUNT}${COST_MANAGEMENT}/Forecast`],
+  ["dimensionsListByEnrollmentAccount", "GET", `${ENROLLMENT_ACCOUNT}${COST_MANAGEMENT}/dimensions`],
+  ["queryUsageByManagementGroup", "POST", `${MANAGEMENT_GROUP}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageByManagementGroup", "POST", `${MANAGEMENT_GROUP}${COST_MANAGEMENT}/Forecast`],
+  ["dimensionsListByManagementGroup", "GET", `${MANAGEMENT_GROUP}${COST_MANAGEMENT}/dimensions`],
+  ["queryUsageBySubscription", "POST", `${SUBSCRIPTION}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageBySubscription", "POST", `${SUBSCRIPTION}${COST_MANAGEMENT}/Forecast`],
+  ["dimensionsListBySubscription", "GET", `${SUBSCRIPTION}${COST_MANAGEMENT}/dimensions`],
+  [
+    "dimensionsListByResourceGroup",
+    "GET",
+    `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${COST_MANAGEMENT}/dimensions`,
+  ],
+  ["queryUsageByResourceGroup", "POST", `${RESOURCE_GROUP}${COST_MANAGEMENT}/Query`],
+  ["forecastUsageByResourceGroup", "POST", `${RESOURCE_GROUP}${COST_MANAGEMENT}/Forecast`],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([operationId, method, path]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** OData query parameter mapped to the option name that carries it. */
+const QUERY_PARAMS: readonly (readonly [string, string])[] = [
+  ["$filter", "filter"],
+  ["$expand", "expand"],
+  ["$skiptoken", "skiptoken"],
+  ["$top", "top"],
+];
+
+/** Callable shape of every generated SDK method. */
+type Call<Result> = (params?: Params, options?: RequestOptions) => Promise<Result>;
+
+/** Typed methods generated from {@link ROUTES}. */
+export interface OrchidClient {
+  operationsList: Call<OperationListResult>;
+  queryUsageByBillingAccount: Call<QueryResult>;
+  forecastUsageByBillingAccount: Call<QueryResult>;
+  dimensionsListByBillingAccount: Call<DimensionsListResult>;
+  queryUsageByDepartment: Call<QueryResult>;
+  forecastUsageByDepartment: Call<QueryResult>;
+  dimensionsListByDepartment: Call<DimensionsListResult>;
+  queryUsageByEnrollmentAccount: Call<QueryResult>;
+  forecastUsageByEnrollmentAccount: Call<QueryResult>;
+  dimensionsListByEnrollmentAccount: Call<DimensionsListResult>;
+  queryUsageByManagementGroup: Call<QueryResult>;
+  forecastUsageByManagementGroup: Call<QueryResult>;
+  dimensionsListByManagementGroup: Call<DimensionsListResult>;
+  queryUsageBySubscription: Call<QueryResult>;
+  forecastUsageBySubscription: Call<QueryResult>;
+  dimensionsListBySubscription: Call<DimensionsListResult>;
+  dimensionsListByResourceGroup: Call<DimensionsListResult>;
+  queryUsageByResourceGroup: Call<QueryResult>;
+  forecastUsageByResourceGroup: Call<QueryResult>;
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-12-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-const BILLING_ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts";
-const COST_MANAGEMENT = "/providers/Microsoft.CostManagement";
-const MANAGEMENT_GROUPS = "/providers/Microsoft.Management/managementGroups";
-
-/** Responses above this size are refused instead of buffered. */
+const RETRYABLE = "429 502 503 504";
 const MAX_RESPONSE_LENGTH = 8_000_000;
 
 function sleep(ms: number): Promise<void> {
@@ -452,14 +427,30 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function queryParams(query: DimensionsListQuery): Record<string, QueryValue> {
-  return {
-    "$filter": query.filter,
-    "$expand": query.expand,
-    "$skiptoken": query.skiptoken,
-    "$top": query.top,
-    "api-version": query.apiVersion,
-  };
+/** Build the request path from the template, encoding and validating every segment. */
+function buildPath(template: string, params: Params): string {
+  return template.replace(/\{(\w+)\}/g, (_match: string, key: string) =>
+    encodeSegment(String(params[key] ?? ""), key)
+  );
+}
+
+/** Collect the OData query parameters plus the API version. */
+function buildQuery(params: Params, apiVersion: string): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = {};
+  for (const [name, key] of QUERY_PARAMS) {
+    const value = params[key];
+    if (typeof value === "string" || typeof value === "number") {
+      query[name] = value;
+    }
+  }
+  const requested = params.apiVersion;
+  query["api-version"] = typeof requested === "string" && requested.length > 0 ? requested : apiVersion;
+  return query;
+}
+
+/** Whether an operation carries a report request body. */
+function hasBody(path: string): boolean {
+  return path.endsWith("/Query") || path.endsWith("/Forecast");
 }
 
 /**
@@ -489,6 +480,11 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const methods = this as unknown as Record<string, Call<unknown>>;
+    for (const [name, method, path] of ROUTES) {
+      methods[name] = (params: Params = {}, call: RequestOptions = {}) =>
+        this.request(path, method, params, hasBody(path) ? params.body : undefined, call);
+    }
   }
 
   /**
@@ -505,8 +501,7 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const baseOrigin = parseBaseUrl(base).origin;
-    if (url.origin !== baseOrigin) {
+    if (url.origin !== parseBaseUrl(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (url.username !== "" || url.password !== "") {
@@ -523,301 +518,17 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.CostManagement/operations` — list available operations. */
-  async operationsList(
-    params: OperationsListParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      `${COST_MANAGEMENT}/operations`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/Query`. */
-  async queryUsageByBillingAccount(
-    params: BillingAccountReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/Forecast`. */
-  async forecastUsageByBillingAccount(
-    params: BillingAccountReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../billingAccounts/{billingAccountId}/providers/Microsoft.CostManagement/dimensions`. */
-  async dimensionsListByBillingAccount(
-    params: BillingAccountDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/departments/{departmentId}/.../Query`. */
-  async queryUsageByDepartment(
-    params: DepartmentReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/departments/${encodeSegment(params.departmentId, "departmentId")}${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/departments/{departmentId}/.../Forecast`. */
-  async forecastUsageByDepartment(
-    params: DepartmentReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/departments/${encodeSegment(params.departmentId, "departmentId")}${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../billingAccounts/{billingAccountId}/departments/{departmentId}/.../dimensions`. */
-  async dimensionsListByDepartment(
-    params: DepartmentDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/departments/${encodeSegment(params.departmentId, "departmentId")}${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/.../Query`. */
-  async queryUsageByEnrollmentAccount(
-    params: EnrollmentAccountReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}` +
-        `${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/.../Forecast`. */
-  async forecastUsageByEnrollmentAccount(
-    params: EnrollmentAccountReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}` +
-        `${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../billingAccounts/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}/.../dimensions`. */
-  async dimensionsListByEnrollmentAccount(
-    params: EnrollmentAccountDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `${BILLING_ACCOUNTS}/${encodeSegment(params.billingAccountId, "billingAccountId")}` +
-        `/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}` +
-        `${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/Query`. */
-  async queryUsageByManagementGroup(
-    params: ManagementGroupReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${MANAGEMENT_GROUPS}/${encodeSegment(params.managementGroupId, "managementGroupId")}${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/Forecast`. */
-  async forecastUsageByManagementGroup(
-    params: ManagementGroupReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `${MANAGEMENT_GROUPS}/${encodeSegment(params.managementGroupId, "managementGroupId")}${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../managementGroups/{managementGroupId}/providers/Microsoft.CostManagement/dimensions`. */
-  async dimensionsListByManagementGroup(
-    params: ManagementGroupDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `${MANAGEMENT_GROUPS}/${encodeSegment(params.managementGroupId, "managementGroupId")}${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/Query`. */
-  async queryUsageBySubscription(
-    params: SubscriptionReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/Forecast`. */
-  async forecastUsageBySubscription(
-    params: SubscriptionReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/dimensions`. */
-  async dimensionsListBySubscription(
-    params: SubscriptionDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/.../dimensions`. */
-  async dimensionsListByResourceGroup(
-    params: ResourceGroupDimensionsParams,
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    return this.request<DimensionsListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-        `${COST_MANAGEMENT}/dimensions`,
-      { ...queryParams(params), "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/.../Query`. */
-  async queryUsageByResourceGroup(
-    params: ResourceGroupReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourcegroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-        `${COST_MANAGEMENT}/Query`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/.../Forecast`. */
-  async forecastUsageByResourceGroup(
-    params: ResourceGroupReportParams,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    return this.request<QueryResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourcegroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-        `${COST_MANAGEMENT}/Forecast`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  private secrets(): readonly string[] {
-    return this.accessToken === undefined ? [] : [this.accessToken];
-  }
-
   private async request<T>(
+    template: string,
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
+    params: Params,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
+    const path = buildPath(template, params);
+    const url = this.buildUrl(path, buildQuery(params, this.apiVersion));
     const payload = body === undefined ? undefined : sanitizeJson(body);
-    let lastError: unknown = null;
+    const secrets = this.accessToken === undefined ? [] : [this.accessToken];
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -849,7 +560,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(String(response.status)) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -858,22 +569,17 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
-        throw new Error(redact(message, this.secrets()));
+        throw new Error(redact(error instanceof Error ? error.message : "Request failed", secrets));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(redact(lastError.message, this.secrets()));
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
