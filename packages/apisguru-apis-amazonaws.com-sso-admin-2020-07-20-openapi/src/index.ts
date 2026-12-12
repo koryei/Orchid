@@ -1,49 +1,51 @@
+/**
+ * Public entry of the SSO Admin SDK: the client, its endpoint manifest, the
+ * hardening helpers and the MCP tool surface.
+ */
 export {
   SsoAdminClient,
-  SsoAdminApiError,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
-  OPERATION_IDS,
   SDK_ENDPOINTS,
   createClient,
-  endpointPath,
+  AwsJsonTargetClient,
+  SsoAdminApiError,
+  SERVICE_TARGET_PREFIX,
+  TARGET_HEADER,
+  MAX_PAYLOAD_DEPTH,
   appendQuery,
   assertSafeHeader,
+  assertSafeHeaders,
   assertSafePayload,
   encodePathParam,
+  endpointPath,
   fillPath,
+  methodName,
   resolveSameOrigin,
   sanitizeValue,
   scrubSecret,
   serializePayload,
   splitTemplate,
   startAuthRefresh,
-  MAX_PAYLOAD_DEPTH,
 } from "./client";
 
+export { OPERATION_IDS, PAGINATED } from "./operations";
 export type { OperationId, SsoAdminMethods } from "./operations";
 
 export type * from "./reexports";
 
 export type {
   AccessControlAttribute,
-  AccessControlAttributeConfiguration,
-  AccessControlAttributeList,
   AccessControlAttributeValue,
   AccountAssignment,
-  AccountAssignmentList,
   AccountAssignmentOperationStatus,
   AccountAssignmentOperationStatusList,
   AccountAssignmentOperationStatusMetadata,
   AccountId,
-  AccountList,
   AttachedManagedPolicy,
-  AttachedManagedPolicyList,
   CustomerManagedPolicyReference,
   CustomerManagedPolicyReferenceList,
-  DateValue,
   Duration,
-  EmptyResponse,
   InstanceAccessControlAttributeConfiguration,
   InstanceAccessControlAttributeConfigurationStatus,
   InstanceArn,
@@ -51,13 +53,9 @@ export type {
   InstanceMetadata,
   ManagedPolicyArn,
   MaxResults,
-  OperationStatusFilter,
   PermissionSet,
   PermissionSetArn,
-  PermissionSetDescription,
   PermissionSetList,
-  PermissionSetName,
-  PermissionSetPolicyDocument,
   PermissionSetProvisioningStatus,
   PermissionSetProvisioningStatusList,
   PermissionSetProvisioningStatusMetadata,
@@ -66,14 +64,15 @@ export type {
   PrincipalType,
   ProvisionTargetType,
   ProvisioningStatus,
-  Reason,
   RelayState,
+  SsoAdminInput,
+  SsoAdminRequestOptions,
+  SsoAdminResponse,
   StatusValues,
   Tag,
   TagKeyList,
   TagList,
   TaggableResourceArn,
-  TargetId,
   TargetType,
   Token,
   UUId,
@@ -81,4 +80,9 @@ export type {
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, assertSafeToolInput } from "./mcp";
 
-export type { McpTool, SsoAdminInstanceArn, SsoAdminPermissionSetArn } from "./mcp";
+export type {
+  McpTool,
+  SsoAdminInstanceArn,
+  SsoAdminPermissionSetArn,
+  SsoAdminToolName,
+} from "./mcp";

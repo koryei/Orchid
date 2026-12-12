@@ -1,7 +1,7 @@
 /**
  * Shared type barrel: the small option/parameter bags that both the SDK client
- * and its consumers import. Keeping them in one module means the client can
- * re-export them without repeating each name.
+ * and its consumers import. The transport-shaped ones now come from the
+ * @factory/core kit so the package never repeats their declarations.
  */
 export type {
   AuthRefreshState,
@@ -10,6 +10,7 @@ export type {
   QueryParams,
   QueryValue,
   RequestOptions,
-  SsoAdminClientConfig,
   TemplateParts,
-} from "./types";
+} from "@factory/core/kits/apisguru-apis-amazonaws.com-sso-admin-2020-07-20-openapi/sso-admin";
+
+export type { SsoAdminClientConfig } from "./types";
