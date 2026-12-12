@@ -1,8 +1,8 @@
 export {
-  ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  ApiError,
   type ApiParams,
   type ApiTagDescriptionParams,
   type ApiTagParams,
@@ -50,3 +50,6 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { PATHS, ROUTES } from "./routes";
+export { TOOL_ROWS, type ToolRow } from "./tools";

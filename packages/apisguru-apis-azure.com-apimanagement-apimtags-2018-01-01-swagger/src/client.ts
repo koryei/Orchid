@@ -4,256 +4,47 @@
  * untrusted value validated before it can reach the network.
  */
 import { TokenGate, redactDeep, redactText } from "./security";
+import { PATHS, ROUTES } from "./routes";
+import {
+  ApiError,
+  type ApiParams,
+  type ApiTagDescriptionParams,
+  type ApiTagParams,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type ListOptions,
+  type OperationByTagsListOptions,
+  type OperationParams,
+  type OperationTagParams,
+  type PathValue,
+  type ProductParams,
+  type ProductTagParams,
+  type QueryValue,
+  type RequestOptions,
+  type ServiceParams,
+  type TagCollection,
+  type TagContract,
+  type TagCreateUpdateParameters,
+  type TagDescriptionCollection,
+  type TagDescriptionContract,
+  type TagDescriptionCreateParameters,
+  type TagParams,
+  type TagResourceCollection,
+} from "./types";
+import { buildUrl, header, resolveBase, type ResolvedBase } from "./url";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export * from "./types";
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-/** Path parameters accepted by the templated service routes. */
-export type PathValue = string | number | boolean;
-
-/** The Resource definition shared by every API Management entity. */
-export interface ResourceContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
-/** Tag contract properties. */
-export interface TagContractProperties {
-  readonly displayName: string;
-}
-/** Tag Contract details. */
-export interface TagContract extends ResourceContract {
-  readonly properties?: TagContractProperties;
-}
-/** Paged Tag list representation. */
-export interface TagCollection {
-  readonly nextLink?: string;
-  readonly value?: readonly TagContract[];
-}
-/** Parameters supplied to Create/Update Tag operations. */
-export interface TagCreateUpdateParameters {
-  readonly properties?: TagContractProperties;
-}
-/** Parameters supplied to the Create TagDescription operation. */
-export interface TagDescriptionBaseProperties {
-  readonly description?: string;
-  readonly externalDocsDescription?: string;
-  readonly externalDocsUrl?: string;
-}
-/** TagDescription contract Properties. */
-export interface TagDescriptionContractProperties extends TagDescriptionBaseProperties {
-  readonly displayName?: string;
-}
-/** Contract details of a tag description. */
-export interface TagDescriptionContract extends ResourceContract {
-  readonly properties?: TagDescriptionContractProperties;
-}
-/** Paged TagDescription list representation. */
-export interface TagDescriptionCollection {
-  readonly nextLink?: string;
-  readonly value?: readonly TagDescriptionContract[];
-}
-/** Parameters supplied to the Create TagDescription operation. */
-export interface TagDescriptionCreateParameters {
-  readonly properties?: TagDescriptionBaseProperties;
-}
-/** Product profile as embedded in a tag resource. */
-export interface TagProductContract {
-  readonly id?: string;
-  readonly name: string;
-  readonly approvalRequired?: boolean;
-  readonly description?: string;
-  readonly state?: "notPublished" | "published";
-  readonly subscriptionRequired?: boolean;
-  readonly subscriptionsLimit?: number;
-  readonly terms?: string;
-}
-/** API entity as embedded in a tag resource. */
-export interface TagApiContract {
-  readonly id?: string;
-  readonly name?: string;
-  readonly path?: string;
-  readonly protocols?: readonly string[];
-  readonly serviceUrl?: string;
-  readonly apiRevision?: string;
-  readonly apiRevisionDescription?: string;
-  readonly apiVersion?: string;
-  readonly apiVersionDescription?: string;
-  readonly apiVersionSetId?: string;
-  readonly description?: string;
-  readonly isCurrent?: boolean;
-  readonly isOnline?: boolean;
-  readonly type?: "http" | "soap";
-}
-/** Operation entity as embedded in a tag resource. */
-export interface TagOperationContract {
-  readonly id?: string;
-  readonly apiName?: string;
-  readonly apiRevision?: string;
-  readonly apiVersion?: string;
-  readonly description?: string;
-  readonly method?: string;
-  readonly name?: string;
-  readonly urlTemplate?: string;
-}
-/** Contract defining the Tag property in the Tag Resource Contract. */
-export interface TagResourceTag {
-  readonly id?: string;
-  readonly name?: string;
-}
-/** TagResource contract properties. */
-export interface TagResourceContract {
-  readonly tag: TagResourceTag;
-  readonly api?: TagApiContract;
-  readonly operation?: TagOperationContract;
-  readonly product?: TagProductContract;
-}
-/** Paged TagResource list representation. */
-export interface TagResourceCollection {
-  readonly count?: number;
-  readonly nextLink?: string;
-  readonly value?: readonly TagResourceContract[];
-}
-/** Error Field contract. */
-export interface ErrorFieldContract {
-  readonly code?: string;
-  readonly message?: string;
-  readonly target?: string;
-}
-/** Error Body contract. */
-export interface ErrorBodyContract {
-  readonly code?: string;
-  readonly details?: readonly ErrorFieldContract[];
-  readonly message?: string;
-}
-/** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
-  baseUrl?: string;
-  apiVersion?: string;
-  accessToken?: string | (() => string | Promise<string>);
-  headers?: Record<string, string>;
-  timeoutMs?: number;
-  maxRetries?: number;
-  baseDelayMs?: number;
-  fetch?: FetchLike;
-}
-/** Per-call options. */
-export interface RequestOptions {
-  readonly signal?: AbortSignal;
-  readonly apiVersion?: string;
-}
-/** Parameters shared by every service-scoped route. */
-export interface ServiceParams {
-  readonly subscriptionId: string;
-  readonly resourceGroupName: string;
-  readonly serviceName: string;
-}
-/** Parameters for the API-scoped routes. */
-export interface ApiParams extends ServiceParams {
-  readonly apiId: string;
-}
-/** Parameters for the operation-scoped routes. */
-export interface OperationParams extends ApiParams {
-  readonly operationId: string;
-}
-/** Parameters for the product-scoped routes. */
-export interface ProductParams extends ServiceParams {
-  readonly productId: string;
-}
-/** Parameters for the service-level tag routes. */
-export interface TagParams extends ServiceParams {
-  readonly tagId: string;
-}
-/** Parameters for a tag attached to an operation. */
-export interface OperationTagParams extends OperationParams {
-  readonly tagId: string;
-}
-/** Parameters for a tag attached to an API. */
-export interface ApiTagParams extends ApiParams {
-  readonly tagId: string;
-}
-/** Parameters for a tag description of an API. */
-export interface ApiTagDescriptionParams extends ApiParams {
-  readonly tagId: string;
-}
-/** Parameters for a tag attached to a product. */
-export interface ProductTagParams extends ProductParams {
-  readonly tagId: string;
-}
-/** OData paging parameters accepted by the list operations. */
-export interface ListOptions {
-  readonly filter?: string;
-  readonly top?: number;
-  readonly skip?: number;
-}
-/** OData paging parameters accepted by `operationListByTags`. */
-export interface OperationByTagsListOptions extends ListOptions {
-  readonly tags?: string;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-const S =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}";
-const A = `${S}/apis/{apiId}`;
-const O = `${A}/operations/{operationId}`;
-const P = `${S}/products/{productId}`;
-const ST = `${S}/tags`;
-const T = `${ST}/{tagId}`;
-const AT = `${A}/tags`;
-const OT = `${O}/tags`;
-const PT = `${P}/tags`;
-const D = `${A}/tagDescriptions`;
-
-/** `(method, path, operationId)` for 100% of the operations in the OpenAPI document. */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", OT, "Tag_ListByOperation"],
-  ["DELETE", `${OT}/{tagId}`, "Tag_DetachFromOperation"],
-  ["GET", `${OT}/{tagId}`, "Tag_GetByOperation"],
-  ["HEAD", `${OT}/{tagId}`, "Tag_GetEntityStateByOperation"],
-  ["PUT", `${OT}/{tagId}`, "Tag_AssignToOperation"],
-  ["GET", `${A}/operationsByTags`, "Operation_ListByTags"],
-  ["GET", D, "TagDescription_ListByApi"],
-  ["DELETE", `${D}/{tagId}`, "TagDescription_Delete"],
-  ["GET", `${D}/{tagId}`, "TagDescription_Get"],
-  ["HEAD", `${D}/{tagId}`, "TagDescription_GetEntityState"],
-  ["PUT", `${D}/{tagId}`, "TagDescription_CreateOrUpdate"],
-  ["GET", AT, "Tag_ListByApi"],
-  ["DELETE", `${AT}/{tagId}`, "Tag_DetachFromApi"],
-  ["GET", `${AT}/{tagId}`, "Tag_GetByApi"],
-  ["HEAD", `${AT}/{tagId}`, "Tag_GetEntityStateByApi"],
-  ["PUT", `${AT}/{tagId}`, "Tag_AssignToApi"],
-  ["GET", PT, "Tag_ListByProduct"],
-  ["DELETE", `${PT}/{tagId}`, "Tag_DetachFromProduct"],
-  ["GET", `${PT}/{tagId}`, "Tag_GetByProduct"],
-  ["HEAD", `${PT}/{tagId}`, "Tag_GetEntityStateByProduct"],
-  ["PUT", `${PT}/{tagId}`, "Tag_AssignToProduct"],
-  ["GET", ST, "Tag_ListByService"],
-  ["DELETE", T, "Tag_Delete"],
-  ["GET", T, "Tag_Get"],
-  ["HEAD", T, "Tag_GetEntityState"],
-  ["PATCH", T, "Tag_Update"],
-  ["PUT", T, "Tag_CreateOrUpdate"],
-];
+const {
+  apiTags: AT,
+  operationTags: OT,
+  productTags: PT,
+  serviceTags: ST,
+  tag: T,
+  tagDescriptions: D,
+  operationsByTags: OPERATIONS_BY_TAGS,
+} = PATHS;
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
@@ -267,87 +58,8 @@ const DEFAULT_API_VERSION = "2018-01-01";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const RESERVED = new Set(["authorization", "host", "content-length", "transfer-encoding", "connection"]);
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const CTRL = /[\u0000-\u001f\u007f]/;
-const DOTS = /[.\u2024\u3002\uff0e]{2,}/;
-const SEGMENT = /^[\w. -]{1,256}$/;
-const FORMATS: Record<string, RegExp> = {
-  subscriptionId: /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
-  resourceGroupName: /^[0-9a-zA-Z._()-]{1,90}$/,
-  serviceName: /^[a-zA-Z](?:[a-zA-Z0-9-]{0,48}[a-zA-Z0-9])?$/,
-  operationId: /^[\w.:/*+-]{1,256}$/,
-};
 
 type ResponseType = "json" | "text" | "empty";
-
-function header(value: string): string {
-  if (CTRL.test(value)) {
-    throw new Error("Invalid control or CRLF sequence in header value");
-  }
-  return value;
-}
-
-function segment(key: string, value: PathValue): string {
-  const raw = String(value);
-  if (CTRL.test(raw) || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${key}`);
-  }
-  let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    decoded = raw;
-  }
-  if (decoded !== raw || /[/\\]/.test(decoded) || DOTS.test(decoded)) {
-    throw new Error(`Unsafe path parameter: ${key}`);
-  }
-  if (!(FORMATS[key] ?? SEGMENT).test(decoded)) {
-    throw new Error(`Invalid path parameter format: ${key}`);
-  }
-  return encodeURIComponent(decoded);
-}
-
-function queryValue(key: string, value: QueryValue): string {
-  const text = String(value);
-  if (text.length > 4096 || CTRL.test(text)) {
-    throw new Error(`Unsafe query parameter: ${key}`);
-  }
-  if ((key === "$top" || key === "$skip") && !/^\d{1,9}$/.test(text)) {
-    throw new Error(`Invalid query parameter format: ${key}`);
-  }
-  return text;
-}
-
-function isIpLiteral(hostname: string): boolean {
-  const bare = hostname.replace(/^\[/, "").replace(/\]$/, "");
-  if (bare.includes(":")) {
-    return true;
-  }
-  const parts = bare.split(".");
-  return parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
-}
-
-function parseBase(raw: string): URL {
-  let base: URL;
-  try {
-    base = new URL(raw);
-  } catch {
-    throw new Error("Invalid base URL");
-  }
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
-  if (base.username !== "" || base.password !== "") {
-    throw new Error("Credentials are not allowed in the base URL");
-  }
-  if (base.search !== "" || base.hash !== "") {
-    throw new Error("Query strings and fragments are not allowed in the base URL");
-  }
-  const host = base.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || isIpLiteral(host) || host.startsWith("0x")) {
-    throw new Error("Blocked base URL host (SSRF)");
-  }
-  return base;
-}
 
 function assertSafeBody(body: unknown): void {
   if (body === null || typeof body !== "object") {
@@ -426,6 +138,7 @@ export class OrchidClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly gate: TokenGate | null;
+  private readonly resolved: ResolvedBase;
   private lastToken: string | undefined;
 
   constructor(options: ClientOptions = {}) {
@@ -438,6 +151,7 @@ export class OrchidClient {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.gate = typeof options.accessToken === "function" ? new TokenGate(options.accessToken) : null;
+    this.resolved = resolveBase(this.baseUrl);
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -446,32 +160,7 @@ export class OrchidClient {
     params: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = parseBase(this.baseUrl);
-    const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : undefined;
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return segment(key, value);
-    });
-    if (path.includes("..") || path.includes("\\") || CTRL.test(path)) {
-      throw new Error("Unsafe path template");
-    }
-    const prefix = base.pathname.replace(/\/+$/, "");
-    const url = new URL(`${base.origin}${prefix}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const key of Object.getOwnPropertyNames(query)) {
-      if (BAD_KEYS.has(key)) {
-        throw new Error(`Unsafe query parameter name: ${key}`);
-      }
-      const value = query[key];
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, queryValue(key, value));
-      }
-    }
-    return url;
+    return buildUrl(this.resolved, template, params, query);
   }
 
   /** `GET .../operations/{operationId}/tags` — lists all tags associated with the operation. */
@@ -520,7 +209,12 @@ export class OrchidClient {
     list: OperationByTagsListOptions = {},
     options: RequestOptions = {}
   ): Promise<TagResourceCollection> {
-    return this.req("GET", `${A}/operationsByTags`, params, options, { ...listQuery(list), tags: list.tags });
+    return this.req("GET", OPERATIONS_BY_TAGS, params, options, {
+      $filter: list.filter,
+      $top: list.top,
+      $skip: list.skip,
+      tags: list.tags,
+    });
   }
 
   /** `GET .../apis/{apiId}/tagDescriptions` — lists all tag descriptions in scope of the API. */
@@ -698,10 +392,9 @@ export class OrchidClient {
     body?: unknown,
     type: ResponseType = "json"
   ): Promise<T> {
-    const url = this.buildUrl(template, params as Record<string, PathValue>, {
-      ...(query ?? {}),
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const merged: Record<string, QueryValue> = query ? { ...query } : {};
+    merged["api-version"] = options.apiVersion ?? this.apiVersion;
+    const url = this.buildUrl(template, params as Record<string, PathValue>, merged);
     if (body !== undefined) {
       assertSafeBody(body);
     }
@@ -807,3 +500,6 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** The Tag service path templates, shared with the MCP tool catalogue. */
+export { PATHS } from "./routes";
