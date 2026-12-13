@@ -1,51 +1,94 @@
 ---
 name: apisguru-apis-postmarkapp-com-server-1-0-0-swagger
-description: Call the Postmark API API (version 1.0.0, 43 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-postmarkapp.com-server-1.0.0-swagger. Use when a task mentions Postmark API or operations such as getBounces, getSingleBounce, activateBounce.
+description: Send email and read Postmark account data (bounces, messages, stats, templates, inbound rules) from TypeScript or through MCP tools, using the zero-dependency Orchid package apisguru-apis-postmarkapp.com-server-1.0.0-swagger. Use when a task mentions Postmark, transactional email, email bounces, email templates or inbound email rules.
 ---
 
 # Postmark API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
+
+A typed TypeScript client and an MCP (Model Context Protocol) server for the
+Postmark API, version 1.0.0. It covers all 43 operations of the API.
+
+- SDK: `src/client.ts`. `SDK_ENDPOINTS` lists every operation.
+- MCP tools: `src/mcp.ts`. `MCP_TOOLS` has one tool per operation.
+- Base URL: `https://api.postmarkapp.com` by default (the OpenAPI document
+  lists `//api.postmarkapp.com`).
+- Authentication: a server token, passed as `serverToken` and sent in the
+  `X-Postmark-Server-Token` header.
 
 ## When to use this
 
-Use it when you need to talk to the Postmark API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task needs to talk to Postmark instead of writing raw
+HTTP calls. Typical trigger phrases:
+
+- "Send a transactional email" or "send a welcome email" → `sendEmail`,
+  `sendEmailWithTemplate`.
+- "Send the same email to a list of recipients" → `sendEmailBatch`,
+  `sendEmailBatchWithTemplates`.
+- "Why did this address bounce?" or "reactivate a bounced address" →
+  `getBounces`, `getSingleBounce`, `activateBounce`, `getBounceDump`.
+- "Search inbound mail" or "retry a failed inbound message" →
+  `searchInboundMessages`, `getInboundMessageDetails`,
+  `retryInboundMessageProcessing`, `bypassRulesForInboundMessage`.
+- "Search sent messages" or "who opened my email" → `searchOutboundMessages`,
+  `searchOpensForOutboundMessages`, `getOpensForSingleOutboundMessage`.
+- "Who clicked a link in my email" → `searchClicksForOutboundMessages`,
+  `getClicksForSingleOutboundMessage`.
+- "Show delivery, open, click, bounce or spam statistics" →
+  `getOutboundOverviewStatistics`, `getBounceCounts`,
+  `getOutboundOpenCounts`, `getSpamComplaints` and the other `get*Counts`
+  methods.
+- "Create or update an email template" → `listTemplates`, `createTemplate`,
+  `getSingleTemplate`, `updateTemplate`, `deleteTemplate`,
+  `testTemplateContent`.
+- "Change the server settings or webhook URLs" →
+  `getCurrentServerConfiguration`, `editCurrentServerConfiguration`.
+- "Allow an inbound address" → `listInboundRules`, `createInboundRule`,
+  `deleteInboundRule`.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-postmarkapp.com-server-1.0.0-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-postmarkapp.com-server-1.0.0-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `//api.postmarkapp.com`.
-4. Authentication: none declared in the OpenAPI document.
+SDK:
 
-## Operations (25 of 43 shown)
+```ts
+import { createClient } from "@orchid/apisguru-apis-postmarkapp.com-server-1.0.0-swagger";
 
-- `getBounces` — `GET /bounces`: Get bounces
-- `getSingleBounce` — `GET /bounces/{bounceid}`: Get a single bounce
-- `activateBounce` — `PUT /bounces/{bounceid}/activate`: Activate a bounce
-- `GET /bounces/{bounceid}/dump`: Get bounce dump
-- `getDeliveryStats` — `GET /deliverystats`: Get delivery stats
-- `sendEmail` — `POST /email`: Send a single email
-- `sendEmailBatch` — `POST /email/batch`: Send a batch of emails
-- `sendEmailBatchWithTemplates` — `POST /email/batchWithTemplates`: Send a batch of email using templates.
-- `sendEmailWithTemplate` — `POST /email/withTemplate`: Send an email using a Template
-- `searchInboundMessages` — `GET /messages/inbound`: Inbound message search
-- `bypassRulesForInboundMessage` — `PUT /messages/inbound/{messageid}/bypass`: Bypass rules for a blocked inbound message
-- `getInboundMessageDetails` — `GET /messages/inbound/{messageid}/details`: Inbound message details
-- `retryInboundMessageProcessing` — `PUT /messages/inbound/{messageid}/retry`: Retry a failed inbound message for processing
-- `searchOutboundMessages` — `GET /messages/outbound`: Outbound message search
-- `searchClicksForOutboundMessages` — `GET /messages/outbound/clicks`: Clicks for a all messages
-- `getClicksForSingleOutboundMessage` — `GET /messages/outbound/clicks/{messageid}`: Retrieve Message Clicks
-- `searchOpensForOutboundMessages` — `GET /messages/outbound/opens`: Opens for all messages
-- `getOpensForSingleOutboundMessage` — `GET /messages/outbound/opens/{messageid}`: Retrieve Message Opens
-- `getOutboundMessageDetails` — `GET /messages/outbound/{messageid}/details`: Outbound message details
-- `getOutboundMessageDump` — `GET /messages/outbound/{messageid}/dump`: Outbound message dump
-- `getCurrentServerConfiguration` — `GET /server`: Get Server Configuration
-- `editCurrentServerConfiguration` — `PUT /server`: Edit Server Configuration
-- `getOutboundOverviewStatistics` — `GET /stats/outbound`: Get outbound overview
-- `getBounceCounts` — `GET /stats/outbound/bounces`: Get bounce counts
-- `getOutboundClickCounts` — `GET /stats/outbound/clicks`: Get click counts
+const client = createClient({ serverToken: process.env.POSTMARK_SERVER_TOKEN });
+const sent = await client.sendEmail({
+  From: "sender@example.com",
+  To: "recipient@example.com",
+  Subject: "Hello",
+  TextBody: "Hello from Orchid.",
+});
+console.log(sent.MessageID);
+```
+
+MCP:
+
+```ts
+import { createClient, createMcpServer } from "@orchid/apisguru-apis-postmarkapp.com-server-1.0.0-swagger";
+
+const server = createMcpServer(createClient({ serverToken: process.env.POSTMARK_SERVER_TOKEN }));
+const tools = server.listTools(); // one tool per operation
+const result = await server.callTool("get_bounces", { count: 50, offset: 0 });
+console.log(result.content[0]?.text);
+```
+
+Tool names are operation names in snake case (`get_bounces`, `send_email`).
+Inputs are strict: path parameters are flat fields, query endpoints take the
+query fields flat, and body endpoints take `{ body: ... }`.
+
+## Things to know
+
+- Non-2xx responses throw `ApiError` with `status` and `body`.
+- `429`, `502`, `503` and `504` responses are retried (default 2 retries), and
+  `Retry-After` is honoured up to 2 seconds.
+- Each call accepts a last `options` argument with an `AbortSignal`.
+- `count` and `offset` are required by the paging endpoints, for example
+  `getBounces` and `listTemplates`.
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-postmarkapp.com-server-1.0.0-swagger/`.
+Run `bun test` inside
+`packages/apisguru-apis-postmarkapp.com-server-1.0.0-swagger/`.
