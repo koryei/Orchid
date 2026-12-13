@@ -1,51 +1,51 @@
 ---
 name: apisguru-apis-codat-io-assess-1-0-openapi
-description: Call the Assess API API (version 1.0, 27 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-codat.io-assess-1.0-openapi. Use when a task mentions Assess API or operations such as get-accounts-for-enhanced-balance-sheet, get-enhanced-cash-flow-transactions, get-enhanced-invoices-report.
+description: Call the Codat Assess API (version 1.0, 27 operations) from TypeScript or through MCP tools using the Orchid package apisguru-apis-codat.io-assess-1.0-openapi. Use when a task mentions the Assess API or needs Codat financial reports, account categories, data integrity checks, Excel reports or commerce metrics.
 ---
 
 # Assess API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the Assess API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task is about the Codat Assess API: small business financial data from Codat. It gives you a typed client and ready-made MCP tools (Model Context Protocol, a tool interface for AI assistants), so you do not have to write HTTP calls by hand.
+
+Concrete triggers, each drawn from a real operation:
+
+- "Get the enhanced balance sheet for company X" → `get-enhanced-balance-sheet`, or `get-accounts-for-enhanced-balance-sheet` for the accounts view.
+- "Show the profit and loss statement" → `get-enhanced-profit-and-loss`, or `get-accounts-for-enhanced-profit-and-loss`.
+- "List the cash flow transactions" → `get-enhanced-cash-flow-transactions`.
+- "Which invoices are unpaid?" → `get-enhanced-invoices-report`.
+- "Check whether banking and accounting records match" → `get-data-integrity-status`, then `get-data-integrity-summaries` and `get-data-integrity-details`.
+- "Generate and download an Excel report" → `generate-excel-report`, `get-excel-report-generation-status`, then `get-excel-report`.
+- "What categories can this account have?" → `list-available-account-categories` and `get-account-category`.
+- "Confirm the category of these accounts" → `update-account-categories` or `update-account-category`.
+- "What is the customer retention / lifetime value / revenue / orders / refunds metric?" → the matching `get-commerce-*-metrics` operation.
+- "What is the marketing spend ratio?" → `get-accounting-marketing-metrics`.
+- "What is the subscription revenue (MRR)?" → `get-recurring-revenue-metrics` or `request-recurring-revenue-metrics`.
+- "Which financial metrics are available for this company?" → `get-enhanced-financial-metrics`.
+
+Do not use it for other Codat products, such as accounting or banking raw data. This package only covers the Assess API described in `specs/valid/apisguru-apis-codat.io-assess-1.0-openapi.json`.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-codat.io-assess-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-codat.io-assess-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `packages/apisguru-apis-codat.io-assess-1.0-openapi/src/client.ts`. Use `new OrchidClient(options)` or `createClient(options)`. `SDK_ENDPOINTS` lists every operation as a method, path and operation id.
+2. MCP: the tools live in `packages/apisguru-apis-codat.io-assess-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict Zod input schema, and `createMcpServer(client)` wires them to the SDK.
 3. Base URL: `https://api.codat.io`.
-4. Authentication: API key (`authheader`).
+4. Authentication: an API key in the `Authorization` header, as the word `Basic`, a space, then your base64-encoded key.
+5. Path parameters: `companyId` and `connectionId` are UUIDs, `accountId` is a nominal account id, and `dataType` is one of `banking-accounts`, `banking-transactions`, `bankAccounts` or `accountTransactions`.
+6. Common query parameters: `reportDate` (the report runs to this date), `numberOfPeriods`, `periodLength` (months per period), `periodUnit` (`Day`, `Week`, `Month`, `Year`), plus `page`, `pageSize` and `query` for paged endpoints.
 
-## Operations (25 of 27 shown)
+## Errors and limits
 
-- `get-accounts-for-enhanced-balance-sheet` — `GET /companies/{companyId}/reports/enhancedBalanceSheet/accounts`: Enhanced Balance Sheet Accounts
-- `get-enhanced-cash-flow-transactions` — `GET /companies/{companyId}/reports/enhancedCashFlow/transactions`: Get enhanced cash flow report
-- `get-enhanced-invoices-report` — `GET /companies/{companyId}/reports/enhancedInvoices`: Enhanced Invoices Report
-- `get-accounts-for-enhanced-profit-and-loss` — `GET /companies/{companyId}/reports/enhancedProfitAndLoss/accounts`: Enhanced Profit and Loss Accounts
-- `list-available-account-categories` — `GET /data/assess/accounts/categories`: List account categories
-- `get-data-integrity-details` — `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/details`: Lists data integrity details for date type
-- `get-data-integrity-status` — `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/status`: Get data integrity status
-- `get-data-integrity-summaries` — `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/summaries`: Get data integrity summary
-- `get-excel-report-generation-status` — `GET /data/companies/{companyId}/assess/excel`: Get status of Excel report
-- `generate-excel-report` — `POST /data/companies/{companyId}/assess/excel`: Generate an Excel report
-- `get-excel-report` — `GET /data/companies/{companyId}/assess/excel/download`: Download generated excel report
-- `download-excel-report` — `POST /data/companies/{companyId}/assess/excel/download`: Download generated excel report
-- `get-accounting-marketing-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/accountingMetrics/marketing`: Get the marketing metrics from an accounting source for a given company.
-- `list-accounts-categories` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories`: List suggested and confirmed account categories
-- `update-accounts-categories` — `PATCH /data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories`: Confirm categories for accounts
-- `get-account-category` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories`: Get suggested and/or confirmed category for a specific account
-- `update-account-category` — `PATCH /data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories`: Patch account categories
-- `get-commerce-customer-retention-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/customerRetention`: Get the customer retention metrics for a specific company.
-- `get-commerce-lifetime-value-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/lifetimeValue`: Get the lifetime value metric for a specific company.
-- `get-commerce-orders-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/orders`: Get order information for a specific company
-- `get-commerce-refunds-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/refunds`: Get the refunds information for a specific company
-- `get-commerce-revenue-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/revenue`: Commerce Revenue Metrics
-- `get-enhanced-balance-sheet` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/enhancedBalanceSheet`: Enhanced Balance Sheet
-- `get-enhanced-profit-and-loss` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/enhancedProfitAndLoss`: Enhanced Profit and Loss
-- `get-enhanced-financial-metrics` — `GET /data/companies/{companyId}/connections/{connectionId}/assess/financialMetrics`: List financial metrics
+- Non-2xx responses throw `ApiError` with `status` and `body`.
+- The client retries 408, 429, 502, 503 and 504 responses and network failures twice by default (`maxRetries`), honouring `Retry-After` when present.
+- Each request times out after 15 seconds by default (`timeoutMs`), and a caller `AbortSignal` is also respected.
+- Some operations are marked deprecated in the OpenAPI document. They still work here.
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-codat.io-assess-1.0-openapi/`.
+Run `bun test` inside `packages/apisguru-apis-codat.io-assess-1.0-openapi/`, and `bun run typecheck` for the strict TypeScript check.
+
+The full operation table is in [`README.md`](README.md).
