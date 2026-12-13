@@ -1,51 +1,60 @@
 ---
 name: apisguru-apis-credas-co-uk-pi-v1-openapi
-description: Call the Credas API API (version v1, 37 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-credas.co.uk-pi-v1-openapi. Use when a task mentions Credas API or operations such as Verify, SearchCompany, GetCompany.
+description: Call the Credas API (identity verification, version v1, 37 operations) from TypeScript or through MCP tools, using the zero-dependency Orchid package apisguru-apis-credas.co.uk-pi-v1-openapi. Use it when a task mentions Credas identity checks or operations such as addRegistration, addIdDocumentImage, checkCreditStatus or getRegistrationSummary.
 ---
 
 # Credas API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the Credas API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task needs the Credas PI identity verification API: creating a registration for a person, uploading ID document, selfie or liveness images, running AML, PEP and sanctions, credit status, property register or bank account checks, or exporting a registration as a PDF.
+
+Typical trigger phrases:
+
+- "Create a Credas registration for this applicant and send me the web journey link." → `addRegistration`
+- "Verify this passport image against registration …" → `addIdDocumentImage`
+- "Check whether the selfie matches, and is the person really there?" → `addSelfieImage`, `addLivenessImage`
+- "Run a PEP and sanctions check on this person." → `addDataCheck` (check type `3` is International PEP and Sanctions)
+- "Do an AML check on this person and address." → `addDataCheck` (check type `1` is Standard AML)
+- "Has this person been bankrupt, insolvent, or had a county court judgement?" → `checkCreditStatus`
+- "Does this person own the property at this address?" → `addPropertyRegisterCheck`
+- "Verify this bank account (sort code, account number, name, address)." → `verifyBankAccount`
+- "Who are the directors and owners of this company?" → `searchCompany`, then `getCompany`
+- "Show me the status of registration …" → `getRegistrationSummary`, `getRegistrationSummaryByRegCode`
+- "Find every registration with reference id …" → `getRegistrationSummariesByReferenceId`
+- "List the latest registrations for surname …" → `getRegistrationSearch`
+- "Send the invitation again." → `resendInvitation`
+- "Export the registration as a PDF, or just the sanctions section." → `getRegistrationPdfExport`, `getRegistrationPdfExportSections`, `getShareCodePdfExport`
+- "Give me a secure link so a colleague can view this case." → `getReportViewByRegistrationId`, `getWebVerificationsByRegistrationId`
+
+Do not use it for unrelated identity providers. This package talks only to the Credas API.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: not stated in the OpenAPI document, so pass your own.
-4. Authentication: none declared in the OpenAPI document.
+1. SDK: the client lives in `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/src/client.ts`. `createClient({ apiKey })` returns a `CredasClient`. `SDK_ENDPOINTS` lists every operation as method, path and operation id.
+2. MCP: the tools live in `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation, each with a strict Zod input schema and a handler wired to the SDK. `findTool("add_registration")` returns a single tool.
+3. Base URL: not declared in the OpenAPI document. The client defaults to `https://pi-api.credas.co.uk`; pass `baseUrl` to change it.
+4. Authentication: the API expects an `apikey` header on every operation. Pass it as `apiKey`; the client adds the header.
 
-## Operations (25 of 37 shown)
+A first call:
 
-- `Verify` — `POST /api/bank-accounts/verify`: Verifies bank account details.
-- `SearchCompany` — `POST /api/companies`: Searches for a company based on its Company Number and returns its details.
-- `GetCompany` — `GET /api/companies/{companyId}`
-- `CheckCreditStatus` — `POST /api/credit-status/perform`: Check includes identifying bankruptcy, insolvency, CCJ's or Company Directorship.
-- `AddDataCheck` — `POST /api/datachecks`: Creates new data check against a specified registration.
-- `AddIdDocumentImage` — `POST /api/images/id-document`: Add an id document image to the specified registration.
-- `GetIdDocumentImages` — `GET /api/images/id-document/{registrationId}`: Get all id document images associated with a registration.
-- `AddLivenessImage` — `POST /api/images/liveness`: Add a liveness image (UAP) to the specified registration.
-- `GetLivenessPerformedImage` — `GET /api/images/liveness-performed/{registrationId}`: Retrieve the liveness performed image associated with a registration.
-- `GetLivenessImage` — `GET /api/images/liveness/{registrationId}`: Retrieve the liveness action image (UAP) associated with a registration.
-- `GetScanReportPdf` — `GET /api/images/scan-report-pdf/{scanId}`: Returns a detailed report on the analysis that has taken place of a scanned document
-- `AddSelfieImage` — `POST /api/images/selfie`: Add a selfie image to the registration.
-- `GetSelfieImage` — `GET /api/images/selfie/{registrationId}`: Retrieve the selfie image associated with a registration.
-- `AddPropertyRegisterCheck` — `POST /api/property-register`: Creates new property registry check against the registration.
-- `GetPropertyRegisterCheckResult` — `GET /api/property-register/{id}`: Retrieves property registry check associated with the registration.
-- `GetAll` — `GET /api/reg-types`: Gets all available RegTypes.
-- `AddRegistration` — `POST /api/registrations`: Creates new registration.
-- `AddInstantRegistration` — `POST /api/registrations/instant`: Creates new registration record, adds an ID document and optional selfie image in one go.
-- `GetRegistrationSummariesByReferenceId` — `GET /api/registrations/referenceid/{referenceId}/summary`: Finds registrations by the ReferenceId.
-- `GetRegistrationSummaryByRegCode` — `GET /api/registrations/regcode/{regCode}/summary`: Finds a registration by the RegCode.
-- `GetRegistrationSearch` — `GET /api/registrations/search`: Gets paged registration list by search criteria or nothing if there are no matching fields…
-- `CheckSubmittedIdDocuments` — `GET /api/registrations/{id}/check-submitted-id-documents`: Checks if submitted documents are sufficient to complete registration.
-- `UpdateContactDetails` — `PUT /api/registrations/{id}/contact-details`: Updates a registration's contact details.
-- `OverrideCheckStatus` — `PUT /api/registrations/{id}/override-check-status`: Sets an override for a specific check on the registration.
-- `GetRegistrationPdfExport` — `GET /api/registrations/{id}/pdf-export`: Returns PDF export for a given registration.
+```ts
+import { createClient } from "@orchid/apisguru-credas-pi";
+
+const client = createClient({ apiKey: process.env.CREDAS_API_KEY });
+const types = await client.getAllRegTypes();
+```
+
+## What is worth knowing
+
+- Most identifiers are UUIDs: registration ids, `regTypeId`, `regEntryId`, company ids and scan ids. The MCP schemas reject a value that is not a UUID.
+- A registration has a long `id` and a short `regCode`. Either can be used to look one up.
+- Numeric fields are enums. For example `checkType` is `0` None, `1` StandardAml, `2` EnhancedAml, `3` InternationalPepSanctions, and a registration `status` is `0` Unknown, `1` Submitted, `2` Approved, `3` Rejected, `4` Exported, `6` Invited.
+- The client retries `429` and `502`–`504` responses, and throws `ApiError` (with `status` and `body`) for other failures.
+- There is no endpoint to delete a registration or an image. Some `PUT` operations return an empty `200` body, so their promise resolves to `undefined`.
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/`.
+Run `bun test` inside `packages/apisguru-apis-credas.co.uk-pi-v1-openapi/`. It covers the endpoint manifest, the MCP tool schemas, retries, header injection and path encoding.
