@@ -8,6 +8,22 @@ There is no human audit here. Read the code before you rely on it.
 
 **Documentation website:** <https://koryei.github.io/Orchid/>
 
+## How Orchid uses SubQ Savant
+
+Every line of the packages was written by [SubQ Savant](https://subq.ai)
+(`subq-savant-1.4`) through the SubQ API, in two kinds of work:
+
+- **Builders.** Each worker took one ticket, read the API description and the
+  shared code, and wrote the SDK, the MCP server and the tests. The work was
+  accepted only when the automated checks passed.
+- **Audit sidecar.** A second program sent large batches, about a dozen API
+  descriptions at a time with shared reference material, and wrote attack
+  examples, evaluation suites and audit notes. It produced most of the tokens
+  (about 81%), and that material is not part of the published packages.
+
+The run used 13 API keys, which put it far above a single account's published
+limits. The token total below should be read with that in mind.
+
 ## What Orchid makes
 
 The input is about 10,000 public OpenAPI 3.x specifications (OpenAPI is a machine-readable description of a web API) collected from public sources, mainly Microsoft's Azure API descriptions and the APIs.guru directory. For each API that passes validation, Orchid produces one package with two things in it:
@@ -44,6 +60,9 @@ Shared code lives in `packages/core/` as `@factory/core`, so many packages can s
 Packages climb through waves, and a later wave only runs on a package that passed the earlier ones: `sdk-mcp`, then `chaos-tests`, then `bundle-opt`, then `loc-purge`, then `sub5kb`, then `bench-5x`, then `redteam`. A hard specification or a gate that cannot honestly be met leaves a package at the last wave it passed.
 
 ## The 5 / 50 / 5 Factory Receipt
+
+<details>
+<summary>The full receipt, as the run recorded it</summary>
 
 <!-- RECEIPT:START -->
 <!-- snapshot-epoch: 1797120213 -->
@@ -84,6 +103,8 @@ $5k Shadow USD  : [########################] 100.00%  ($6,141.61 / $5,000.00 | a
 | Atrui Queue (`done` / `in_progress` / `todo` / `blocked`) | `6325` / `25` / `146` / `93` |
 | Sidecar Prefix / Effort / Warmed / Batches / 429s | `~2,092,409 tok` / `minimal` / `13/13` / `289,129` / `10,526` |
 <!-- RECEIPT:END -->
+
+</details>
 
 The run set three targets, which are the three numbers of 5 / 50 / 5:
 
