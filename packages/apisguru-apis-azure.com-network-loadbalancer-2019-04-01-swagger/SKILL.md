@@ -5,18 +5,42 @@ description: Call the NetworkManagementClient API (version 2019-04-01, 21 operat
 
 # NetworkManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the NetworkManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when you need to talk to the Azure Load Balancer API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+Reach for this package when a request sounds like one of these:
+
+- "List every load balancer in my Azure subscription." → `loadBalancersListAll` / `load_balancers_list_all`
+- "Which load balancers are in this resource group?" → `loadBalancersList` / `load_balancers_list`
+- "Show me the details of the load balancer called `lb1`." → `loadBalancersGet` / `load_balancers_get`
+- "Create a load balancer, or replace its settings." → `loadBalancersCreateOrUpdate` / `load_balancers_create_or_update`
+- "Add or change tags on a load balancer." → `loadBalancersUpdateTags` / `load_balancers_update_tags`
+- "Delete this load balancer." → `loadBalancersDelete` / `load_balancers_delete`
+- "Which backend address pools does the load balancer have?" → `loadBalancerBackendAddressPoolsList` / `load_balancer_backend_address_pools_list`
+- "Inspect one backend address pool." → `loadBalancerBackendAddressPoolsGet` / `load_balancer_backend_address_pools_get`
+- "What frontend IP configurations are attached?" → `loadBalancerFrontendIPConfigurationsList` / `load_balancer_frontend_ip_configurations_list`
+- "Inspect one frontend IP configuration." → `loadBalancerFrontendIPConfigurationsGet` / `load_balancer_frontend_ip_configurations_get`
+- "Show the inbound NAT rules of the load balancer." → `inboundNatRulesList` / `inbound_nat_rules_list`
+- "Read, create, or delete one inbound NAT rule." → `inboundNatRulesGet`, `inboundNatRulesCreateOrUpdate`, `inboundNatRulesDelete` / `inbound_nat_rules_get`, `inbound_nat_rules_create_or_update`, `inbound_nat_rules_delete`
+- "What load balancing rules route traffic?" → `loadBalancerLoadBalancingRulesList` / `load_balancer_load_balancing_rules_list`
+- "Inspect one load balancing rule." → `loadBalancerLoadBalancingRulesGet` / `load_balancer_load_balancing_rules_get`
+- "Which network interfaces are attached to the load balancer?" → `loadBalancerNetworkInterfacesList` / `load_balancer_network_interfaces_list`
+- "List or inspect outbound rules." → `loadBalancerOutboundRulesList`, `loadBalancerOutboundRulesGet` / `load_balancer_outbound_rules_list`, `load_balancer_outbound_rules_get`
+- "Show the health probes, or one probe's port and path." → `loadBalancerProbesList`, `loadBalancerProbesGet` / `load_balancer_probes_list`, `load_balancer_probes_get`
+
+Do not use it for other Azure services: this package covers only the `Microsoft.Network/loadBalancers` resources of API version `2019-04-01`.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-azure.com-network-loadbalancer-2019-04-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-azure.com-network-loadbalancer-2019-04-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-network-loadbalancer-2019-04-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id). Construct it with `new OrchidClient({ accessToken })` or `createClient({ accessToken })`.
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-network-loadbalancer-2019-04-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, and `MCP_SERVER.callTool(name, input)` runs one.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azure_auth`). Pass an Azure AD access token as `accessToken`; the client sends it as `Authorization: Bearer <token>`.
+
+Every call needs `subscriptionId`. Operations on a load balancer also need `resourceGroupName` and `loadBalancerName`, and item operations add the child resource name. MCP tools take that child name as `name`.
 
 ## Operations (21)
 

@@ -1,6 +1,6 @@
 # NetworkManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Microsoft Azure Network management API provides a RESTful set of web services that interact with Microsoft Azure Networks service to manage your network resources.
 
@@ -10,7 +10,7 @@
 | **API version** | 2019-04-01 |
 | **Operations** | 21 |
 | **Base URL** | `https://management.azure.com` |
-| **Authentication** | OAuth 2.0 (`azureauth`) |
+| **Authentication** | OAuth 2.0 (`azure_auth`) |
 
 ## What is in this package
 
@@ -21,6 +21,48 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+Install the workspace dependencies once (`npm install` at the repository root), then import the package by name:
+
+```ts
+import {
+  OrchidClient,
+  type LoadBalancer,
+} from "@orchid/apisguru-apis-azure.com-network-loadbalancer-2019-04-01-swagger";
+
+// An Azure AD access token with the user_impersonation scope.
+const accessToken = process.env.AZURE_ACCESS_TOKEN;
+const client = new OrchidClient({ accessToken });
+
+const subscriptionId = "00000000-0000-0000-0000-000000000000";
+const resourceGroupName = "my-resource-group";
+
+// List every load balancer in one resource group (GET .../loadBalancers).
+const page = await client.loadBalancersList({ subscriptionId, resourceGroupName });
+
+for (const balancer of page.value ?? []) {
+  console.log(balancer.name, balancer.location);
+}
+
+// Read one health probe of the first load balancer (GET .../probes/{probeName}).
+const first: LoadBalancer | undefined = page.value?.[0];
+
+if (first?.name !== undefined) {
+  const probe = await client.loadBalancerProbesGet({
+    subscriptionId,
+    resourceGroupName,
+    loadBalancerName: first.name,
+    probeName: "http-probe",
+  });
+
+  console.log(probe.properties?.port);
+}
+```
+
+Every method takes a `params` object with the path parameters, plus an optional `{ signal }` for cancellation.
+The client sends the `api-version` query parameter (default `2019-04-01`), retries `429`, `502`, `503` and `504` responses, and throws `ApiError` for other non-2xx responses.
 
 ## Operations (21)
 
