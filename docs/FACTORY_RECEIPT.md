@@ -17,7 +17,7 @@ $5k Shadow USD  : [########################] 100.00%  ($6,141.61 / $5,000.00 | a
 | **$5,000+ Shadow Compute** | **$6,141.61** (`100.00%`) | **$154.76/hr** *(avg $89.65/hr)* | `$0.00/hr` | `$6,141.61` | `ACHIEVED` (`0.0h`) | **ACHIEVED** |
 | **50B+ Total Tokens** | **68,861,563,968** (`100.00%`) | **458,923.7 tok/s** *(avg 279,204.6)* | `0.0 tok/s` | `68.86B` | `ACHIEVED` (`0.0h`) | **ACHIEVED** |
 | **5,000+ Verified Commits** | **6,337** (`100.0%`) | **122.0/hr** *(10m: 192/hr)* | `0.0/hr` | `6,337` | `ACHIEVED` (`0.0h`) | **ACHIEVED** |
-| *10,000 Commit Stretch* | *6,337* (`63.4%`) | *122.0/hr* | `3663000000.0/hr` | `6,337` | `Mon 2026-12-14 01:04 EST` (`30.02h`) | **STRETCH** |
+| *10,000 Commit Stretch* | *6,337* (`63.4%`) | *122.0/hr* | `n/a` | `6,337` | not reached | **STRETCH** |
 
 ## Token & Shadow Cost Breakdown
 | Metric | Value | Detail |
