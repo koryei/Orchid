@@ -1,6 +1,6 @@
 # nextAuth API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > API for the nextAuth server
 
@@ -10,7 +10,7 @@
 | **API version** | 2.2 |
 | **Operations** | 55 |
 | **Base URL** | `https://api.nextauth.com` |
-| **Authentication** | API key (`apikey`), API key (`roleid`) |
+| **Authentication** | API key in the `X-apikey` header (`api_key`), optional role id in the `X-su` header (`role_id`) |
 
 ## What is in this package
 
@@ -22,7 +22,33 @@ It gives you two ways to call the same API:
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
 
+The client sends the API key as the `X-apikey` header and the role id as `X-su`.
+Each attempt times out after 15 seconds by default, and 429, 502, 503 and 504 responses (or network failures) are retried twice with a short backoff.
+Any other non-2xx response throws `ApiError`, which carries the HTTP `status` and the decoded `body`.
+Session operations also need the `X-nonce` header, which is passed as a method argument.
+
+## Quick start
+
+```ts
+import { OrchidClient } from "@orchid/apisguru-apis-n-auth.com-2.2-swagger";
+
+// The API key goes in the X-apikey header. Pass roleId to act as another role.
+const client = new OrchidClient({ apiKey: process.env.NEXTAUTH_API_KEY });
+
+// List the servers this key can reach, then read one server's configuration.
+const { servers } = await client.getServers({ limit: 10 });
+const first = servers[0];
+if (first) {
+  const server = await client.getServer(first.serverid);
+  console.log(server.serverName, server.appname);
+}
+```
+
+`createClient(options)` is a shortcut for `new OrchidClient(options)`, and `client.call(method, path, options)` runs any operation by its raw HTTP method and path.
+
 ## Operations (40 of 55 shown)
+
+Every path placeholder such as `{serverid}` or `{accountid}` is a method argument, and the SDK URL-encodes it.
 
 | Method | Path | Operation | What it does |
 |---|---|---|---|
@@ -71,6 +97,6 @@ The remaining 15 operations are listed in `SDK_ENDPOINTS` in `src/client.ts`.
 
 ## Check it yourself
 
-From this folder run the tests with `bun test`. The same checks run for every package before Orchid accepts it.
+From this folder run the tests with `bun test`, and the type check with `bun run typecheck` (which runs `tsc --noEmit`). The same checks run for every package before Orchid accepts it.
 
 See also: [`SKILL.md`](SKILL.md) (a short guide written for AI assistants) and the [package catalog](../../CATALOG.md).
