@@ -1,50 +1,50 @@
 ---
 name: apisguru-apis-googleapis-com-managedidentities-v1alpha1-openapi
-description: Call the Managed Service for Microsoft Active Directory API API (version v1alpha1, 29 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-managedidentities-v1alpha1-openapi. Use when a task mentions Managed Service for Microsoft Active Directory API or operations such as managedidentities.projects.locations.global.domains.checkMigrationPermission, managedidentities.projects.locations.global.domains.disableMigration, managedidentities.projects.locations.global.domains.domainJoinMachine.
+description: Call the Managed Service for Microsoft Active Directory API (version v1alpha1, 29 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-managedidentities-v1alpha1-openapi. Use when a task mentions Managed Service for Microsoft Active Directory API, Managed AD, LDAPS settings, domain trusts, or operations such as managedidentities.projects.locations.global.domains.list and managedidentities.projects.locations.global.domains.backups.create.
 ---
 
 # Managed Service for Microsoft Active Directory API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the Managed Service for Microsoft Active Directory API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task needs to read or change Microsoft Active Directory (AD) resources hosted by Google Cloud, and you want a typed client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+Concrete phrases that should trigger it:
+
+- "List the Managed AD domains in my project" or "which domains exist in `projects/p/locations/global`?" → `listDomains`.
+- "Create a new Active Directory domain for `corp.example.com`" → `createDomain`.
+- "List the backups of a domain" or "take an on-demand backup before the change" → `listBackups`, `createBackup`.
+- "Restore the domain from backup `abc123`" → `restoreDomain`.
+- "Attach, detach, reconfigure or validate a trust with the on-prem forest" → `attachTrust`, `detachTrust`, `reconfigureTrust`, `validateTrust`.
+- "Turn on LDAPS for the domain" or "upload a certificate for LDAPS" → `getLdapsSettings`, `updateLdapsSettings`.
+- "Reset the admin password of the domain" → `resetAdminPassword`.
+- "Check whether this domain can migrate" or "enable or disable domain migration" → `checkMigrationPermission`, `enableMigration`, `disableMigration`.
+- "Join this Compute Engine VM to the domain" → `domainJoinMachine`.
+- "List the peerings, or create one for the Managed AD instance" → `listPeerings`, `createPeering`, `getPeering`.
+- "Which SQL Server instances are integrated with this domain?" → `listSqlIntegrations`.
+- "Who can read this peering resource?" or "grant a role on it" → `getIamPolicy`, `setIamPolicy`, `testIamPermissions`.
+- "Is the long-running operation still running? Cancel it." → `listOperations`, `cancelOperation`.
+- "Which regions does the service support?" → `listLocations`.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-googleapis.com-managedidentities-v1alpha1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-googleapis.com-managedidentities-v1alpha1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://managedidentities.googleapis.com/`.
-4. Authentication: OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`).
+1. SDK (software development kit): the client lives in `src/client.ts`. `SDK_ENDPOINTS` lists every operation as method, path and operation id. Use `createClient(options)` or `new ManagedIdentitiesClient(options)`.
+2. MCP (Model Context Protocol, a tool interface for AI assistants): the tools live in `src/mcp.ts`. `MCP_TOOLS` has one tool per operation, each with a strict Zod input schema, and `createMcpServer(client)` wires them to the SDK.
+3. Base URL: `https://managedidentities.googleapis.com`. Override it with the `baseUrl` option.
+4. Authentication: OAuth 2.0 (`Oauth2` implicit flow, `Oauth2c` authorization-code flow), scope `https://www.googleapis.com/auth/cloud-platform`. Pass a token as `accessToken`; the client sends `Authorization: Bearer <token>`.
+5. Tool names drop the `managedidentities` prefix and join the rest with underscores in lower snake case, for example `projects_locations_global_domains_list`.
 
-## Operations (25 of 29 shown)
+## Operations (29)
 
-- `managedidentities.projects.locations.global.domains.checkMigrationPermission` — `POST /v1alpha1/{domain}:checkMigrationPermission`: AuditMigration API gets the current state of DomainMigration
-- `managedidentities.projects.locations.global.domains.disableMigration` — `POST /v1alpha1/{domain}:disableMigration`: Disable Domain Migration
-- `managedidentities.projects.locations.global.domains.domainJoinMachine` — `POST /v1alpha1/{domain}:domainJoinMachine`: DomainJoinMachine API joins a Compute Engine VM to the domain
-- `managedidentities.projects.locations.global.domains.enableMigration` — `POST /v1alpha1/{domain}:enableMigration`: Enable Domain Migration
-- `managedidentities.projects.locations.global.domains.extendSchema` — `POST /v1alpha1/{domain}:extendSchema`: Extend Schema for Domain
-- `managedidentities.projects.locations.global.peerings.get` — `GET /v1alpha1/{name}`: Gets details of a single Peering.
-- `managedidentities.projects.locations.global.peerings.delete` — `DELETE /v1alpha1/{name}`: Deletes identified Peering.
-- `managedidentities.projects.locations.global.peerings.patch` — `PATCH /v1alpha1/{name}`: Updates the labels for specified Peering.
-- `managedidentities.projects.locations.global.domains.getLdapssettings` — `GET /v1alpha1/{name}/ldapssettings`: Gets the domain ldaps settings.
-- `managedidentities.projects.locations.global.domains.updateLdapssettings` — `PATCH /v1alpha1/{name}/ldapssettings`: Patches a single ldaps settings.
-- `managedidentities.projects.locations.list` — `GET /v1alpha1/{name}/locations`: Lists information about the supported locations for this service.
-- `managedidentities.projects.locations.global.operations.list` — `GET /v1alpha1/{name}/operations`: Lists operations that match the specified filter in the request.
-- `managedidentities.projects.locations.global.domains.attachTrust` — `POST /v1alpha1/{name}:attachTrust`: Adds AD trust in a given domain.
-- `managedidentities.projects.locations.global.operations.cancel` — `POST /v1alpha1/{name}:cancel`: Starts asynchronous cancellation on a long-running operation.
-- `managedidentities.projects.locations.global.domains.detachTrust` — `POST /v1alpha1/{name}:detachTrust`: Removes identified trust.
-- `managedidentities.projects.locations.global.domains.reconfigureTrust` — `POST /v1alpha1/{name}:reconfigureTrust`: Updates the dns conditional forwarder.
-- `managedidentities.projects.locations.global.domains.resetAdminPassword` — `POST /v1alpha1/{name}:resetAdminPassword`: Resets managed identities admin password identified by managedidentitiesadminname
-- `managedidentities.projects.locations.global.domains.restore` — `POST /v1alpha1/{name}:restore`: RestoreDomain restores domain backup mentioned in the RestoreDomainRequest
-- `managedidentities.projects.locations.global.domains.validateTrust` — `POST /v1alpha1/{name}:validateTrust`: Validate the trust state Operation
-- `managedidentities.projects.locations.global.domains.backups.list` — `GET /v1alpha1/{parent}/backups`: Lists Backup in a given project.
-- `managedidentities.projects.locations.global.domains.backups.create` — `POST /v1alpha1/{parent}/backups`: Creates a Backup for a domain.
-- `managedidentities.projects.locations.global.domains.list` — `GET /v1alpha1/{parent}/domains`: Lists Domains in a given project.
-- `managedidentities.projects.locations.global.domains.create` — `POST /v1alpha1/{parent}/domains`: Creates a Microsoft AD Domain in a given project.
-- `managedidentities.projects.locations.global.peerings.list` — `GET /v1alpha1/{parent}/peerings`: Lists Peerings in a given project.
-- `managedidentities.projects.locations.global.peerings.create` — `POST /v1alpha1/{parent}/peerings`: Creates a Peering for Managed AD instance.
+Every operation is available; the full table with descriptions is in [`README.md`](README.md). The groups:
+
+- **Domains**: list, create, check migration permission, enable or disable migration, join a machine, extend schema, reset admin password, restore, validate trust, attach, detach and reconfigure trust, get and update LDAPS settings.
+- **Backups**: list and create.
+- **Peerings**: list, create, get, patch, delete, and the IAM calls get, set and test permissions.
+- **SQL integrations**: list.
+- **Locations and operations**: list locations, list operations, cancel an operation.
 
 ## Verify
 
