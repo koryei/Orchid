@@ -9,14 +9,30 @@ description: Call the Brain Web API API (version 2.23.4+0.gb463b49.dirty, 77 ope
 
 ## When to use this
 
-Use it when you need to talk to the Brain Web API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when you need to talk to the Brain Web API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+Trigger phrases that point at this package:
+
+- "list the items tracked by the Brain" or "search items by label" → `getItems`
+- "read, rename or delete item `<id>`" → `getItemById`, `updateItem`, `deleteItem`
+- "where was this item last seen" → `getPresences`, `getPresenceById`
+- "show the events of the last hour" → `getEvents`, `getEventById`
+- "create or update a location" → `addLocation`, `updateLocation`
+- "which locations have a rule" → `getLocationRules`, `getLocationRuleById`
+- "upload a file to Brain storage" → `addBlob`, `uploadBlobById`, `getBlobById`
+- "add items to an item list" → `addItemIdsList`, `deleteItemIdFromItemList`
+- "add spots to a spot list" → `addItemIdsSpotList`, `deleteItemIdFromSpotList`
+- "subscribe a webhook to events" → `addSubscription`, `getEventsForSubscriptionById`
+- "manage API keys" or "manage user accounts" → `getKeys`, `addKey`, `getUsers`, `addUser`
+- "am I authenticated, and with what" → `getAuthinfo`
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `{protocol}://{customer}.intellifi.{tld}/api`.
-4. Authentication: API key (`CookieSid`), API key (`HeaderApiKey`), API key (`QueryApiKey`).
+1. SDK: the client lives in `packages/apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id), and `BrainClient` has one typed method per operation, e.g. `client.getItemById(id)` or `client.updateItem(id, body)`. `createClient(options)` builds the same client.
+2. MCP: the tools live in `packages/apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, e.g. `get_item` takes `{ id }` and `update_item` takes `{ id, body }`.
+3. Base URL: `{protocol}://{customer}.intellifi.{tld}/api`, which resolves to `https://brain.intellifi.cloud/api` by default. Override it with the `baseUrl` option.
+4. Authentication: API key (`CookieSid`), API key (`HeaderApiKey`), API key (`QueryApiKey`). In the client, pass `apiKey` (sent as `X-Api-Key`), `sessionCookie` or a bearer `token`.
+5. Errors: a non-2xx answer throws `ApiError` with `status` and `body`; an exhausted timeout throws `TimeoutError`. Rate limits (429) and 502/503/504 answers are retried with backoff.
 
 ## Operations (25 of 77 shown)
 
@@ -45,6 +61,8 @@ Use it when you need to talk to the Brain Web API API and want a typed, dependen
 - `updateKvPair` — `PUT /kvpairs/{id}`: Update existing Key-value pair
 - `deleteKvPair` — `DELETE /kvpairs/{id}`: Delete key-value pair
 - `getLocationRules` — `GET /locationrules`: Get all location rules
+
+The full list is in `SDK_ENDPOINTS`.
 
 ## Verify
 
