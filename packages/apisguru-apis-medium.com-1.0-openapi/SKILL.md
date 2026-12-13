@@ -5,18 +5,34 @@ description: Call the Medium API API (version 1.0, 32 operations) from TypeScrip
 
 # Medium API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
 Use it when you need to talk to the Medium API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Concrete triggers. Reach for this package when the task asks to:
+
+- Look up an article by its Medium hash id, or read its text or markdown: `getArticleInfo`, `getArticleContent`, `getArticleMarkdown`.
+- See who clapped on an article, or which articles are related to it: `getArticleFans`, `getRelatedArticles`.
+- List the responses (comments) under an article or a list: `getArticleResponses`, `getListResponses`.
+- Browse a topic: the 25 latest posts (`getLatestPosts`) or the top writers (`getTopWriters`).
+- Browse a tag feed, trending or best of the week, month, year or all time: `getTopfeeds` with mode `hot`, `new`, `top_week`, `top_month`, `top_year` or `top_all_time`.
+- Read a publication: its metadata, its latest articles, its newsletter, or the id behind a slug (`getPublicationId`, `getPublicationInfo`, `getPublicationArticles`, `getPublicationNewsletter`).
+- Read a list: its metadata, its articles or its responses (`getListInfo`, `getListArticles`, `getListResponses`).
+- Read a user: profile, articles, followers, following, interests, lists, publications, top articles (`getUserInfo`, `getUserArticles`, `getUserFollowers`, `getUserFollowing`, `getUserInterests`, `getUserLists`, `getUserPublications`, `getUserTopArticles`).
+- Turn a username into a user id, or a publication slug into a publication id: `getUserId`, `getPublicationId`.
+- Search for articles, lists, publications, tags or users by query: `searchArticles`, `searchLists`, `searchPublications`, `searchTags`, `searchUsers`.
+- Find tags related to a tag: `getRelatedTags`.
+- Call any of this from an AI assistant as MCP tools such as `get_article_info` or `search_users`.
+
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-medium.com-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-medium.com-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://medium2.p.rapidapi.com`.
-4. Authentication: API key (`ApiHost`), API key (`ApiKey`).
+1. SDK: the client lives in `packages/apisguru-apis-medium.com-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id), and `MediumClient` (or the `createClient` factory) has one method per operation.
+2. MCP: the tools live in `packages/apisguru-apis-medium.com-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, and `createMcpServer(client)` wires them to a client.
+3. Base URL: `https://mediumapi.com`.
+4. Authentication: an API key in the `x-rapidapi-key` header and the host in the `x-rapidapi-host` header. Pass them as `apiKey` and `host` to the client.
+5. Inputs: ids are Medium hash ids such as `f06086080568`. Topic, tag and publication slugs are lowercase and hyphen-separated, such as `artificial-intelligence`. Search queries must not be empty.
 
 ## Operations (25 of 32 shown)
 
