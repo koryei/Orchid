@@ -8,7 +8,7 @@ There is no human audit here. Read the code before you rely on it.
 
 ## What Orchid makes
 
-The input is about 10,000 public OpenAPI 3.x specifications (OpenAPI is a machine-readable description of a web API) collected from the APIs.guru directory. For each API that passes validation, Orchid produces one package with two things in it:
+The input is about 10,000 public OpenAPI 3.x specifications (OpenAPI is a machine-readable description of a web API) collected from public sources, mainly Microsoft's Azure API descriptions and the APIs.guru directory. For each API that passes validation, Orchid produces one package with two things in it:
 
 - **An SDK** (software development kit, a TypeScript client library with one method per endpoint) that is zero-dependency: it uses only the web-standard `fetch`, `URL`, `Headers` and `AbortController`, so nothing extra has to be installed to use it.
 - **An MCP server** (Model Context Protocol, a small tool interface that lets AI assistants call the API) with strict input schemas and handlers wired to the SDK.
@@ -147,4 +147,4 @@ Every commit must also show a measurable gain: a new verified package, more pass
 
 - The code is AI-written and machine-verified, not human-audited. Do not use it in production without your own review.
 - Token, cost and commit figures are estimates from the run's own counters.
-- The OpenAPI specifications come from APIs.guru and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
+- The OpenAPI specifications come from the public sources listed in [NOTICE.md](NOTICE.md) and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.

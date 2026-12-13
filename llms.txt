@@ -2,7 +2,7 @@
 
 > Orchid is a for-fun experiment that turns thousands of public API descriptions into small, tested TypeScript packages, each one a client SDK plus an MCP server, written entirely by AI agents.
 
-Orchid takes about 10,000 public OpenAPI specifications (machine-readable descriptions of web APIs, collected from the APIs.guru directory) and builds one package per API. Each package is a zero-dependency TypeScript SDK under 15 KB gzipped, plus an MCP server: a tool interface that lets AI assistants call the API. Everything here was written by AI agents and checked by machines. It has not been audited by humans, so read it before you rely on it.
+Orchid takes about 10,000 public OpenAPI specifications (machine-readable descriptions of web APIs, collected from public sources, mainly Microsoft's Azure API descriptions and the APIs.guru directory) and builds one package per API. Each package is a zero-dependency TypeScript SDK under 15 KB gzipped, plus an MCP server: a tool interface that lets AI assistants call the API. Everything here was written by AI agents and checked by machines. It has not been audited by humans, so read it before you rely on it.
 
 ## Docs
 

@@ -1,6 +1,6 @@
 # Orchid
 
-Orchid is a for-fun experiment: can a swarm of AI agents turn thousands of public API descriptions into small, tested software packages, with no human writing the code? Each package is a zero-dependency TypeScript SDK (a client library for one web API, under 15 KB gzipped) plus an MCP server (a tool interface that lets AI assistants call that API). The input is about 10,000 public OpenAPI 3.x specifications (the machine-readable description of a web API) collected from the APIs.guru directory.
+Orchid is a for-fun experiment: can a swarm of AI agents turn thousands of public API descriptions into small, tested software packages, with no human writing the code? Each package is a zero-dependency TypeScript SDK (a client library for one web API, under 15 KB gzipped) plus an MCP server (a tool interface that lets AI assistants call that API). The input is about 10,000 public OpenAPI 3.x specifications (the machine-readable description of a web API) collected from public sources, mainly Microsoft's Azure API descriptions and the APIs.guru directory.
 
 The work was done with the SubQ Savant model (`subq-savant-1.4`) through 13 API keys and its promotional credits. Everything in this repository was written by AI agents and checked by machines. It has not been audited by humans, so read it before you rely on it.
 
@@ -86,4 +86,4 @@ At 4:00 PM Eastern on Saturday 2026-12-12, the feeder stops starting new package
 
 - The code is AI-written and machine-verified, not human-audited. Do not use it in production without your own review.
 - Token, cost and commit figures are estimates from the run's own counters.
-- The OpenAPI specifications come from APIs.guru and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
+- The OpenAPI specifications come from the public sources listed in [NOTICE.md](NOTICE.md) and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
