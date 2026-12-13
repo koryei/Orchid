@@ -127,6 +127,7 @@ launch.sh           one-command start of everything on the home server
 
 ## For AI assistants
 
+- [AGENTS.md](AGENTS.md) is a guide for AI coding agents working in this repository.
 - [llms.txt](llms.txt) is an index of the project for AI tools.
 - [CATALOG.md](CATALOG.md) is a generated list of every package.
 
