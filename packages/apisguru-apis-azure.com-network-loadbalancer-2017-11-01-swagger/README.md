@@ -1,6 +1,6 @@
 # NetworkManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Microsoft Azure Network management API provides a RESTful set of web services that interact with Microsoft Azure Networks service to manage your network resources.
 
@@ -11,6 +11,31 @@
 | **Operations** | 19 |
 | **Base URL** | `https://management.azure.com` |
 | **Authentication** | OAuth 2.0 (`azureauth`) |
+
+## Quick start
+
+```ts
+import { createClient, SDK_ENDPOINTS } from "@orchid/apisguru-azure-network-loadbalancer";
+
+// The client does not fetch Azure tokens; pass an access token yourself.
+const client = createClient({
+  headers: { Authorization: "Bearer " + accessToken },
+});
+
+// List every load balancer in a resource group.
+const result = await client.list({
+  subscriptionId: "00000000-0000-0000-0000-000000000000",
+  resourceGroupName: "my-resource-group",
+});
+
+for (const loadBalancer of result?.value ?? []) {
+  console.log(loadBalancer.name, loadBalancer.location);
+}
+
+console.log(SDK_ENDPOINTS.length); // 19
+```
+
+Every call adds the query parameter `api-version=2017-11-01` for you. You can change it with the `apiVersion` option. The client also accepts `baseUrl`, a custom `fetch`, `headers`, `timeoutMs`, `maxRetries` and `baseDelayMs`.
 
 ## What is in this package
 
@@ -45,6 +70,12 @@ It gives you two ways to call the same API:
 | `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces` | `LoadBalancerNetworkInterfacesList` | Gets associated load balancer network interfaces. |
 | `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes` | `LoadBalancerProbesList` | Gets all the load balancer probes. |
 | `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}` | `LoadBalancerProbesGet` | Gets load balancer probe. |
+
+## Errors and retries
+
+A failed call throws `ApiError`, which carries the HTTP `status` and the parsed response `body`. The client retries `429`, `502`, `503` and `504` responses (honouring `Retry-After` when the server sends it), and network errors, up to `maxRetries` times (2 by default). Other 4xx errors are thrown at once. Each request is aborted after `timeoutMs` (15 seconds by default).
+
+Path values are checked before a request is sent. Values that are empty, contain `..`, a backslash, a newline or an encoded dot throw an error, so a caller cannot escape the intended URL path.
 
 ## Check it yourself
 
