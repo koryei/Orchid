@@ -104,7 +104,7 @@ Keep the change inside the file scope of your ticket. If your ticket names only 
 
 - Repository-level docs sit at the root: [`README.md`](README.md) (for people), [`SPEC.md`](SPEC.md) (the rules of the run), this file (for AI agents), [`llms.txt`](llms.txt) (an index for AI tools) and [`CATALOG.md`](CATALOG.md) (generated, with pages under `catalog/`).
 - Written records live in `docs/`: the final [`FACTORY_RECEIPT.md`](docs/FACTORY_RECEIPT.md) and one short health report per hour under `docs/health/`.
-- A documented package has two docs files (1,167 packages have no `README.md` yet). `README.md` is for people: what the API is, the operations table, and a short usage example. `SKILL.md` is for AI assistants: YAML front matter with `name` and `description`, when to use the package, and how to call it.
+- Every package has two docs files. `README.md` is for people: what the API is, the operations table, and a short usage example. `SKILL.md` is for AI assistants: YAML front matter with `name` and `description`, when to use the package, and how to call it.
 - Marker comments show how far a package's docs have been checked. A line holding `<!-- orchid-docs: baseline -->` means the docs were generated from the specification and checked at the baseline level. A line holding `<!-- orchid-docs: polished -->` means a later pass edited and re-checked them. Neither marker is a placeholder; both are signals to a reader or a tool.
 - Write plain words and short sentences, and explain a technical term the first time you use it. Every number you write must come from a file in this repository.
 

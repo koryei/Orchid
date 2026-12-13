@@ -40,8 +40,8 @@ The full receipt is in [FACTORY_RECEIPT.md](FACTORY_RECEIPT.md).
 - Passing the gate does not prove a package works against the real service. The tests use
   stand-ins for the network and never need the real API.
 - Not every package went through every later round of improvement.
-- Not every package has its own README. Most of the READMEs that exist were generated straight
-  from the API description, and a smaller set was then checked by agents. A hidden marker near the
+- Most package READMEs were generated straight from the API description, and a smaller set was
+  then checked by agents. A hidden marker near the
   top of a README (`orchid-docs: baseline` or `orchid-docs: polished`) says which.
 
 **Do not use any of this in production without reviewing it yourself.**
