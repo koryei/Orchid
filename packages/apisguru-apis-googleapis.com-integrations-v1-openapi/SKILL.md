@@ -1,6 +1,6 @@
 ---
 name: apisguru-apis-googleapis-com-integrations-v1-openapi
-description: Call the Application Integration API API (version v1, 40 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-integrations-v1-openapi. Use when a task mentions Application Integration API or operations such as integrations.callback.generateToken, integrations.connectorPlatformRegions.enumerate, integrations.projects.locations.products.integrations.versions.takeoverEditLock.
+description: Call the Google Application Integration API v1 (40 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-googleapis.com-integrations-v1-openapi. Use for integrations, integration versions, executions, suspensions, connections, auth configs, certificates and Salesforce (SFDC) channels in Google Cloud Application Integration.
 ---
 
 # Application Integration API
@@ -9,43 +9,45 @@ description: Call the Application Integration API API (version v1, 40 operations
 
 ## When to use this
 
-Use it when you need to talk to the Application Integration API API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use this package when a task involves Google Cloud Application Integration (`integrations.googleapis.com`) and you want a typed client or ready-made MCP tools instead of hand-written HTTP calls.
+
+Trigger phrases that point here:
+
+- "List the integrations in my Google Cloud project" → `listIntegrations` (`GET /v1/{parent}/integrations`).
+- "List versions of an integration" or "upload a downloaded integration" → `listIntegrationVersions` (`GET /v1/{parent}/versions`), `uploadIntegrationVersion` (`POST /v1/{parent}/versions:upload`).
+- "Run this integration now" or "test the draft version" → `executeIntegration` (`POST /v1/{name}:execute`), `testIntegration` (`POST /v1/{name}:test`).
+- "Schedule an integration run" → `scheduleIntegration` (`POST /v1/{name}:schedule`).
+- "Cancel a running execution" or "list executions that failed" → `cancelExecution` (`POST /v1/{name}:cancel`), `listExecutions` (`GET /v1/{parent}/executions`).
+- "Lift or resolve a suspension" → `liftSuspension` (`POST /v1/{name}:lift`), `resolveSuspension` (`POST /v1/{name}:resolve`), `listSuspensions` (`GET /v1/{parent}/suspensions`).
+- "Publish or unpublish an integration version", "take over the edit lock" → `publishIntegrationVersion`, `unpublishIntegrationVersion`, `takeoverEditLock`.
+- "Provision or deprovision Application Integration for a project" → `provisionClient` (`POST /v1/{parent}/clients:provision`), `deprovisionClient`, `switchClientEncryption`.
+- "Manage SFDC channels or instances" → `listSfdcChannels`, `createSfdcChannel`, `getSfdcChannel`, `patchSfdcChannel`, `deleteSfdcChannel`, `listSfdcInstances`, `createSfdcInstance`.
+- "List connections, or the action and entity schemas of a connection" → `listConnections`, `listRuntimeActionSchemas`, `listRuntimeEntitySchemas`.
+- "Create an auth config or a certificate" → `createAuthConfig`, `listAuthConfigs`, `createCertificate`, `listCertificates`.
+
+Do not use it for Salesforce's own API or for other Google Cloud services; it only covers the endpoints of this one API document.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-googleapis.com-integrations-v1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-googleapis.com-integrations-v1-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: `IntegrationsClient` from `packages/apisguru-apis-googleapis.com-integrations-v1-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation as a `(method, path, operationId)` entry.
+2. MCP: `MCP_TOOLS` in `.../src/mcp.ts` has one tool per operation with a strict Zod input schema; `MCP_TOOLS_BY_NAME` looks a tool up by name and `callMcpTool(name, args, client)` runs it.
 3. Base URL: `https://integrations.googleapis.com/`.
-4. Authentication: OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`).
+4. Authentication: OAuth 2.0 (`Oauth2`, `Oauth2c`) with the `cloud-platform` scope. Pass `accessToken`, or `getAccessToken` to refresh it before each request.
+5. Errors: a non-2xx response throws `IntegrationsApiError` with `status` and `body`. `429`, `500`, `502`, `503` and `504` are retried.
 
-## Operations (25 of 40 shown)
+Path parameters (`{parent}`, `{name}`, `{integrationVersion}`) are the first argument of the SDK method, as plain strings such as `projects/my-project/locations/us-central1`.
 
-- `integrations.callback.generateToken` — `GET /v1/callback:generateToken`: Receives the auth code and auth config id to combine that with the client id and secret to…
-- `integrations.connectorPlatformRegions.enumerate` — `GET /v1/connectorPlatformRegions:enumerate`: Enumerates the regions for which Connector Platform is provisioned.
-- `integrations.projects.locations.products.integrations.versions.takeoverEditLock` — `POST /v1/{integrationVersion}:takeoverEditLock`: Clears the lockedby and lockedattimestampin the DRAFT version of this integration.
-- `integrations.projects.locations.sfdcInstances.sfdcChannels.get` — `GET /v1/{name}`: Gets an sfdc channel.
-- `integrations.projects.locations.sfdcInstances.sfdcChannels.delete` — `DELETE /v1/{name}`: Deletes an sfdc channel.
-- `integrations.projects.locations.sfdcInstances.sfdcChannels.patch` — `PATCH /v1/{name}`: Updates an sfdc channel.
-- `integrations.projects.locations.products.integrations.executions.cancel` — `POST /v1/{name}:cancel`: Cancellation of an execution
-- `integrations.projects.locations.products.integrations.versions.download` — `GET /v1/{name}:download`: Downloads an integration.
-- `integrations.projects.locations.products.integrations.execute` — `POST /v1/{name}:execute`: Executes integrations synchronously by passing the trigger id in the request body.
-- `integrations.projects.locations.products.integrations.executions.suspensions.lift` — `POST /v1/{name}:lift`: Lifts suspension for advanced suspension task.
-- `integrations.projects.locations.products.integrations.versions.publish` — `POST /v1/{name}:publish`: This RPC throws an exception if the integration is in ARCHIVED or ACTIVE state.
-- `integrations.projects.locations.products.integrations.executions.suspensions.resolve` — `POST /v1/{name}:resolve`: Resolves (lifts/rejects) any number of suspensions.
-- `integrations.projects.locations.products.integrations.schedule` — `POST /v1/{name}:schedule`: Schedules an integration for execution by passing the trigger id and the scheduled time in the…
-- `integrations.projects.locations.products.integrations.test` — `POST /v1/{name}:test`: Execute the integration in draft state
-- `integrations.projects.locations.products.integrations.versions.unpublish` — `POST /v1/{name}:unpublish`: Sets the status of the ACTIVE integration to SNAPSHOT with a new tag "PREVIOUSLYPUBLISHED" after…
-- `integrations.projects.locations.appsScriptProjects.create` — `POST /v1/{parent}/appsScriptProjects`: Creates an Apps Script project.
-- `integrations.projects.locations.appsScriptProjects.link` — `POST /v1/{parent}/appsScriptProjects:link`: Links a existing Apps Script project.
-- `integrations.projects.locations.products.authConfigs.list` — `GET /v1/{parent}/authConfigs`: Lists all auth configs that match the filter.
-- `integrations.projects.locations.products.authConfigs.create` — `POST /v1/{parent}/authConfigs`: Creates an auth config record.
-- `integrations.projects.locations.products.certificates.list` — `GET /v1/{parent}/certificates`: List all the certificates that match the filter.
-- `integrations.projects.locations.products.certificates.create` — `POST /v1/{parent}/certificates`: Creates a new certificate.
-- `integrations.projects.getClientmetadata` — `GET /v1/{parent}/clientmetadata`: Gets the metadata info for the requested client
-- `integrations.projects.locations.getClients` — `GET /v1/{parent}/clients`: Gets the client configuration for the given project and location resource name
-- `integrations.projects.locations.clients.deprovision` — `POST /v1/{parent}/clients:deprovision`: Perform the deprovisioning steps to disable a user GCP project to use IP and purge all related…
-- `integrations.projects.locations.clients.provision` — `POST /v1/{parent}/clients:provision`: Perform the provisioning steps to enable a user GCP project to use IP.
+## Operations (40)
+
+- `callbackGenerateToken` — `GET /v1/callback:generateToken`
+- `connectorPlatformRegionsEnumerate` — `GET /v1/connectorPlatformRegions:enumerate`
+- `takeoverEditLock` — `POST /v1/{integrationVersion}:takeoverEditLock`
+- `deleteSfdcChannel` / `getSfdcChannel` / `patchSfdcChannel` — `DELETE`, `GET`, `PATCH /v1/{name}`
+- `cancelExecution` / `downloadIntegrationVersion` / `executeIntegration` / `liftSuspension` / `publishIntegrationVersion` / `resolveSuspension` / `scheduleIntegration` / `testIntegration` / `unpublishIntegrationVersion` — `POST` or `GET /v1/{name}:<verb>`
+- `createAppsScriptProject` / `linkAppsScriptProject` / `listAuthConfigs` / `createAuthConfig` / `listCertificates` / `createCertificate` / `getClientMetadata` / `getClient` / `deprovisionClient` / `provisionClient` / `switchClientEncryption` / `createCloudFunction` / `listConnections` / `listExecutions` / `listIntegrations` / `listRuntimeActionSchemas` / `listRuntimeEntitySchemas` / `listSfdcChannels` / `createSfdcChannel` / `listSfdcInstances` / `createSfdcInstance` / `listSuspensions` / `listIntegrationVersions` / `createIntegrationVersion` / `uploadIntegrationVersion` — under `/v1/{parent}/...`
+
+The README has the full table of method, path and SDK method for each one.
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-googleapis.com-integrations-v1-openapi/`.
+Run `bun test` inside `packages/apisguru-apis-googleapis.com-integrations-v1-openapi/`. The tests use a mock `fetch`, so they need no network and no credentials.
