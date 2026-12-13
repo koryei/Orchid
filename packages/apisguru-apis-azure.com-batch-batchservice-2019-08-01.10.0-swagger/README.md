@@ -1,6 +1,6 @@
 # BatchService
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > A client for issuing REST requests to the Azure Batch service.
 
@@ -9,8 +9,8 @@
 | **Package** | `apisguru-apis-azure.com-batch-batchservice-2019-08-01.10.0-swagger` |
 | **API version** | 2019-08-01.10.0 |
 | **Operations** | 76 |
-| **Base URL** | `https://azure.local` |
-| **Authentication** | API key (`apikey`), OAuth 2.0 (`azureauth`) |
+| **Default base URL** | `https://batch.azure.com` |
+| **Authentication** | An `Authorization` header you pass in (the API accepts an API key or Azure AD OAuth 2.0) |
 
 ## What is in this package
 
@@ -21,6 +21,31 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+```ts
+import { BatchClient, ApiError } from "./src/client";
+
+const token = process.env.AZURE_BATCH_TOKEN ?? "";
+const client = new BatchClient({
+  baseUrl: "https://acct.region.batch.azure.com",
+  authorization: "Bearer " + token,
+});
+
+try {
+  const jobs = await client.jobList({ maxResults: 10 });
+  const counts = await client.jobGetTaskCounts("my-job");
+  console.log(jobs, counts);
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(error.status, error.body);
+  }
+}
+```
+
+`BatchClient` also accepts `apiVersion`, `headers`, `timeoutMs`, `maxRetries`, `baseDelayMs` and an injectable `fetch`.
+The constructor defaults to a 15 second timeout and 2 retries for 429, 502, 503 and 504 responses.
 
 ## Operations (40 of 76 shown)
 
@@ -42,7 +67,7 @@ It gives you two ways to call the same API:
 | `POST` | `/jobs/{jobId}/addtaskcollection` | `TaskAddCollection` | Adds a collection of Tasks to the specified Job. |
 | `POST` | `/jobs/{jobId}/disable` | `JobDisable` | Disables the specified Job, preventing new Tasks from running. |
 | `POST` | `/jobs/{jobId}/enable` | `JobEnable` | Enables the specified Job, allowing new Tasks to run. |
-| `GET` | `/jobs/{jobId}/jobpreparationandreleasetaskstatus` | `JobListPreparationAndReleaseTaskStatus` | Lists the execution status of the Job Preparation and Job Release Task for the specified Job… |
+| `GET` | `/jobs/{jobId}/jobpreparationandreleasetaskstatus` | `JobListPreparationAndReleaseTaskStatus` | Lists the execution status of the Job Preparation and Job Release Task for the specified Job. |
 | `GET` | `/jobs/{jobId}/taskcounts` | `JobGetTaskCounts` | Gets the Task counts for the specified Job. |
 | `GET` | `/jobs/{jobId}/tasks` | `TaskList` | Lists all of the Tasks that are associated with the specified Job. |
 | `POST` | `/jobs/{jobId}/tasks` | `TaskAdd` | Adds a Task to the specified Job. |
