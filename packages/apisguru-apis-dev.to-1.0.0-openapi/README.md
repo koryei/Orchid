@@ -1,6 +1,6 @@
 # Forem API V1
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Access Forem articles, users and other resources via API.
 
@@ -9,8 +9,53 @@
 | **Package** | `apisguru-apis-dev.to-1.0.0-openapi` |
 | **API version** | 1.0.0 |
 | **Operations** | 40 |
-| **Base URL** | `https://dev.to/api` |
-| **Authentication** | API key (`api-key`) |
+| **API base URL** | `https://dev.to/api` |
+| **Authentication** | API key sent in the `api-key` header |
+
+## Quick start
+
+```ts
+import { ApiError, createClient } from "@orchid/apisguru-apis-dev.to-1.0.0-openapi";
+
+const client = createClient({ apiKey: process.env["DEV_API_KEY"] });
+
+try {
+  const articles = await client.getArticles({ tag: "typescript", per_page: 5 });
+  for (const article of articles) {
+    console.log(article.title, article.url);
+  }
+
+  const created = await client.createArticle({
+    article: { title: "Hello Orchid", body_markdown: "First post", published: false },
+  });
+  console.log(`draft ${created.id}`);
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(`HTTP ${error.status}: ${error.message}`);
+  } else {
+    throw error;
+  }
+}
+```
+
+## Usage
+
+```ts
+import { DevToClient } from "@orchid/apisguru-apis-dev.to-1.0.0-openapi";
+
+const client = new DevToClient({ apiKey: process.env["DEV_API_KEY"] });
+const tags = await client.getTags({ page: 1 });
+const article = await client.getArticleById(791);
+const user = await client.getUserMe();
+console.log(tags.length, article.title, user.username);
+```
+
+## Options
+
+`createClient` and `DevToClient` take the same options: `baseUrl`, `apiKey`, `headers`, `timeoutMs`
+(default 15 seconds), `maxRetries` (default 2), `baseDelayMs` and `fetch` (useful for tests).
+Every path in the operation table already starts with `/api`, so the client defaults to the origin
+`https://dev.to` and joins your path onto it. Pass `baseUrl` if you talk to another Forem instance.
 
 ## What is in this package
 
@@ -24,48 +69,55 @@ It gives you two ways to call the same API:
 
 ## Operations (40)
 
-| Method | Path | Operation | What it does |
+| Method | Path | SDK method | What it does |
 |---|---|---|---|
-| `POST` | `/api/admin/users` | `postAdminUsersCreate` | Invite a User |
-| `GET` | `/api/articles` | `getArticles` | Published articles |
-| `POST` | `/api/articles` | `createArticle` | Publish article |
-| `GET` | `/api/articles/latest` | `getLatestArticles` | Published articles sorted by published date |
-| `GET` | `/api/articles/me` | `getUserArticles` | User's articles |
-| `GET` | `/api/articles/me/all` | `getUserAllArticles` | User's all articles |
-| `GET` | `/api/articles/me/published` | `getUserPublishedArticles` | User's published articles |
-| `GET` | `/api/articles/me/unpublished` | `getUserUnpublishedArticles` | User's unpublished articles |
-| `GET` | `/api/articles/{id}` | `getArticleById` | Published article by id |
-| `PUT` | `/api/articles/{id}` | `updateArticle` | Update an article by id |
-| `PUT` | `/api/articles/{id}/unpublish` | `unpublishArticle` | Unpublish an article |
-| `GET` | `/api/articles/{username}/{slug}` | `getArticleByPath` | Published article by path |
-| `GET` | `/api/comments` | `getCommentsByArticleId` | Comments |
-| `GET` | `/api/comments/{id}` | `getCommentById` | Comment by id |
-| `GET` | `/api/display_ads` |  | display ads |
-| `POST` | `/api/display_ads` |  | display ads |
-| `GET` | `/api/display_ads/{id}` |  | display ad |
-| `PUT` | `/api/display_ads/{id}` |  | display ads |
-| `PUT` | `/api/display_ads/{id}/unpublish` |  | unpublish |
-| `GET` | `/api/followers/users` | `getFollowers` | Followers |
-| `GET` | `/api/follows/tags` | `getFollowedTags` | Followed Tags |
-| `GET` | `/api/organizations/{username}` | `getOrganization` | An organization |
-| `GET` | `/api/organizations/{username}/articles` | `getOrgArticles` | Organization's Articles |
-| `GET` | `/api/organizations/{username}/users` | `getOrgUsers` | Organization's users |
-| `GET` | `/api/pages` |  | show details for all pages |
-| `POST` | `/api/pages` |  | pages |
-| `GET` | `/api/pages/{id}` |  | show details for a page |
-| `PUT` | `/api/pages/{id}` |  | update details for a page |
-| `DELETE` | `/api/pages/{id}` |  | remove a page |
-| `GET` | `/api/podcast_episodes` | `getPodcastEpisodes` | Podcast Episodes |
-| `GET` | `/api/profile_images/{username}` | `getProfileImage` | A Users or organizations profile image |
-| `POST` | `/api/reactions` |  | create reaction |
-| `POST` | `/api/reactions/toggle` |  | toggle reaction |
-| `GET` | `/api/readinglist` | `getReadinglist` | Readinglist |
-| `GET` | `/api/tags` | `getTags` | Tags |
+| `POST` | `/api/admin/users` | `inviteUser` | Invite a user by email (super admin only) |
+| `GET` | `/api/articles` | `getArticles` | List published articles |
+| `POST` | `/api/articles` | `createArticle` | Create an article |
+| `GET` | `/api/articles/latest` | `getLatestArticles` | Articles ordered by publish date |
+| `GET` | `/api/articles/me` | `getUserArticles` | Your published articles |
+| `GET` | `/api/articles/me/all` | `getUserAllArticles` | All of your articles |
+| `GET` | `/api/articles/me/published` | `getUserPublishedArticles` | Your published articles |
+| `GET` | `/api/articles/me/unpublished` | `getUserUnpublishedArticles` | Your drafts |
+| `GET` | `/api/articles/{id}` | `getArticleById` | One published article by id |
+| `PUT` | `/api/articles/{id}` | `updateArticle` | Update an article |
+| `PUT` | `/api/articles/{id}/unpublish` | `unpublishArticle` | Unpublish an article, with an optional note |
+| `GET` | `/api/articles/{username}/{slug}` | `getArticleByPath` | One article by username and slug |
+| `GET` | `/api/comments` | `getComments` | Threaded comments of an article (`a_id`) or podcast episode (`p_id`) |
+| `GET` | `/api/comments/{id}` | `getCommentById` | One comment with its replies |
+| `GET` | `/api/display_ads` | `listDisplayAds` | List display ads |
+| `POST` | `/api/display_ads` | `createDisplayAd` | Create a display ad |
+| `GET` | `/api/display_ads/{id}` | `getDisplayAd` | One display ad |
+| `PUT` | `/api/display_ads/{id}` | `updateDisplayAd` | Update a display ad |
+| `PUT` | `/api/display_ads/{id}/unpublish` | `unpublishDisplayAd` | Take a display ad out of rotation |
+| `GET` | `/api/followers/users` | `getFollowers` | Your followers |
+| `GET` | `/api/follows/tags` | `getFollowedTags` | Tags you follow |
+| `GET` | `/api/organizations/{username}` | `getOrganization` | One organization |
+| `GET` | `/api/organizations/{username}/articles` | `getOrgArticles` | An organization's articles |
+| `GET` | `/api/organizations/{username}/users` | `getOrgUsers` | An organization's users |
+| `GET` | `/api/pages` | `listPages` | Details for all pages |
+| `POST` | `/api/pages` | `createPage` | Create a page |
+| `DELETE` | `/api/pages/{id}` | `deletePage` | Delete a page |
+| `GET` | `/api/pages/{id}` | `getPage` | One page |
+| `PUT` | `/api/pages/{id}` | `updatePage` | Update a page |
+| `GET` | `/api/podcast_episodes` | `getPodcastEpisodes` | Active podcast episodes |
+| `GET` | `/api/profile_images/{username}` | `getProfileImage` | Profile image of a user or organization |
+| `POST` | `/api/reactions` | `createReaction` | Create a reaction |
+| `POST` | `/api/reactions/toggle` | `toggleReaction` | Toggle a reaction |
+| `GET` | `/api/readinglist` | `getReadinglist` | Your reading list |
+| `GET` | `/api/tags` | `getTags` | Tags ordered by popularity |
 | `GET` | `/api/users/me` | `getUserMe` | The authenticated user |
-| `GET` | `/api/users/{id}` | `getUser` | A User |
-| `PUT` | `/api/users/{id}/suspend` | `suspendUser` | Suspend a User |
-| `PUT` | `/api/users/{id}/unpublish` | `unpublishUser` | Unpublish a User's Articles and Comments |
-| `GET` | `/api/videos` | `videos` | Articles with a video |
+| `GET` | `/api/users/{id}` | `getUser` | One user by id or username |
+| `PUT` | `/api/users/{id}/suspend` | `suspendUser` | Suspend a user |
+| `PUT` | `/api/users/{id}/unpublish` | `unpublishUser` | Unpublish a user's articles and comments |
+| `GET` | `/api/videos` | `getVideos` | Articles that carry a video |
+
+## Errors, retries and safety
+
+- A non-2xx response throws `ApiError`, which carries `status` and the parsed `body`.
+- Status 429, 502, 503 and 504, and network failures, are retried up to `maxRetries` times. A `Retry-After` header is honoured, capped at 2 seconds.
+- Each attempt has its own timeout. Pass `{ signal }` as the last argument of a method to cancel a call yourself.
+- Path parameters are encoded, and values containing `..`, `/`, `\` or their percent-encoded forms are rejected. Header values containing a line break are rejected too, and the URL is checked against the base origin before the request is sent.
 
 ## Check it yourself
 
