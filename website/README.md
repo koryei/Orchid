@@ -24,5 +24,5 @@ they are still a model's summary and were not all reviewed by a person.
 git clone https://github.com/mdx-new/app .mdxnew
 pnpm --dir .mdxnew install
 python3 website/collect.py
-pnpm --dir .mdxnew cli build --root ../website
+pnpm --dir .mdxnew cli build --root "$PWD/website"
 ```
