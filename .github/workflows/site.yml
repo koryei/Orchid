@@ -30,7 +30,7 @@ jobs:
           node-version: 26
       - run: pnpm --dir .mdxnew install --frozen-lockfile
       - run: python3 website/collect.py
-      - run: pnpm --dir .mdxnew cli build --root ../website
+      - run: pnpm --dir .mdxnew cli build --root "$GITHUB_WORKSPACE/website"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: website/dist/site
