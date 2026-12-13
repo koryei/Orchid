@@ -1,51 +1,54 @@
 ---
 name: apisguru-apis-azure-com-batch-batchmanagement-2019-04-01-swagger
-description: Call the BatchManagement API (version 2019-04-01, 35 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger. Use when a task mentions BatchManagement or operations such as OperationsList, BatchAccountList, LocationCheckNameAvailability.
+description: Manage Azure Batch accounts, pools, applications, application packages and certificates. Use when a task mentions BatchManagement, an Azure Batch account, a Batch pool, or operations such as BatchAccount_Get, Pool_Create, Pool_StopResize or Certificate_CancelDeletion. Gives a typed TypeScript SDK and 35 MCP tools with no SDK runtime dependencies.
 ---
 
 # BatchManagement
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
+
+This package wraps the Azure Batch Management API (`Microsoft.Batch`, version `2019-04-01`). That API manages the Azure resources: Batch accounts, the pools, applications, packages and certificates inside them, and the keys and quotas that go with them. It does not run jobs or tasks; those belong to the separate Batch data-plane API.
 
 ## When to use this
 
-Use it when you need to talk to the BatchManagement API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when a request sounds like one of these:
+
+- "List my Batch accounts in this subscription" or "list the Batch accounts in resource group `rg-batch`" (`batchAccountList`, `batchAccountListByResourceGroup`).
+- "Create a Batch account named `sampleacct` in `japaneast`" (`batchAccountCreate`), or "delete the account" (`batchAccountDelete`).
+- "Is the name `sampleacct` available in `japaneast`?" (`locationCheckNameAvailability`).
+- "How many Batch accounts can I still create in `japaneast`?" (`locationGetQuotas`).
+- "Show the keys for `sampleacct`" (`batchAccountGetKeys`), or "regenerate the primary key" (`batchAccountRegenerateKey`).
+- "Create a pool with 4 dedicated nodes on `STANDARD_D4`" (`poolCreate`), "resize a pool" (`poolUpdate`), "stop the resize" (`poolStopResize`) or "turn off autoscale" (`poolDisableAutoScale`).
+- "Add an application and activate package version `1.0`" (`applicationCreate`, `applicationPackageCreate`, `applicationPackageActivate`).
+- "A certificate delete failed, cancel it" (`certificateCancelDeletion`).
+
+Do not use it for jobs, tasks or compute-node file access. Those are outside this API.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/src/client.ts`. Create it with `createClient(options)` or `new OrchidClient(options)`. `SDK_ENDPOINTS` lists every operation as `{ method, path, operationId }`, and each operation is a method named in camel case from its operation ID (`Pool_Create` becomes `poolCreate`).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation, named in snake case (`pool_create`), with a strict Zod input schema. `MCP_SERVER.callTool(name, input)` runs one.
+3. Arguments: path parameters first as an object, then the request body or list query (`maxresults`, `select`, `filter`) where the API has one, then optional `RequestOptions` (`apiVersion`, `ifMatch`, `ifNoneMatch`, `signal`).
+4. Base URL: `https://management.azure.com`. Every request carries `api-version=2019-04-01` unless you override it.
+5. Authentication: OAuth 2.0 (`azure_auth`, Azure Active Directory implicit flow, `user_impersonation` scope). Pass a token with `tokenProvider`; it is called before each request, so short-lived tokens can be refreshed.
 
-## Operations (25 of 35 shown)
+## Operations at a glance (35)
 
-- `OperationsList` — `GET /providers/Microsoft.Batch/operations`: Lists available operations for the Microsoft.Batch provider
-- `BatchAccountList` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts`: Gets information about the Batch accounts associated with the subscription.
-- `LocationCheckNameAvailability` — `POST /subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability`: Checks whether the Batch account name is available in the specified region.
-- `LocationGetQuotas` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas`: Gets the Batch service quotas for the specified subscription at the given location.
-- `BatchAccountListByResourceGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts`: Gets information about the Batch accounts associated with the specified resource group.
-- `BatchAccountGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}`: Gets information about the specified Batch account.
-- `BatchAccountCreate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}`: Creates a new Batch account with the specified parameters.
-- `BatchAccountDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}`: Deletes the specified Batch account.
-- `BatchAccountUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}`: Updates the properties of an existing Batch account.
-- `ApplicationList` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications`: Lists all of the applications in the specified account.
-- `ApplicationGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}`: Gets information about the specified application.
-- `ApplicationCreate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}`: Adds an application to the specified Batch account.
-- `ApplicationDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}`: Deletes an application.
-- `ApplicationUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}`: Updates settings for the specified application.
-- `ApplicationPackageList` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions`: Lists all of the application packages in the specified application.
-- `ApplicationPackageGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}`: Gets information about the specified application package.
-- `ApplicationPackageCreate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}`: Creates an application package record.
-- `ApplicationPackageDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}`: Deletes an application package record and its associated binary file.
-- `ApplicationPackageActivate` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}/activate`: Activates the specified application package.
-- `CertificateListByBatchAccount` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates`: Lists all of the certificates in the specified account.
-- `CertificateGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}`: Gets information about the specified certificate.
-- `CertificateCreate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}`: Creates a new certificate inside the specified account.
-- `CertificateDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}`: Deletes the specified certificate.
-- `CertificateUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}`: Updates the properties of an existing certificate.
-- `CertificateCancelDeletion` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}/cancelDelete`: Cancels a failed deletion of a certificate from the specified account.
+- Accounts (9): `batchAccountList`, `batchAccountListByResourceGroup`, `batchAccountGet`, `batchAccountCreate`, `batchAccountUpdate`, `batchAccountDelete`, `batchAccountGetKeys`, `batchAccountRegenerateKey`, `batchAccountSynchronizeAutoStorageKeys`.
+- Provider and location (3): `operationsList`, `locationCheckNameAvailability`, `locationGetQuotas`.
+- Applications (5): `applicationList`, `applicationGet`, `applicationCreate`, `applicationUpdate`, `applicationDelete`.
+- Application packages (5): `applicationPackageList`, `applicationPackageGet`, `applicationPackageCreate`, `applicationPackageActivate`, `applicationPackageDelete`.
+- Certificates (6): `certificateListByBatchAccount`, `certificateGet`, `certificateCreate`, `certificateUpdate`, `certificateDelete`, `certificateCancelDeletion`.
+- Pools (7): `poolListByBatchAccount`, `poolGet`, `poolCreate`, `poolUpdate`, `poolDelete`, `poolDisableAutoScale`, `poolStopResize`.
+
+The full method and path table is in [`README.md`](README.md).
+
+## Things to know
+
+- Many operations are long-running in Azure (create or delete an account, pool or certificate) and can answer `202` before the work is done. The SDK returns that response; poll the resource if you need the final state.
+- Conditional updates: pass `{ ifMatch: "*" }` (or an ETag) to `poolUpdate`, `certificateUpdate` and similar methods. `ifNoneMatch: "*"` creates only when the resource does not exist.
+- Errors: non-2xx responses throw `ApiError` with `status` and `body`. Retries cover 429, 502, 503, 504 and network errors only.
 
 ## Verify
 
-Run `bun test` inside `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/`.
+Run `bun test` and `bun run typecheck` inside `packages/apisguru-apis-azure.com-batch-batchmanagement-2019-04-01-swagger/`.
