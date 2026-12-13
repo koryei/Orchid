@@ -1,6 +1,6 @@
 # StorageManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Azure Storage Management API.
 
@@ -22,6 +22,29 @@ It gives you two ways to call the same API:
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
 
+## Quick start
+
+Every operation is a method on `OrchidClient`. Address a storage account with a subscription ID, a resource group name and an account name.
+
+```ts
+import { createClient, type StorageAccount } from "@orchid/apisguru-apis-azure.com-storage-2018-03-01-preview-swagger";
+
+// An Azure Active Directory token with the user_impersonation scope.
+const client = createClient({ accessToken: process.env.AZURE_ACCESS_TOKEN });
+
+const result = await client.storageAccountsList({
+  subscriptionId: "00000000-0000-0000-0000-000000000000",
+});
+
+const accounts: readonly StorageAccount[] = result.value ?? [];
+for (const account of accounts) {
+  console.log(account.name, account.location);
+}
+```
+
+The client sends the `api-version` query parameter for you, retries `429`, `502`, `503` and `504` responses, and throws `ApiError` (with `status` and `body`) for other failures.
+Pass `{ signal }` as the second argument of any method to cancel a call.
+
 ## Operations (18)
 
 | Method | Path | Operation | What it does |
@@ -33,10 +56,10 @@ It gives you two ways to call the same API:
 | `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts` | `StorageAccountsList` | Lists all the storage accounts available under the subscription. |
 | `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.Storage/usages` | `UsagesList` | Gets the current usage count and the limit for the resources under the subscription. |
 | `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts` | `StorageAccountsListByResourceGroup` | Lists all the storage accounts available under the given resource group. |
-| `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsGetProperties` | Returns the properties for the specified storage account including but not limited to name, SKU… |
+| `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsGetProperties` | Returns the properties for the specified storage account, including its name, SKU name, location and account status. |
 | `PUT` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsCreate` | Asynchronously creates a new storage account with the specified parameters. |
 | `DELETE` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsDelete` | Deletes a storage account in Microsoft Azure. |
-| `PATCH` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsUpdate` | The update operation can be used to update the SKU, encryption, access tier, or tags for a storage… |
+| `PATCH` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}` | `StorageAccountsUpdate` | The update operation can be used to update the SKU, encryption, access tier, or tags for a storage account. |
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListAccountSas` | `StorageAccountsListAccountSAS` | List SAS credentials of a storage account. |
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListServiceSas` | `StorageAccountsListServiceSAS` | List service SAS credentials of a specific resource. |
 | `POST` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/listKeys` | `StorageAccountsListKeys` | Lists the access keys for the specified storage account. |
