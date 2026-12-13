@@ -32,3 +32,5 @@ compares against.
 - Non-2xx responses raise `SdkError` carrying `status`, `retryAfter` and the raw body.
 - A shared async token provider is resolved once per in-flight batch.
 - Requests abort after `timeoutMs` (default 30s).
+
+**Operations:** 73

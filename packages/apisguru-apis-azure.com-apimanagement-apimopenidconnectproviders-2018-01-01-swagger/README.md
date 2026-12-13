@@ -33,3 +33,5 @@ The SDK uses only Web Standards (`fetch`, `URL`, `Headers`, `AbortController`) w
 ## MCP server
 
 `MCP_TOOLS` exposes one semantic tool per endpoint with strict Zod input schemas and executable handlers wired to the SDK client.
+
+**Operations:** 6

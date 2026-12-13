@@ -25,3 +25,5 @@ const page = await client.listByService({
 
 The MCP server is exported as `MCP_SERVER` / `MCP_TOOLS` (strict Zod schemas, one tool per
 operation) and can be rebuilt over any client via `createMcpServer(client)`.
+
+**Operations:** 6

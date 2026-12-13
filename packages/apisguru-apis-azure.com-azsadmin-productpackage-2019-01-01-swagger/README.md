@@ -31,3 +31,5 @@ const packages = await client.productPackagesList({ subscriptionId });
 
 - `bun test` - unit, mock HTTP, retry, abort, and MCP handler tests
 - `tsc --noEmit` - strict typecheck
+
+**Operations:** 4
