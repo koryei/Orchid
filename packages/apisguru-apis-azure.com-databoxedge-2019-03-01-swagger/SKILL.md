@@ -1,0 +1,51 @@
+---
+name: apisguru-apis-azure-com-databoxedge-2019-03-01-swagger
+description: Call the DataBoxEdgeManagementClient API (version 2019-03-01, 48 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-databoxedge-2019-03-01-swagger. Use when a task mentions DataBoxEdgeManagementClient or operations such as OperationsList, DevicesListBySubscription, DevicesListByResourceGroup.
+---
+
+# DataBoxEdgeManagementClient
+
+<!-- orchid-docs: baseline -->
+
+## When to use this
+
+Use it when you need to talk to the DataBoxEdgeManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## How to use it
+
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-databoxedge-2019-03-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-databoxedge-2019-03-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+3. Base URL: `https://management.azure.com`.
+4. Authentication: OAuth 2.0 (`azureauth`).
+
+## Operations (25 of 48 shown)
+
+- `OperationsList` — `GET /providers/Microsoft.DataBoxEdge/operations`: List all the supported operations.
+- `DevicesListBySubscription` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices`: Gets all the data box edge/gateway devices in a subscription.
+- `DevicesListByResourceGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices`: Gets all the data box edge/gateway devices in a resource group.
+- `DevicesGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}`: Gets the properties of the data box edge/gateway device.
+- `DevicesCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}`: Creates or updates a Data Box Edge/Gateway resource.
+- `DevicesDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}`: Deletes the data box edge/gateway device.
+- `DevicesUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}`: Modifies a Data Box Edge/Gateway resource.
+- `AlertsListByDataBoxEdgeDevice` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/alerts`: Gets all the alerts for a data box edge/gateway device.
+- `AlertsGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/alerts/{name}`: Gets an alert by name.
+- `BandwidthSchedulesListByDataBoxEdgeDevice` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules`: Gets all the bandwidth schedules for a data box edge/gateway device.
+- `BandwidthSchedulesGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}`: Gets the properties of the specified bandwidth schedule.
+- `BandwidthSchedulesCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}`: Creates or updates a bandwidth schedule.
+- `BandwidthSchedulesDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}`: Deletes the specified bandwidth schedule.
+- `DevicesDownloadUpdates` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/downloadUpdates`: Downloads the updates on a data box edge/gateway device.
+- `DevicesGetExtendedInformation` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/getExtendedInformation`: Gets additional information for the specified data box edge/gateway device.
+- `DevicesInstallUpdates` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/installUpdates`: Installs the updates on the data box edge/gateway device.
+- `JobsGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/jobs/{name}`: Gets the details of a specified job on a data box edge/gateway device.
+- `DevicesGetNetworkSettings` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/networkSettings/default`: Gets the network settings of the specified data box edge/gateway device.
+- `OperationsStatusGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/operationsStatus/{name}`: Gets the details of a specified job on a data box edge/gateway device.
+- `OrdersListByDataBoxEdgeDevice` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders`: Lists all the orders related to a data box edge/gateway device.
+- `OrdersGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default`: Gets a specific order by name.
+- `OrdersCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default`: Creates or updates an order.
+- `OrdersDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default`: Deletes the order related to the device.
+- `RolesListByDataBoxEdgeDevice` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles`: Lists all the roles configured in a data box edge/gateway device.
+- `RolesGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles/{name}`: Gets a specific role by name.
+
+## Verify
+
+Run `bun test` inside `packages/apisguru-apis-azure.com-databoxedge-2019-03-01-swagger/`.

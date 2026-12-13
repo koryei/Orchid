@@ -1,0 +1,36 @@
+---
+name: apisguru-apis-azure-com-alertsmanagement-alertsmanagement-58a97
+description: Call the Azure Alerts Management Service Resource Provider API (version 2019-03-01, 10 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-alertsmanagement-alertsmanagement-2019-03-01-swagger. Use when a task mentions Azure Alerts Management Service Resource Provider or operations such as OperationsList, SmartGroupsGetAll, SmartGroupsGetById.
+---
+
+# Azure Alerts Management Service Resource Provider
+
+<!-- orchid-docs: baseline -->
+
+## When to use this
+
+Use it when you need to talk to the Azure Alerts Management Service Resource Provider API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## How to use it
+
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-alertsmanagement-alertsmanagement-2019-03-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-alertsmanagement-alertsmanagement-2019-03-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+3. Base URL: `https://management.azure.com`.
+4. Authentication: OAuth 2.0 (`azureauth`).
+
+## Operations (10)
+
+- `OperationsList` — `GET /providers/Microsoft.AlertsManagement/operations`: List all operations available through Azure Alerts Management Resource Provider.
+- `SmartGroupsGetAll` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups`: Get all Smart Groups within a specified subscription
+- `SmartGroupsGetById` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}`: Get information related to a specific Smart Group.
+- `SmartGroupsChangeState` — `POST /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/changeState`: Change the state of a Smart Group.
+- `SmartGroupsGetHistory` — `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/history`: Get the history a smart group, which captures any Smart Group state changes…
+- `AlertsGetAll` — `GET /{scope}/providers/Microsoft.AlertsManagement/alerts`: List all existing alerts, where the results can be filtered on the basis of multiple parameters…
+- `AlertsGetById` — `GET /{scope}/providers/Microsoft.AlertsManagement/alerts/{alertId}`: Get a specific alert.
+- `AlertsChangeState` — `POST /{scope}/providers/Microsoft.AlertsManagement/alerts/{alertId}/changestate`: Change the state of an alert.
+- `AlertsGetHistory` — `GET /{scope}/providers/Microsoft.AlertsManagement/alerts/{alertId}/history`: Get the history of an alert, which captures any monitor condition changes (Fired/Resolved), alert…
+- `AlertsGetSummary` — `GET /{scope}/providers/Microsoft.AlertsManagement/alertsSummary`: Get a summarized count of your alerts grouped by various parameters (e.g.
+
+## Verify
+
+Run `bun test` inside `packages/apisguru-apis-azure.com-alertsmanagement-alertsmanagement-2019-03-01-swagger/`.
