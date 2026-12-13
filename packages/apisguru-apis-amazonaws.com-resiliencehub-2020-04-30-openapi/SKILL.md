@@ -1,50 +1,56 @@
 ---
 name: apisguru-apis-amazonaws-com-resiliencehub-2020-04-30-openapi
-description: Call the AWS Resilience Hub API (version 2020-04-30, 54 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi. Use when a task mentions AWS Resilience Hub or operations such as AddDraftAppVersionResourceMappings, BatchUpdateRecommendationStatus, CreateApp.
+description: Call the AWS Resilience Hub API (version 2020-04-30, 54 operations) from TypeScript or through MCP tools, using the zero-dependency Orchid package apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi. Use when a task mentions AWS Resilience Hub, resiliency policies, resiliency assessments, application components, or operations such as CreateApp, StartAppAssessment, ListAlarmRecommendations.
 ---
 
 # AWS Resilience Hub
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
+
+Resilience Hub is an AWS service that checks how well an application would recover from a disruption. It groups your resources into an application, runs an assessment against a resiliency policy, and returns recommendations.
 
 ## When to use this
 
-Use it when you need to talk to the AWS Resilience Hub API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Reach for this package when a request is about Resilience Hub. For example:
+
+- "Create a Resilience Hub application called payments-app."
+- "List my Resilience Hub applications."
+- "Import resources from a CloudFormation stack into the draft app version."
+- "Start a resiliency assessment for this application and show me the result."
+- "Show the alarm, SOP or test recommendations for this assessment."
+- "Which resources are not supported by Resilience Hub?"
+- "Publish the app version, then list its versions."
+- "Tag this Resilience Hub resource, or list its tags."
+- "Create or update a resiliency policy with recovery time objective (RTO) and recovery point objective (RPO) targets."
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `http://resiliencehub.{region}.amazonaws.com`.
-4. Authentication: API key (`hmac`).
+1. SDK: the client lives in `packages/apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi/src/client.ts`. Use `createClient({ region })` or `new ResilienceHubClient(config)`. `SDK_ENDPOINTS` lists every operation as `{ method, path, operationId }`.
+2. MCP: the tools live in `packages/apisguru-apis-amazonaws.com-resiliencehub-2020-04-30-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict Zod input schema, and `MCP_SERVER` is a ready server.
+3. Base URL: `https://resiliencehub.<region>.amazonaws.com`, default region `us-east-1`.
+4. Authentication: AWS Signature Version 4 in the `Authorization` header (the OpenAPI document calls it the `hmac` API key scheme). The package does not sign requests, so pass signed headers through the client's `headers` option.
 
-## Operations (25 of 54 shown)
+In MCP tool names, camel case becomes snake case with underscores: `CreateApp` is `create_app`, `ListApps` is `list_apps`, `TagResource` is `tag_resource`.
 
-- `AddDraftAppVersionResourceMappings` — `POST /add-draft-app-version-resource-mappings`: Adds the resource mapping for the draft application version.
-- `BatchUpdateRecommendationStatus` — `POST /batch-update-recommendation-status`: Enables you to include or exclude one or more operational recommendations.
-- `CreateApp` — `POST /create-app`: Creates an Resilience Hub application.
-- `CreateAppVersionAppComponent` — `POST /create-app-version-app-component`: Creates a new Application Component in the Resilience Hub application.
-- `CreateAppVersionResource` — `POST /create-app-version-resource`: Adds a resource to the Resilience Hub application and assigns it to the specified Application…
-- `CreateRecommendationTemplate` — `POST /create-recommendation-template`: Creates a new recommendation template for the Resilience Hub application.
-- `CreateResiliencyPolicy` — `POST /create-resiliency-policy`: Creates a resiliency policy for an application.
-- `DeleteApp` — `POST /delete-app`: Deletes an Resilience Hub application.
-- `DeleteAppAssessment` — `POST /delete-app-assessment`: Deletes an Resilience Hub application assessment.
-- `DeleteAppInputSource` — `POST /delete-app-input-source`: Deletes the input source and all of its imported resources from the Resilience Hub application.
-- `DeleteAppVersionAppComponent` — `POST /delete-app-version-app-component`: Deletes an Application Component from the Resilience Hub application.
-- `DeleteAppVersionResource` — `POST /delete-app-version-resource`: Deletes a resource from the Resilience Hub application.
-- `DeleteRecommendationTemplate` — `POST /delete-recommendation-template`: Deletes a recommendation template.
-- `DeleteResiliencyPolicy` — `POST /delete-resiliency-policy`: Deletes a resiliency policy.
-- `DescribeApp` — `POST /describe-app`: Describes an Resilience Hub application.
-- `DescribeAppAssessment` — `POST /describe-app-assessment`: Describes an assessment for an Resilience Hub application.
-- `DescribeAppVersion` — `POST /describe-app-version`: Describes the Resilience Hub application version.
-- `DescribeAppVersionAppComponent` — `POST /describe-app-version-app-component`: Describes an Application Component in the Resilience Hub application.
-- `DescribeAppVersionResource` — `POST /describe-app-version-resource`: Describes a resource of the Resilience Hub application.
-- `DescribeAppVersionResourcesResolutionStatus` — `POST /describe-app-version-resources-resolution-status`: Returns the resolution status for the specified resolution identifier for an application version.
-- `DescribeAppVersionTemplate` — `POST /describe-app-version-template`: Describes details about an Resilience Hub application.
-- `DescribeDraftAppVersionResourcesImportStatus` — `POST /describe-draft-app-version-resources-import-status`: Describes the status of importing resources to an application version.
-- `DescribeResiliencyPolicy` — `POST /describe-resiliency-policy`: Describes a specified resiliency policy for an Resilience Hub application.
-- `ImportResourcesToDraftAppVersion` — `POST /import-resources-to-draft-app-version`: Imports resources to Resilience Hub application draft version from different input sources.
-- `ListAlarmRecommendations` — `POST /list-alarm-recommendations`: Lists the alarm recommendations for an Resilience Hub application.
+## Key operations
+
+- `CreateApp` - `POST /create-app`: creates an application. Takes at least `{ name }`.
+- `ListApps` - `GET /list-apps`: lists applications. Optional query fields include `name`, `appArn` and `maxResults`.
+- `DescribeApp` - `POST /describe-app`: describes one application. Takes `{ appArn }`.
+- `ImportResourcesToDraftAppVersion` - `POST /import-resources-to-draft-app-version`: imports resources into the draft version.
+- `PublishAppVersion` - `POST /publish-app-version`: publishes the draft version so it can be assessed.
+- `StartAppAssessment` - `POST /start-app-assessment`: runs an assessment. Takes `{ appArn, appVersion, assessmentName }`.
+- `DescribeAppAssessment` - `POST /describe-app-assessment`: returns one assessment. Takes `{ assessmentArn }`.
+- `ListAlarmRecommendations` - `POST /list-alarm-recommendations`: lists alarm recommendations for an assessment.
+- `ListTagsForResource` - `GET /tags/{resourceArn}`: lists the tags of a resource.
+- `TagResource` - `POST /tags/{resourceArn}`: adds tags to a resource.
+- `UntagResource` - `DELETE /tags/{resourceArn}#tagKeys`: removes tags from a resource.
+
+The README of this package has a runnable TypeScript example and the full call shapes.
+
+## Errors and retries
+
+A non-2xx response throws `ResilienceHubApiError` with `status` and `body`. The client retries HTTP 429, 500, 502, 503 and 504, and honours `Retry-After`. In MCP, a failure comes back as a result with `isError: true` and the status code in the text, for example `403: HTTP 403 for TagResource`.
 
 ## Verify
 
