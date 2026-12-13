@@ -1,0 +1,9 @@
+{
+  "name": "Orchid",
+  "description": "TypeScript SDKs and MCP servers for thousands of APIs, built by a swarm of AI agents.",
+  "url": "https://koryei.github.io/Orchid",
+  "basePath": "/Orchid",
+  "contentDir": "content",
+  "navbar": { "links": [{ "label": "Catalog", "href": "/catalog" }], "primary": { "label": "GitHub", "href": "https://github.com/koryei/Orchid" } },
+  "footer": { "text": "An experiment with SubQ Savant. Written by AI agents and not all reviewed by a person. Not affiliated with any API provider or with SubQ." }
+}
