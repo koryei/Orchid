@@ -11,14 +11,31 @@ description: Call the MLB v3 Stats API (version 1.0, 34 operations) from TypeScr
 
 Use it when you need to talk to the MLB v3 Stats API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Concrete trigger phrases, and what to call for each:
+
+| The user asks something like | SDK method | MCP tool |
+|---|---|---|
+| "Who is playing right now?" | `areGamesInProgress()` | `are_games_in_progress` |
+| "What games are on 2017-JUL-31?" | `gamesByDate("2017-JUL-31")` | `games_by_date` |
+| "Show the box score for game 14620" | `boxScore("14620")` | `box_score` |
+| "What are the 2024 standings?" | `standings("2024")` | `standings` |
+| "List the Yankees roster" | `playersByTeam("NYY")` | `players_by_team` |
+| "Season stats for player 10000031" | `playerSeasonStatsByPlayer("2024", "10000031")` | `player_season_stats_by_player` |
+| "How did this hitter do against that pitcher?" | `batterVsPitcherStats(hitterid, pitcherid)` | `batter_vs_pitcher_stats` |
+| "Latest MLB news" | `news()` | `news` |
+| "Which stadiums are there?" | `stadiums()` | `stadiums` |
+| "DFS slates for 2017-JUL-31" | `dfsSlatesByDate("2017-JUL-31")` | `dfs_slates_by_date` |
+| "Team hitters versus the starting pitcher" | `teamHittingVsStartingPitcher(gameid, team)` | `team_hitters_vs_pitcher` |
+
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-sportsdata.io-mlb-v3-stats-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-sportsdata.io-mlb-v3-stats-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `http://azure-api.sportsdata.io/v3/mlb/stats`.
-4. Authentication: API key (`apiKeyHeader`), API key (`apiKeyQuery`).
+1. SDK: the client lives in `packages/apisguru-apis-sportsdata.io-mlb-v3-stats-1.0-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id), and the `MlbStatsClient` class has one method per operation.
+2. MCP: the tools live in `packages/apisguru-apis-sportsdata.io-mlb-v3-stats-1.0-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, and `MCP_SERVER` exposes them through `callTool(name, input)`.
+3. Base URL: `https://azure-api.sportsdata.io/v3/mlb/stats`.
+4. Authentication: API key in the `Ocp-Apim-Subscription-Key` header (the default) or the `key` query parameter (`apiKeyIn: "query"`).
+5. Response format: every method takes an optional `format`, `"JSON"` (default) or `"XML"`.
 
-## Operations (25 of 34 shown)
+## Operations (34)
 
 - `TeamsAll` — `GET /{format}/AllTeams`: Teams (All)
 - `AreGamesInProgress` — `GET /{format}/AreAnyGamesInProgress`: Are Games In Progress
@@ -45,6 +62,15 @@ Use it when you need to talk to the MLB v3 Stats API and want a typed, dependenc
 - `PlayerSeasonStatsByPlayer` — `GET /{format}/PlayerSeasonStatsByPlayer/{season}/{playerid}`: Player Season Stats By Player
 - `PlayerSeasonStatsByTeam` — `GET /{format}/PlayerSeasonStatsByTeam/{season}/{team}`: Player Season Stats by Team
 - `PlayerSeasonStatsSplitByTeam` — `GET /{format}/PlayerSeasonStatsSplitByTeam/{season}`: Player Season Stats Split By Team
+- `PlayerDetailsByActive` — `GET /{format}/Players`: Player Details by Active
+- `PlayersByTeam` — `GET /{format}/Players/{team}`: Players by Team
+- `Stadiums` — `GET /{format}/Stadiums`: Stadiums
+- `Standings` — `GET /{format}/Standings/{season}`: Standings
+- `TeamGameStatsByDate` — `GET /{format}/TeamGameStatsByDate/{date}`: Team Game Stats by Date
+- `TeamGameLogsBySeason` — `GET /{format}/TeamGameStatsBySeason/{season}/{teamid}/{numberofgames}`: Team Game Logs By Season
+- `TeamHittingVsStartingPitcher` — `GET /{format}/TeamHittersVsPitcher/{gameid}/{team}`: Team Hitting vs. Starting Pitcher
+- `TeamSeasonStats` — `GET /{format}/TeamSeasonStats/{season}`: Team Season Stats
+- `TeamsActive` — `GET /{format}/teams`: Teams (Active)
 
 ## Verify
 
