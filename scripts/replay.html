@@ -1,0 +1,1116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#252A26" />
+    <meta name="description" content="Orchid run replay: the whole run, Hour 0 to the cutoff, played back as a time-lapse." />
+    <title>Orchid — run replay · Atrui</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <style>
+      /* Same tokens and faces as the live dashboard, so the two pages feel like one product. */
+      @font-face {
+        font-family: "Inter";
+        src: url("/assets/fonts/inter-latin.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("/assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+        font-weight: 100 800;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Departure Mono";
+        src: url("/assets/fonts/departure-mono.woff2") format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+
+      :root {
+        --ground: #252a26;
+        --side: #1f2420;
+        --panel: #232824;
+        --panel-2: #272d29;
+        --line: #303531;
+        --line-soft: #2a2f2b;
+        --text: #ecefec;
+        --muted: #a6b0a8;
+        --dim: #8a948c;
+        --accent: #34c46f;
+        --accent-bright: #6be39a;
+        --accent-deep: #06a14b;
+        --accent-soft: #173d26;
+        --accent-dim: #12291b;
+        --alert: #f4736f;
+        --on-accent: #0b120d;
+        --sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+        --pixel: "Departure Mono", "JetBrains Mono", ui-monospace, monospace;
+        --radius-panel: 14px;
+        --radius-chip: 8px;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--line) transparent;
+      }
+
+      html,
+      body {
+        min-height: 100%;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        margin: 0;
+        background: var(--ground);
+        color: var(--text);
+        font: 400 15px/1.5 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      a {
+        color: var(--text);
+        text-underline-offset: 2px;
+      }
+
+      a:hover {
+        color: var(--accent);
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      /* ---- header, the same shape as the dashboard's ---- */
+
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 12px;
+        height: 56px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        text-decoration: none;
+      }
+
+      .brand__word {
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .rule {
+        width: 1px;
+        height: 20px;
+        background: var(--line);
+      }
+
+      .proj {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .top__spacer {
+        flex: 1;
+      }
+
+      .stamp {
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .link {
+        padding: 4px 8px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-chip);
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 12px;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .link:hover {
+        border-color: var(--line);
+        color: var(--accent);
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 1px 8px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-chip);
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        line-height: 19px;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .pill--ok {
+        border-color: var(--accent-soft);
+        background: var(--accent-dim);
+        color: var(--accent);
+      }
+
+      /* ---- the page ---- */
+
+      .main {
+        display: grid;
+        flex: 1;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 12px;
+        min-height: 0;
+        width: 100%;
+        max-width: 1720px;
+        margin-inline: auto;
+        padding: 14px 20px;
+      }
+
+      .panel {
+        border: 1px solid var(--line-soft);
+        border-top-color: var(--line);
+        border-radius: var(--radius-panel);
+        background: var(--panel);
+      }
+
+      .tiles {
+        display: grid;
+        grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .tile {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 12px 16px 11px;
+      }
+
+      .tile__name {
+        margin: 0;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 12.5px;
+        font-weight: 400;
+      }
+
+      .tile__fig {
+        margin: 0;
+        font-family: var(--pixel);
+        font-size: 31px;
+        font-weight: 400;
+        letter-spacing: -0.01em;
+        line-height: 1.1;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tile--clock .tile__fig {
+        color: var(--accent-bright);
+        font-size: 38px;
+      }
+
+      .tile__sub {
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .stage {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+        gap: 12px;
+        min-height: 0;
+      }
+
+      .charts {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        min-height: 0;
+      }
+
+      .chart {
+        display: flex;
+        flex-direction: column;
+        min-height: 150px;
+        min-width: 0;
+        padding: 10px 12px 8px;
+      }
+
+      .chart__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+
+      .chart__title {
+        margin: 0;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 12.5px;
+        font-weight: 400;
+      }
+
+      .chart__now {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .chart__box {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .chart__box canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .feed {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        padding: 10px 0 0;
+      }
+
+      .feed__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        padding: 0 14px 8px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .feed__list {
+        flex: 1;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        list-style: none;
+      }
+
+      .feed__item {
+        display: grid;
+        grid-template-columns: 56px 62px minmax(0, 1fr);
+        gap: 8px;
+        align-items: baseline;
+        padding: 5px 14px;
+        border-bottom: 1px solid var(--line-soft);
+        font-size: 12.5px;
+        line-height: 1.35;
+      }
+
+      .feed__item:first-child {
+        background: var(--accent-dim);
+      }
+
+      .feed__t {
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .feed__h {
+        color: var(--accent);
+        font-family: var(--mono);
+        font-size: 11.5px;
+      }
+
+      .feed__s {
+        overflow: hidden;
+        color: var(--text);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---- the player ---- */
+
+      .player {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 14px;
+        align-items: center;
+        padding: 10px 16px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-width: 92px;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--accent-deep);
+        border-radius: var(--radius-chip);
+        background: var(--accent);
+        color: var(--on-accent);
+        font: 600 13px/1 var(--mono);
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--accent-bright);
+      }
+
+      .scrub {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .scrub__row {
+        display: flex;
+        justify-content: space-between;
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      input[type="range"] {
+        width: 100%;
+        height: 22px;
+        margin: 0;
+        background: transparent;
+        cursor: pointer;
+        -webkit-appearance: none;
+        appearance: none;
+      }
+
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 6px;
+        border-radius: 999px;
+        background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line) var(--fill, 0%));
+      }
+
+      input[type="range"]::-moz-range-track {
+        height: 6px;
+        border-radius: 999px;
+        background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line) var(--fill, 0%));
+      }
+
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: -5px;
+        border: 2px solid var(--ground);
+        border-radius: 50%;
+        background: var(--accent-bright);
+      }
+
+      input[type="range"]::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--ground);
+        border-radius: 50%;
+        background: var(--accent-bright);
+      }
+
+      .speeds {
+        display: inline-flex;
+        gap: 6px;
+      }
+
+      .speed {
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-chip);
+        background: transparent;
+        color: var(--muted);
+        font: 400 12.5px/1 var(--mono);
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .speed:hover {
+        border-color: var(--accent-soft);
+        color: var(--text);
+      }
+
+      .speed[aria-pressed="true"] {
+        border-color: var(--accent-soft);
+        background: var(--accent-dim);
+        color: var(--accent);
+      }
+
+      .note {
+        margin: 0;
+        padding: 0 4px;
+        color: var(--dim);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      /* the "replay finished" card, shown over the charts at the very end */
+      .done {
+        position: fixed;
+        inset: auto 0 150px 0;
+        display: none;
+        justify-content: center;
+        pointer-events: none;
+      }
+
+      .done[data-on="true"] {
+        display: flex;
+      }
+
+      .done__card {
+        padding: 14px 20px;
+        border: 1px solid var(--accent-soft);
+        border-radius: var(--radius-panel);
+        background: color-mix(in srgb, var(--panel) 94%, transparent);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        text-align: center;
+        pointer-events: auto;
+      }
+
+      .done__big {
+        font-family: var(--pixel);
+        font-size: 22px;
+        color: var(--accent-bright);
+      }
+
+      .done__small {
+        margin-top: 2px;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 12.5px;
+      }
+
+      .state {
+        position: fixed;
+        inset: 56px 0 0 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--ground);
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 14px;
+        text-align: center;
+      }
+
+      .state[hidden] {
+        display: none;
+      }
+
+      @media (max-width: 1100px) {
+        .tiles {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .tile--clock {
+          grid-column: 1 / -1;
+        }
+
+        .stage {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .feed {
+          min-height: 260px;
+        }
+      }
+
+      @media (max-width: 760px) {
+        body {
+          height: auto;
+        }
+
+        .main {
+          padding: 12px 16px;
+        }
+
+        .tile__fig {
+          font-size: 24px;
+        }
+
+        .tile--clock .tile__fig {
+          font-size: 32px;
+        }
+
+        .charts {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: none;
+        }
+
+        .player {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .speeds {
+          flex-wrap: wrap;
+        }
+
+        .top {
+          padding: 0 16px;
+          gap: 8px;
+        }
+
+        .top .proj,
+        .top .rule,
+        .top #wall,
+        .top .link[href="/receipt"] {
+          display: none;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" aria-label="Orchid live dashboard">
+        <img src="/assets/logo.svg" alt="" width="26" height="26" />
+        <span class="brand__word">Atrui</span>
+      </a>
+      <span class="rule" aria-hidden="true"></span>
+      <span class="proj">Orchid</span>
+      <span class="pill pill--ok" id="mode"><span aria-hidden="true">●</span> replay</span>
+      <span class="top__spacer"></span>
+      <span class="stamp" id="wall">—</span>
+      <a class="link" href="/" title="Back to the live dashboard">Live</a>
+      <a class="link" href="/receipt" title="The numbers as plain markdown">Receipt</a>
+    </header>
+
+    <main class="main">
+      <section class="tiles" aria-label="Run totals at the playhead">
+        <article class="panel tile tile--clock">
+          <h2 class="tile__name">run clock · hour 0 to cutoff</h2>
+          <p class="tile__fig" id="clock">0:00:00</p>
+          <div class="tile__sub" id="clock-sub">—</div>
+        </article>
+        <article class="panel tile">
+          <h2 class="tile__name">shadow compute</h2>
+          <p class="tile__fig" id="v-usd">$0</p>
+          <div class="tile__sub" id="s-usd">—</div>
+        </article>
+        <article class="panel tile">
+          <h2 class="tile__name">total tokens</h2>
+          <p class="tile__fig" id="v-tok">0</p>
+          <div class="tile__sub" id="s-tok">—</div>
+        </article>
+        <article class="panel tile">
+          <h2 class="tile__name">verified commits</h2>
+          <p class="tile__fig" id="v-com">0</p>
+          <div class="tile__sub" id="s-com">—</div>
+        </article>
+        <article class="panel tile">
+          <h2 class="tile__name">workers busy</h2>
+          <p class="tile__fig" id="v-wrk">0</p>
+          <div class="tile__sub" id="s-wrk">—</div>
+        </article>
+      </section>
+
+      <section class="stage">
+        <div class="charts">
+          <article class="panel chart">
+            <div class="chart__head"><h2 class="chart__title">tokens / second</h2><span class="chart__now" id="n-tps">—</span></div>
+            <div class="chart__box"><canvas id="c-tps" aria-label="Tokens per second over the run"></canvas></div>
+          </article>
+          <article class="panel chart">
+            <div class="chart__head"><h2 class="chart__title">shadow compute / hour</h2><span class="chart__now" id="n-uph">—</span></div>
+            <div class="chart__box"><canvas id="c-uph" aria-label="Dollars per hour over the run"></canvas></div>
+          </article>
+          <article class="panel chart">
+            <div class="chart__head"><h2 class="chart__title">shadow compute, total</h2><span class="chart__now" id="n-usd">—</span></div>
+            <div class="chart__box"><canvas id="c-usd" aria-label="Total shadow compute over the run"></canvas></div>
+          </article>
+          <article class="panel chart">
+            <div class="chart__head"><h2 class="chart__title">verified commits, total</h2><span class="chart__now" id="n-com">—</span></div>
+            <div class="chart__box"><canvas id="c-com" aria-label="Total verified commits over the run"></canvas></div>
+          </article>
+        </div>
+
+        <aside class="panel feed" aria-label="Commit feed">
+          <div class="feed__head">
+            <h2 class="chart__title">commit feed</h2>
+            <span class="chart__now" id="n-feed">—</span>
+          </div>
+          <ol class="feed__list" id="feed"></ol>
+        </aside>
+      </section>
+
+      <section class="panel" aria-label="Player">
+        <div class="player">
+          <button class="btn" id="play" type="button" aria-label="Play or pause (space)">Pause</button>
+          <div class="scrub">
+            <input id="scrub" type="range" min="0" max="10000" value="0" step="1" aria-label="Timeline scrubber" />
+            <div class="scrub__row"><span id="t-now">0:00</span><span id="t-left">—</span><span id="t-total">—</span></div>
+          </div>
+          <div class="speeds" role="group" aria-label="Playback speed" id="speeds">
+            <button class="speed" type="button" data-speed="100" aria-pressed="false">100×</button>
+            <button class="speed" type="button" data-speed="500" aria-pressed="false">500×</button>
+            <button class="speed" type="button" data-speed="2100" aria-pressed="true">2100×</button>
+            <button class="speed" type="button" data-speed="4200" aria-pressed="false">4200×</button>
+          </div>
+        </div>
+        <p class="note" id="note" style="padding: 0 16px 10px"></p>
+      </section>
+    </main>
+
+    <div class="done" id="done" data-on="false" role="status">
+      <div class="done__card">
+        <div class="done__big" id="done-big">Run complete</div>
+        <div class="done__small" id="done-small"></div>
+      </div>
+    </div>
+
+    <div class="state" id="state">Loading the run…</div>
+
+    <script>
+      "use strict";
+
+      // ---------------------------------------------------------------
+      // Orchid /replay: plays back .atrui/timeline_replay.jsonl.
+      // One row = one 30-second snapshot of the whole run.
+      // "pos" is the playhead in run-seconds since Hour 0.
+      // ---------------------------------------------------------------
+
+      const SPEEDS = [100, 500, 2100, 4200];
+      const DEFAULT_SPEED = 2100; // 2100x turns a ~70 h run into about 2 minutes
+      const FLOOR_TPS = 230000; // the run's promised minimums, drawn as reference lines
+      const FLOOR_UPH = 95;
+      // The floors were set on Thu Dec 10 at 7:22 PM EST, so the dashed lines start there, not at Hour 0.
+      const FLOOR_SINCE_TS = Date.UTC(2026, 11, 11, 0, 22, 0) / 1000;
+      const FEED_ROWS = 40;
+      const EST = "America/New_York";
+
+      const $ = (id) => document.getElementById(id);
+      const fmtWall = new Intl.DateTimeFormat("en-US", {
+        timeZone: EST, weekday: "short", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit", timeZoneName: "short",
+      });
+      const fmtDay = new Intl.DateTimeFormat("en-US", { timeZone: EST, weekday: "short", hour: "numeric" });
+
+      const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+      const usd = (v) => "$" + new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+      const usd0 = (v) => "$" + nf0.format(v);
+      const tokens = (v) =>
+        v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : nf0.format(v);
+      const rate = (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : nf0.format(v));
+      const hms = (sec) => {
+        sec = Math.max(0, Math.floor(sec));
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+        return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      };
+      const ms = (sec) => {
+        sec = Math.max(0, Math.round(sec));
+        return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+      };
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+      const D = { n: 0, e: [], ts: [], usd: [], tok: [], com: [], tps: [], uph: [], wrk: [], live0: -1 };
+      const feed = { t: [], h: [], s: [] }; // every commit that was made after Hour 0, oldest first
+      let meta = null;
+      let end = 1; // run-seconds of the last row
+      let pos = 0;
+      let speed = DEFAULT_SPEED;
+      let playing = false;
+      let scrubbing = false;
+      let lastFrame = 0;
+      let lastFeedKey = -1;
+      let lastFeedAt = 0;
+      const charts = [];
+
+      // ---- load ----
+
+      function parseRows(text) {
+        for (const line of text.split("\n")) {
+          if (!line) continue;
+          let r;
+          try { r = JSON.parse(line); } catch (_) { continue; }
+          if (typeof r.elapsed_s !== "number") continue;
+          const i = D.n++;
+          D.e.push(r.elapsed_s);
+          D.ts.push(r.ts);
+          D.usd.push(r.shadow_usd || 0);
+          D.tok.push(r.total_tokens || 0);
+          D.com.push(r.commits || 0);
+          D.tps.push(r.tok_per_sec || 0);
+          D.uph.push(r.usd_per_hr || 0);
+          D.wrk.push(r.active_workers || 0);
+          if (r.src === "live" && D.live0 < 0) D.live0 = i;
+          if (r.new) {
+            for (const c of r.new) { feed.t.push(r.elapsed_s); feed.h.push(c[0]); feed.s.push(c[1]); }
+          }
+        }
+        end = D.n ? D.e[D.n - 1] : 1;
+      }
+
+      async function load() {
+        const [m, d] = await Promise.all([
+          fetch("/replay/meta.json", { cache: "no-store" }).then((r) => r.json()),
+          fetch("/replay/data.jsonl", { cache: "no-store" }).then((r) => {
+            if (!r.ok) throw new Error("no data yet");
+            return r.text();
+          }),
+        ]);
+        meta = m;
+        parseRows(d);
+        if (D.n < 2) throw new Error("not enough snapshots yet");
+      }
+
+      // ---- reading the data at the playhead ----
+
+      function indexAt(t) {
+        // last row whose elapsed time is <= t
+        let lo = 0, hi = D.n - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (D.e[mid] <= t) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+      }
+
+      function lerp(arr, i, t) {
+        if (i >= D.n - 1) return arr[D.n - 1];
+        const span = D.e[i + 1] - D.e[i];
+        const f = span > 0 ? Math.min(1, Math.max(0, (t - D.e[i]) / span)) : 0;
+        return arr[i] + (arr[i + 1] - arr[i]) * f;
+      }
+
+      function feedCount(t) {
+        let lo = 0, hi = feed.t.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (feed.t[mid] <= t) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+      }
+
+      // ---- charts ----
+      // Each chart is drawn twice up front (a dim full line, a bright full line) and
+      // every frame just blits them, showing the bright one only up to the playhead.
+
+      function makeChart(canvasId, series, opts) {
+        const canvas = $(canvasId);
+        const c = { canvas, ctx: canvas.getContext("2d"), series, opts, dim: null, bright: null, w: 0, h: 0, pad: { l: 6, r: 6, t: 8, b: 18 }, ymax: 1 };
+        charts.push(c);
+        return c;
+      }
+
+      function renderLayers(c) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = c.canvas.clientWidth, h = c.canvas.clientHeight;
+        if (w < 10 || h < 10) return;
+        c.w = w; c.h = h; c.dpr = dpr;
+        const { l, r, t, b } = c.pad;
+        const pw = w - l - r, ph = h - t - b;
+        let ymax = 0;
+        for (let i = 0; i < D.n; i++) ymax = Math.max(ymax, c.series[i]);
+        if (c.opts.floor) ymax = Math.max(ymax, c.opts.floor * 1.15);
+        ymax = ymax > 0 ? ymax * 1.06 : 1;
+        c.ymax = ymax;
+        const X = (i) => l + (D.e[i] / end) * pw;
+        const Y = (v) => t + ph - (v / ymax) * ph;
+
+        const layer = (color, fillAlpha, width) => {
+          const cv = document.createElement("canvas");
+          cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+          const g = cv.getContext("2d");
+          g.scale(dpr, dpr);
+          // thin the points to about one per pixel so long runs draw fast
+          const step = Math.max(1, Math.floor(D.n / (pw * 1.5)));
+          g.beginPath();
+          for (let i = 0; i < D.n; i += step) {
+            const x = X(i), y = Y(c.series[i]);
+            if (i === 0) g.moveTo(x, y); else if (c.opts.step) { g.lineTo(x, Y(c.series[Math.max(0, i - step)])); g.lineTo(x, y); } else g.lineTo(x, y);
+          }
+          g.lineTo(X(D.n - 1), Y(c.series[D.n - 1]));
+          g.strokeStyle = color; g.lineWidth = width; g.lineJoin = "round"; g.stroke();
+          if (fillAlpha > 0) {
+            g.lineTo(X(D.n - 1), t + ph); g.lineTo(X(0), t + ph); g.closePath();
+            g.globalAlpha = fillAlpha; g.fillStyle = color; g.fill(); g.globalAlpha = 1;
+          }
+          return cv;
+        };
+
+        c.dim = layer("#3a4a3f", 0.35, 1.25);
+        c.bright = layer("#34c46f", 0.18, 1.75);
+
+        // static frame: floor line, hour ticks and the top value, drawn once on the dim layer
+        const g = c.dim.getContext("2d");
+        g.save();
+        g.scale(dpr, dpr);
+        g.font = "11px 'JetBrains Mono', monospace";
+        g.textBaseline = "alphabetic";
+        g.fillStyle = "#8a948c";
+        if (c.opts.floor) {
+          const fy = Y(c.opts.floor);
+          const fromX = Math.min(w - r - 40, Math.max(l, l + ((FLOOR_SINCE_TS - meta.run_start_ts) / end) * pw));
+          g.setLineDash([4, 4]); g.strokeStyle = "#5b665e"; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(fromX, fy); g.lineTo(w - r, fy); g.stroke(); g.setLineDash([]);
+          g.textAlign = "right";
+          g.fillText(c.opts.floorLabel, fromX - 4, fy + 4);
+          g.textAlign = "left";
+        }
+        g.textAlign = "right";
+        g.fillText(c.opts.top(ymax / 1.06), w - r, t + 9);
+        g.textAlign = "left";
+        const totalH = end / 3600;
+        const tickEvery = totalH > 36 ? 12 : totalH > 12 ? 6 : 1;
+        for (let hh = 0; hh <= totalH; hh += tickEvery) {
+          const x = l + ((hh * 3600) / end) * pw;
+          g.strokeStyle = "#2a2f2b"; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(x, t); g.lineTo(x, t + ph); g.stroke();
+          if (x < w - 34) g.fillText(hh + "h", x + 2, h - 4);
+        }
+        g.restore();
+      }
+
+      function drawChart(c, pos) {
+        if (!c.dim) return;
+        const { ctx, w, h, dpr } = c;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (c.canvas.width !== Math.round(w * dpr)) { c.canvas.width = Math.round(w * dpr); c.canvas.height = Math.round(h * dpr); }
+        ctx.clearRect(0, 0, c.canvas.width, c.canvas.height);
+        ctx.drawImage(c.dim, 0, 0);
+        const { l, r, t, b } = c.pad;
+        const pw = w - l - r, ph = h - t - b;
+        const px = l + (Math.min(pos, end) / end) * pw;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, px * dpr, c.canvas.height); ctx.clip();
+        ctx.drawImage(c.bright, 0, 0);
+        ctx.restore();
+        ctx.scale(dpr, dpr);
+        ctx.strokeStyle = "#6be39a"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(px, t); ctx.lineTo(px, t + ph); ctx.stroke();
+        const i = indexAt(pos);
+        const v = lerp(c.series, i, pos);
+        const py = t + ph - (v / c.ymax) * ph;
+        ctx.fillStyle = "#6be39a";
+        ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+
+      function buildCharts() {
+        charts.length = 0;
+        makeChart("c-tps", D.tps, { floor: FLOOR_TPS, floorLabel: "floor 230K", top: (v) => rate(v) });
+        makeChart("c-uph", D.uph, { floor: FLOOR_UPH, floorLabel: "floor $95/hr", top: (v) => usd0(v) });
+        makeChart("c-usd", D.usd, { top: (v) => usd0(v) });
+        makeChart("c-com", D.com, { step: true, top: (v) => nf0.format(v) });
+        for (const c of charts) renderLayers(c);
+      }
+
+      // ---- one frame ----
+
+      function paint(now) {
+        const i = indexAt(pos);
+        const tpsNow = D.tps[i], uphNow = D.uph[i];
+        const usdNow = lerp(D.usd, i, pos), tokNow = lerp(D.tok, i, pos);
+        const comNow = D.com[i];
+        const wall = (meta.run_start_ts + pos) * 1000;
+
+        $("clock").textContent = hms(pos);
+        $("clock-sub").textContent = "hour " + (pos / 3600).toFixed(1) + " of " + (end / 3600).toFixed(1) + " · " + fmtWall.format(wall);
+        $("wall").textContent = fmtWall.format(wall);
+        $("v-usd").textContent = usd0(usdNow);
+        $("s-usd").textContent = usd0(uphNow) + "/hr now";
+        $("v-tok").textContent = tokens(tokNow);
+        $("s-tok").textContent = rate(tpsNow) + " tok/s now";
+        $("v-com").textContent = nf0.format(comNow);
+        $("s-com").textContent = i > 0 ? "+" + nf0.format(Math.max(0, comNow - D.com[Math.max(0, indexAt(pos - 3600))])) + " in the last hour" : "—";
+        $("v-wrk").textContent = nf0.format(D.wrk[i]);
+        $("s-wrk").textContent = D.src_live_at(i) ? "measured" : "estimated";
+        $("n-tps").textContent = rate(tpsNow);
+        $("n-uph").textContent = usd0(uphNow) + "/hr";
+        $("n-usd").textContent = usd(usdNow);
+        $("n-com").textContent = nf0.format(comNow);
+
+        for (const c of charts) drawChart(c, pos);
+
+        const frac = Math.min(1, pos / end);
+        const scrub = $("scrub");
+        if (!scrubbing) scrub.value = String(Math.round(frac * 10000));
+        scrub.style.setProperty("--fill", (frac * 100).toFixed(2) + "%");
+        scrub.setAttribute("aria-valuetext", "hour " + (pos / 3600).toFixed(1) + " of " + (end / 3600).toFixed(1));
+        const replaySec = pos / speed, replayTotal = end / speed;
+        $("t-now").textContent = ms(replaySec);
+        $("t-left").textContent = playing ? ms(Math.max(0, (end - pos) / speed)) + " left" : "paused";
+        $("t-total").textContent = ms(replayTotal) + " at " + nf0.format(speed) + "×";
+
+        // The commit feed rebuilds at most 10 times a second; at 4200x hundreds of commits go by per second.
+        const k = feedCount(pos);
+        if (k !== lastFeedKey && (now - lastFeedAt > 100 || !playing)) {
+          lastFeedKey = k; lastFeedAt = now;
+          const from = Math.max(0, k - FEED_ROWS);
+          let html = "";
+          for (let j = k - 1; j >= from; j--) {
+            html += '<li class="feed__item"><span class="feed__t">h' + hms(feed.t[j]).slice(0, -3) + '</span><span class="feed__h">' +
+              esc(feed.h[j]) + '</span><span class="feed__s" title="' + esc(feed.s[j]) + '">' + esc(feed.s[j]) + "</span></li>";
+          }
+          $("feed").innerHTML = html || '<li class="feed__item"><span class="feed__t"></span><span class="feed__h"></span><span class="feed__s">The first commit lands a few minutes in.</span></li>';
+          $("n-feed").textContent = nf0.format(k) + " since hour 0";
+        }
+      }
+
+      D.src_live_at = (i) => D.live0 >= 0 && i >= D.live0;
+
+      // ---- the clock that drives playback ----
+
+      function tick(nowMs) {
+        if (playing) {
+          const dt = Math.min(0.25, (nowMs - lastFrame) / 1000); // ignore long gaps (tab in background)
+          pos += dt * speed;
+          if (pos >= end) { pos = end; setPlaying(false); showDone(true); }
+        }
+        lastFrame = nowMs;
+        paint(nowMs);
+        requestAnimationFrame(tick);
+      }
+
+      function setPlaying(on) {
+        playing = on;
+        $("play").textContent = on ? "Pause" : pos >= end ? "Replay" : "Play";
+      }
+
+      function showDone(on) {
+        $("done").dataset.on = on ? "true" : "false";
+        if (on) {
+          const i = D.n - 1;
+          $("done-big").textContent = meta.finished ? "Run complete" : "Caught up to live";
+          $("done-small").textContent = usd0(D.usd[i]) + " shadow compute · " + tokens(D.tok[i]) + " tokens · " + nf0.format(D.com[i]) + " commits · " + hms(end);
+        }
+      }
+
+      function setSpeed(v) {
+        speed = v;
+        for (const b of document.querySelectorAll(".speed")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === v));
+      }
+
+      function seek(t) {
+        pos = Math.min(end, Math.max(0, t));
+        lastFeedKey = -1;
+        showDone(false);
+        if (playing === false && pos < end) $("play").textContent = "Play";
+      }
+
+      function togglePlay() {
+        if (!playing && pos >= end) seek(0);
+        setPlaying(!playing);
+        showDone(false);
+      }
+
+      function wire() {
+        $("play").addEventListener("click", togglePlay);
+        for (const b of document.querySelectorAll(".speed")) b.addEventListener("click", () => setSpeed(Number(b.dataset.speed)));
+        const scrub = $("scrub");
+        let wasPlaying = false;
+        scrub.addEventListener("pointerdown", () => { scrubbing = true; wasPlaying = playing; });
+        scrub.addEventListener("input", () => seek((Number(scrub.value) / 10000) * end));
+        const release = () => { if (scrubbing) { scrubbing = false; if (wasPlaying && pos < end) setPlaying(true); } };
+        scrub.addEventListener("pointerup", release);
+        scrub.addEventListener("change", release);
+        window.addEventListener("keydown", (e) => {
+          if (e.target instanceof HTMLButtonElement && e.key === " ") return; // let the focused button handle it
+          if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+          else if (e.key === "ArrowRight") seek(pos + end * 0.01);
+          else if (e.key === "ArrowLeft") seek(pos - end * 0.01);
+          else if (e.key >= "1" && e.key <= "4") setSpeed(SPEEDS[Number(e.key) - 1]);
+        });
+        let resizeTimer = 0;
+        window.addEventListener("resize", () => {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(() => { for (const c of charts) renderLayers(c); }, 120);
+        });
+      }
+
+      function describeData() {
+        const liveFrom = D.live0 >= 0 ? D.e[D.live0] : null;
+        const parts = [];
+        if (liveFrom !== null && liveFrom > 0) {
+          const at = fmtWall.format((meta.run_start_ts + liveFrom) * 1000);
+          parts.push("Hour 0 to " + at + " was rebuilt from the factory's records: commits and Atrui tokens are exact, sidecar tokens are estimated. From then on, every point was measured live every 30 seconds.");
+        } else if (liveFrom === 0) {
+          parts.push("Every point was measured live every 30 seconds.");
+        } else {
+          parts.push("This run was rebuilt from the factory's records: commits and Atrui tokens are exact, sidecar tokens and busy-worker counts are estimated.");
+        }
+        parts.push("Keyboard: space plays or pauses, ← → step 1%, 1–4 pick a speed.");
+        $("note").textContent = parts.join(" ");
+      }
+
+      async function start() {
+        try {
+          await load();
+        } catch (err) {
+          $("state").textContent = "The replay isn't ready yet (" + err.message + "). Try again in a minute.";
+          return;
+        }
+        $("state").hidden = true;
+        wire();
+        const q = new URLSearchParams(location.search);
+        const want = Number(q.get("speed"));
+        setSpeed(SPEEDS.includes(want) ? want : DEFAULT_SPEED);
+        buildCharts();
+        describeData();
+        $("mode").lastChild.textContent = meta.finished ? " replay · final" : " replay · run in progress";
+        const startAt = Number(q.get("t"));
+        if (startAt > 0) seek(startAt * 3600);
+        const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        setPlaying(q.get("autoplay") !== "0" && !calm);
+        lastFrame = performance.now();
+        requestAnimationFrame(tick);
+      }
+
+      start();
+    </script>
+  </body>
+</html>
