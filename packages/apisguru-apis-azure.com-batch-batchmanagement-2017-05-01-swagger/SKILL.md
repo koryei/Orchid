@@ -5,18 +5,33 @@ description: Call the BatchManagement API (version 2017-05-01, 21 operations) fr
 
 # BatchManagement
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
 Use it when you need to talk to the BatchManagement API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Concrete triggers, each tied to a real operation:
+
+- "List the Batch accounts in my subscription" or "which Batch accounts are in this resource group?" → `batchAccountList`, `batchAccountListByResourceGroup`.
+- "Show me one Batch account" or "is this Batch account provisioned?" → `batchAccountGet`.
+- "Create a Batch account in japaneast" or "delete this Batch account" → `batchAccountCreate`, `batchAccountDelete`.
+- "Change the tags or the auto-storage account on a Batch account" → `batchAccountUpdate`.
+- "Is the name `myaccount` free in this region?" → `locationCheckNameAvailability`.
+- "How many Batch accounts can I still create here?" → `locationGetQuotas`.
+- "Give me the keys for this Batch account" or "rotate the secondary key" → `batchAccountGetKeys`, `batchAccountRegenerateKey`.
+- "Re-sync the auto-storage keys" → `batchAccountSynchronizeAutoStorageKeys`.
+- "List the applications in this account" or "add an application" → `applicationList`, `applicationCreate`.
+- "Upload, activate or remove application package version 1.0" → `applicationPackageCreate`, `applicationPackageActivate`, `applicationPackageDelete`.
+- "What operations does the Microsoft.Batch provider support?" → `operationsList`.
+
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-azure.com-batch-batchmanagement-2017-05-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-azure.com-batch-batchmanagement-2017-05-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-batch-batchmanagement-2017-05-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id). Each method is named after its operation id in camelCase: `BatchAccount_Get` becomes `client.batchAccountGet`.
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-batch-batchmanagement-2017-05-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema; tool names are snake_case, such as `batch_account_get`.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azureauth`). Pass a token as `accessToken` in the client options and it is sent as a bearer `Authorization` header.
+5. Errors: a failed HTTP status throws `ApiError`, which carries `status` and the parsed `body`. Requests are retried on 429, 502, 503 and 504.
 
 ## Operations (21)
 

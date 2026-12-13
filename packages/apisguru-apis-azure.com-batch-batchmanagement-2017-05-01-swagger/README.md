@@ -1,6 +1,6 @@
 # BatchManagement
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 | | |
 |---|---|
@@ -9,6 +9,45 @@
 | **Operations** | 21 |
 | **Base URL** | `https://management.azure.com` |
 | **Authentication** | OAuth 2.0 (`azureauth`) |
+
+The Azure Batch Management API creates and manages Azure Batch accounts, the applications stored in them, and the keys that grant access to those accounts. This package is a TypeScript client for that API, generated from its OpenAPI document.
+
+## Quick start
+
+The package exports `createClient` (a small factory), the `OrchidClient` class, and `ApiError` (thrown when the API answers with an error status). Every method is named after its operation in camelCase, so `BatchAccount_List` becomes `client.batchAccountList`.
+
+```ts
+import {
+  ApiError,
+  createClient,
+} from "@orchid/apisguru-apis-azure.com-batch-batchmanagement-2017-05-01-swagger";
+
+// An Azure access token with permission to read Batch accounts.
+const client = createClient({ accessToken: "your-azure-access-token" });
+
+// List every Batch account in a subscription.
+const accounts = await client.batchAccountList({ subscriptionId: "your-subscription-id" });
+for (const account of accounts.value ?? []) {
+  console.log(account.name, account.properties?.provisioningState);
+}
+
+// Read the access keys of one account.
+try {
+  const keys = await client.batchAccountGetKeys({
+    subscriptionId: "your-subscription-id",
+    resourceGroupName: "my-resource-group",
+    accountName: "my-batch-account",
+  });
+  console.log(keys.primary);
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(error.status, error.message);
+  }
+  throw error;
+}
+```
+
+The same operations are available as MCP tools. For example, the tool `batch_account_get` wraps `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}`; `MCP_TOOLS` lists all 21.
 
 ## What is in this package
 
@@ -19,6 +58,8 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+`SDK_ENDPOINTS` keeps the API's own operation ids with underscores (`Operations_List`); the client methods drop them (`client.operationsList()`).
 
 ## Operations (21)
 
