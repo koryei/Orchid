@@ -5,45 +5,101 @@ description: Call the ApiManagementClient API (version 2022-04-01-preview, 23 op
 
 # ApiManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the ApiManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when a task involves gateways in an Azure API Management service and you want a typed client
+or ready-made MCP tools instead of writing HTTP calls by hand. The API is the Azure Resource Manager
+(REST) API for the Gateway resource, version `2022-04-01-preview`.
+
+Typical requests that should trigger this package:
+
+- "List the gateways in my API Management service" / "which gateways are registered?" →
+  `gatewayListByService` (`Gateway_ListByService`).
+- "Show me the details of gateway gw-1" / "does this gateway exist?" → `gatewayGet`
+  (`Gateway_Get`), or `gatewayGetEntityTag` (`Gateway_GetEntityTag`) when you only need its ETag.
+- "Create a gateway" / "update the gateway description" / "delete the gateway" →
+  `gatewayCreateOrUpdate`, `gatewayUpdate`, `gatewayDelete`.
+- "Get the gateway keys" / "rotate the primary key" / "issue a shared access token for the gateway" →
+  `gatewayListKeys`, `gatewayRegenerateKey`, `gatewayGenerateToken`.
+- "Which hostnames are configured on this gateway?" / "add a custom hostname with TLS 1.2" →
+  `gatewayHostnameConfigurationListByService`, `gatewayHostnameConfigurationCreateOrUpdate`,
+  `gatewayHostnameConfigurationGet`, `gatewayHostnameConfigurationDelete`.
+- "Which APIs are attached to the gateway?" / "attach API petstore to the gateway" / "detach it" →
+  `gatewayApiListByService`, `gatewayApiCreateOrUpdate`, `gatewayApiDelete`.
+- "List the certificate authorities the gateway trusts" / "trust this certificate on the gateway" /
+  "stop trusting it" → `gatewayCertificateAuthorityListByService`,
+  `gatewayCertificateAuthorityCreateOrUpdate`, `gatewayCertificateAuthorityDelete`.
+
+Do not use it for other Azure services, or for API Management resources other than gateways
+(APIs, policies, products, subscriptions) that are not in the spec this package was built from.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-04-32/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-04-32/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `src/client.ts` of this package. `SDK_ENDPOINTS` lists every operation
+   (method, path, operation id); `OrchidClient` has one camelCase method per operation, such as
+   `client.gatewayListKeys(...)`.
+2. MCP: the tools live in `src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict Zod
+   input schema, named in snake case after the operation, such as `gateway_list_keys`. Call them with
+   `createMcpServer(client).callTool("gateway_list_keys", input)`.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azureauth`). Pass the bearer token as `accessToken` in the client
+   options.
+5. Every call needs `subscriptionId`, `resourceGroupName` and `serviceName`; entity calls add
+   `gatewayId`, and nested calls add `hcId`, `apiId` or `certificateId`.
+6. Writes that accept `If-Match` take it in the per-call options (`{ ifMatch: etag }`), and list
+   operations accept `filter`, `top` and `skip`.
 
 ## Operations (23)
 
-- `GatewayListByService` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways`: Lists a collection of gateways registered with service instance.
-- `GatewayGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}`: Gets the details of the Gateway specified by its identifier.
-- `GatewayCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}`: Creates or updates a Gateway to be used in Api Management instance.
-- `GatewayDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}`: Deletes specific Gateway.
-- `GatewayUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}`: Updates the details of the gateway specified by its identifier.
-- `GatewayGetEntityTag` — `HEAD /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}`: Gets the entity state (Etag) version of the Gateway specified by its identifier.
-- `GatewayListKeys` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/listKeys`: Retrieves gateway keys.
-- `GatewayRegenerateKey` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/regenerateKey`: Regenerates specified gateway key invalidating any tokens created with it.
-- `GatewayGenerateToken` — `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/generateToken`: Gets the Shared Access Authorization Token for the gateway.
-- `GatewayHostnameConfigurationListByService` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/hostnameConfigurations`: Lists the collection of hostname configurations for the specified gateway.
-- `GatewayHostnameConfigurationGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/hostnameConfigurations/{hcId}`: Get details of a hostname configuration
-- `GatewayHostnameConfigurationCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/hostnameConfigurations/{hcId}`: Creates of updates hostname configuration for a Gateway.
-- `GatewayHostnameConfigurationDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/hostnameConfigurations/{hcId}`: Deletes the specified hostname configuration from the specified Gateway.
-- `GatewayHostnameConfigurationGetEntityTag` — `HEAD /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/hostnameConfigurations/{hcId}`: Checks that hostname configuration entity specified by identifier exists for specified Gateway…
-- `GatewayApiListByService` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/apis`: Lists a collection of the APIs associated with a gateway.
-- `GatewayApiCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/apis/{apiId}`: Adds an API to the specified Gateway.
-- `GatewayApiDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/apis/{apiId}`: Deletes the specified API from the specified Gateway.
-- `GatewayApiGetEntityTag` — `HEAD /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/apis/{apiId}`: Checks that API entity specified by identifier is associated with the Gateway entity.
-- `GatewayCertificateAuthorityListByService` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/certificateAuthorities`: Lists the collection of Certificate Authorities for the specified Gateway entity.
-- `GatewayCertificateAuthorityGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/certificateAuthorities/{certificateId}`: Get assigned Gateway Certificate Authority details.
-- `GatewayCertificateAuthorityCreateOrUpdate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/certificateAuthorities/{certificateId}`: Assign Certificate entity to Gateway entity as Certificate Authority.
-- `GatewayCertificateAuthorityDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/certificateAuthorities/{certificateId}`: Remove relationship between Certificate Authority and Gateway entity.
-- `GatewayCertificateAuthorityGetEntityTag` — `HEAD /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways/{gatewayId}/certificateAuthorities/{certificateId}`: Checks if Certificate entity is assigned to Gateway entity as Certificate Authority.
+Every operation, with its method and path. The shared prefix
+`/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}`
+is written `...` below.
+
+- `Gateway_ListByService` — `GET .../gateways`: lists gateways registered with the service.
+- `Gateway_GetEntityTag` — `HEAD .../gateways/{gatewayId}`: gets the ETag of the gateway.
+- `Gateway_Get` — `GET .../gateways/{gatewayId}`: gets the gateway details.
+- `Gateway_CreateOrUpdate` — `PUT .../gateways/{gatewayId}`: creates or updates a gateway.
+- `Gateway_Update` — `PATCH .../gateways/{gatewayId}`: updates the gateway details.
+- `Gateway_Delete` — `DELETE .../gateways/{gatewayId}`: deletes the gateway.
+- `Gateway_ListKeys` — `POST .../gateways/{gatewayId}/listKeys`: retrieves the gateway keys.
+- `Gateway_RegenerateKey` — `POST .../gateways/{gatewayId}/regenerateKey`: regenerates a gateway key.
+- `Gateway_GenerateToken` — `POST .../gateways/{gatewayId}/generateToken`: gets a shared access token.
+- `GatewayHostnameConfiguration_ListByService` — `GET .../gateways/{gatewayId}/hostnameConfigurations`:
+  lists the hostname configurations.
+- `GatewayHostnameConfiguration_GetEntityTag` — `HEAD .../hostnameConfigurations/{hcId}`: checks the
+  hostname configuration exists.
+- `GatewayHostnameConfiguration_Get` — `GET .../hostnameConfigurations/{hcId}`: gets its details.
+- `GatewayHostnameConfiguration_CreateOrUpdate` — `PUT .../hostnameConfigurations/{hcId}`: creates or
+  updates it.
+- `GatewayHostnameConfiguration_Delete` — `DELETE .../hostnameConfigurations/{hcId}`: deletes it.
+- `GatewayApi_ListByService` — `GET .../gateways/{gatewayId}/apis`: lists the APIs on the gateway.
+- `GatewayApi_GetEntityTag` — `HEAD .../apis/{apiId}`: checks the API is associated with the gateway.
+- `GatewayApi_CreateOrUpdate` — `PUT .../apis/{apiId}`: adds an API to the gateway.
+- `GatewayApi_Delete` — `DELETE .../apis/{apiId}`: removes the API from the gateway.
+- `GatewayCertificateAuthority_ListByService` — `GET .../gateways/{gatewayId}/certificateAuthorities`:
+  lists the certificate authorities.
+- `GatewayCertificateAuthority_GetEntityTag` — `HEAD .../certificateAuthorities/{certificateId}`:
+  checks the certificate is assigned as a certificate authority.
+- `GatewayCertificateAuthority_Get` — `GET .../certificateAuthorities/{certificateId}`: gets the
+  assignment details.
+- `GatewayCertificateAuthority_CreateOrUpdate` — `PUT .../certificateAuthorities/{certificateId}`:
+  assigns the certificate as a certificate authority.
+- `GatewayCertificateAuthority_Delete` — `DELETE .../certificateAuthorities/{certificateId}`:
+  removes the assignment.
+
+## Practical notes
+
+- Writes are retried only for `429`, `502`, `503`, `504` and network failures, so a lost response on a
+  `POST` such as `Gateway_RegenerateKey` can still have happened on the server. Re-read the entity
+  before retrying by hand.
+- `Gateway_Update`, `Gateway_Delete`, `GatewayHostnameConfiguration_Delete` and
+  `GatewayCertificateAuthority_Delete` require the `If-Match` header in the spec; pass the ETag you
+  read with the matching `HEAD` call.
+- Read timeouts default to 15 seconds per attempt with 2 retries; raise them for large list calls.
 
 ## Verify
 
-Run `bun test` inside `packages/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-04-32/`.
+Run `bun test` inside
+`packages/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-04-32/`.
