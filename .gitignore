@@ -16,3 +16,9 @@ SIDECAR_LIVE.md
 FINAL_RECEIPT.md
 packages/_workflows/
 packages/*/fixtures/
+
+# Run output and test material: large, machine-made and not part of the product.
+audits/
+evals/
+/fixtures/
+swarm/.tasks-*.tmp
