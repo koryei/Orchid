@@ -1,6 +1,6 @@
 # ServiceFabricManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Azure Service Fabric Resource Provider API Client
 
@@ -22,6 +22,48 @@ It gives you two ways to call the same API:
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
 
+The SDK itself needs no packages at runtime. The MCP server uses `zod` to validate tool input, and `zod` is the only dependency in `package.json`.
+
+## Quick start
+
+```ts
+import { ApiError, OrchidClient } from "@orchid/apisguru-apis-azure.com-servicefabric-cluster-2018-02-01-swagger";
+
+// An Azure OAuth 2.0 bearer token with access to the subscription.
+const client = new OrchidClient({ accessToken: "<your Azure token>", timeoutMs: 30_000 });
+
+try {
+  // GET /subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/clusters
+  const clusters = await client.clustersList({ subscriptionId: "<your subscription id>" });
+  for (const cluster of clusters.value ?? []) {
+    console.log(cluster.name, cluster.location);
+  }
+
+  // GET .../clusters/{clusterName}
+  const cluster = await client.clustersGet({
+    subscriptionId: "<your subscription id>",
+    resourceGroupName: "my-resource-group",
+    clusterName: "my-cluster",
+  });
+  console.log(cluster.properties?.clusterEndpoint);
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(error.status, error.message);
+  }
+}
+```
+
+Every method takes a parameter object (path parameters such as `subscriptionId`, plus an optional `apiVersion`) and an optional second argument `{ signal }` for cancellation. Create operations take the request body as the second argument:
+
+```ts
+await client.clustersCreate(
+  { subscriptionId, resourceGroupName, clusterName },
+  { location: "eastus", properties: { managementEndpoint, nodeTypes } }
+);
+```
+
+The default base URL is `https://management.azure.com` and the default `api-version` is `2018-02-01`. The client retries `429`, `502`, `503` and `504` responses (twice by default, honouring `Retry-After`), aborts a request after 15 seconds by default, and throws `ApiError` for any other non-2xx response.
+
 ## Operations (11)
 
 | Method | Path | Operation | What it does |
@@ -31,12 +73,14 @@ It gives you two ways to call the same API:
 | `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/locations/{location}/clusterVersions` | `ClusterVersionsList` | Gets the list of Service Fabric cluster code versions available for the specified location. |
 | `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/locations/{location}/clusterVersions/{clusterVersion}` | `ClusterVersionsGet` | Gets information about a Service Fabric cluster code version available in the specified location. |
 | `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/locations/{location}/environments/{environment}/clusterVersions` | `ClusterVersionsListByEnvironment` | Gets the list of Service Fabric cluster code versions available for the specified environment. |
-| `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/locations/{location}/environments/{environment}/clusterVersions/{clusterVersion}` | `ClusterVersionsGetByEnvironment` | Gets information about a Service Fabric cluster code version available for the specified… |
+| `GET` | `/subscriptions/{subscriptionId}/providers/Microsoft.ServiceFabric/locations/{location}/environments/{environment}/clusterVersions/{clusterVersion}` | `ClusterVersionsGetByEnvironment` | Gets information about a Service Fabric cluster code version available for the specified environment. |
 | `GET` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceFabric/clusters/{clusterName}` | `ClustersGet` | Gets a Service Fabric cluster resource. |
 | `PUT` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceFabric/clusters/{clusterName}` | `ClustersCreate` | Creates or updates a Service Fabric cluster resource. |
 | `DELETE` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceFabric/clusters/{clusterName}` | `ClustersDelete` | Deletes a Service Fabric cluster resource. |
 | `PATCH` | `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceFabric/clusters/{clusterName}` | `ClustersUpdate` | Updates the configuration of a Service Fabric cluster resource. |
 | `GET` | `/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.ServiceFabric/clusters` | `ClustersListByResourceGroup` | Gets the list of Service Fabric cluster resources created in the specified resource group. |
+
+The OpenAPI operation ids are written with an underscore inside the code: `SDK_ENDPOINTS[].operationId` uses forms such as `Operations_List`, and each MCP tool uses the snake-case form (`operations_list`, `clusters_get`, `clusters_create`).
 
 ## Check it yourself
 
