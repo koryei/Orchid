@@ -5,20 +5,36 @@ description: Call the Azure Bot Service API (version 2018-07-12, 27 operations) 
 
 # Azure Bot Service
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
 Use it when you need to talk to the Azure Bot Service API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+Typical requests that should trigger this package:
+
+- "List the bots in my Azure subscription." → `botsList`
+- "Which bots are in resource group `rg-1`?" → `botsListByResourceGroup`
+- "Create a bot called `mybot`." → `botsCreate` (and `botsUpdate` to change one later)
+- "Delete the bot `mybot`." → `botsDelete`
+- "Is the bot name `mybot` still free?" → `botsGetCheckNameAvailability`
+- "Turn on the Email channel for `mybot`." → `channelsCreate` with `channelName: "EmailChannel"`, then `channelsListWithKeys` to read the generated keys
+- "What channels does `mybot` have?" → `channelsListByResourceGroup`
+- "Register an OAuth connection for `mybot`." → `botConnectionCreate`, after `botConnectionListServiceProviders` shows the available providers
+- "Show me the connection settings of `mybot`." → `botConnectionListByBotService` (or `botConnectionGet` for one)
+- "List my Enterprise Channels." → `enterpriseChannelsListByResourceGroup`
+- "What can this API do?" → `operationsList`
 
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-botservice-2018-07-12-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
 2. MCP: the tools live in `packages/apisguru-apis-azure.com-botservice-2018-07-12-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azureauth`). Create the client with `createClient({ accessToken })`, or wrap a transport with `createAuthorizedFetch` and a `TokenProvider` to refresh tokens automatically.
 
-## Operations (25 of 27 shown)
+The MCP tool names are the operation names in snake case, for example `bots_list_by_resource_group` or `channels_list_with_keys`.
+
+## Operations (27)
 
 - `EnterpriseChannelsCheckNameAvailability` — `POST /providers/Microsoft.BotService/checkEnterpriseChannelNameAvailability`: Check whether an Enterprise Channel name is available.
 - `BotsGetCheckNameAvailability` — `POST /providers/Microsoft.BotService/checkNameAvailability`: Check whether a bot name is available.
@@ -45,6 +61,8 @@ Use it when you need to talk to the Azure Bot Service API and want a typed, depe
 - `EnterpriseChannelsListByResourceGroup` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels`: Returns all the resources of a particular type belonging to a resource group.
 - `EnterpriseChannelsGet` — `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}`: Returns an Enterprise Channel specified by the parameters.
 - `EnterpriseChannelsCreate` — `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}`: Creates an Enterprise Channel.
+- `EnterpriseChannelsDelete` — `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}`: Deletes an Enterprise Channel from the resource group
+- `EnterpriseChannelsUpdate` — `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}`: Updates an Enterprise Channel.
 
 ## Verify
 
