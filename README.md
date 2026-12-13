@@ -145,6 +145,8 @@ Every commit must also show a measurable gain: a new verified package, more pass
 
 ## Limits and honesty
 
+- This was a for-fun experiment. [docs/EXPERIMENT.md](docs/EXPERIMENT.md) explains what the numbers mean and how much to trust the code.
+- Orchid's own code is [MIT licensed](LICENSE). [docs/REPO_MAP.md](docs/REPO_MAP.md) explains the folders.
 - The code is AI-written and machine-verified, not human-audited. Do not use it in production without your own review.
 - Token, cost and commit figures are estimates from the run's own counters.
 - The OpenAPI specifications come from the public sources listed in [NOTICE.md](NOTICE.md) and remain under their own licences. Orchid is not affiliated with, or endorsed by, the owners of those APIs or by SubQ.
