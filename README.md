@@ -6,6 +6,8 @@ Orchid is a for-fun experiment. It asks one question: can a swarm of AI agents t
 
 There is no human audit here. Read the code before you rely on it.
 
+**Documentation website:** <https://koryei.github.io/Orchid/>
+
 ## What Orchid makes
 
 The input is about 10,000 public OpenAPI 3.x specifications (OpenAPI is a machine-readable description of a web API) collected from public sources, mainly Microsoft's Azure API descriptions and the APIs.guru directory. For each API that passes validation, Orchid produces one package with two things in it:
