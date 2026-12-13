@@ -1,6 +1,6 @@
 # REST API Version 2
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Circuit REST API to interact with the Circuit system.
 
@@ -21,6 +21,41 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+Install the package, create a client with an OAuth 2.0 bearer token, and call an
+operation by its `operationId` from `SDK_ENDPOINTS`:
+
+```ts
+import { createClient } from "@orchid/apisguru-apis-circuitsandbox.net-2.9.235-openapi";
+
+const client = createClient({ accessToken: process.env.CIRCUIT_TOKEN });
+
+// GET /conversations
+const conversations = await client.call("getConversations", { query: { results: 25 } });
+
+// GET /spaces/ids
+const spaces = await client.call("getSpacesByIds", { query: { ids: ["space-1"] } });
+
+// POST /conversations/{convId}/messages
+await client.call("addTextItem", {
+  path: { convId: "conv-1" },
+  body: { content: "Hello from Orchid" },
+});
+```
+
+Path parameters go in `path`, query parameters in `query` and form fields in
+`body`. The client throws an error before sending a request when a required
+parameter is missing, and throws `ApiError` for a non-2xx response.
+
+The same operations are available as MCP tools:
+
+```ts
+import { MCP_SERVER } from "@orchid/apisguru-apis-circuitsandbox.net-2.9.235-openapi";
+
+const result = await MCP_SERVER.callTool("get_conversations", { results: 25 });
+```
 
 ## Operations (40 of 123 shown)
 

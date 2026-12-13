@@ -5,18 +5,34 @@ description: Call the REST API Version 2 API (version 2.9.235, 123 operations) f
 
 # REST API Version 2
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 ## When to use this
 
-Use it when you need to talk to the REST API Version 2 API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when you need to talk to the REST API Version 2 API and want a typed,
+dependency-free client or ready-made MCP tools instead of writing HTTP calls by
+hand.
+
+Typical requests that should trigger this package:
+
+- "List my Circuit conversations and the communities I am in" → `getConversations`, `getCommunityConversations`.
+- "Find or start a 1-to-1 chat with a colleague" → `getDirectConversation`, `createDirectConversation`.
+- "Post a message into a conversation and reply to an existing one" → `addTextItem`, `addTextItemWithParent`.
+- "Search conversation content for a term" → `searchConversations`.
+- "Flag, like or pin a message" → `flagItem`, `likeItem`, `pinAConversation`.
+- "Create a space, add members to it and post a topic" → `createSpace`, `addParticipantsToSpace`, `createSpaceTopic`.
+- "Browse the space directory or search spaces" → `getDirectory`, `startBasicSpacesSearch`, `startDetailedSpaceSearch`.
+- "Join, leave or request access to a space" → `joinSpace`, `leaveSpace`, `requestSpaceAcces`.
+- "Check who is online before sending a message" → `getPresence`, `setUserPresence`.
+- "Register a webhook for new events" → `addWebHook`, `addPresenceWebHook`.
+- "Look up a user by email address" → `getUserByEmailAddress`.
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-circuitsandbox.net-2.9.235-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-circuitsandbox.net-2.9.235-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+1. SDK: the client lives in `packages/apisguru-apis-circuitsandbox.net-2.9.235-openapi/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id). Call one with `client.call(operationId, { path, query, body })`.
+2. MCP: the tools live in `packages/apisguru-apis-circuitsandbox.net-2.9.235-openapi/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema; tool names are the snake_case form of the operation id, for example `get_conversations`.
 3. Base URL: `https://circuitsandbox.net/rest/v2`.
-4. Authentication: OAuth 2.0 (`oauth`).
+4. Authentication: OAuth 2.0 (`oauth`). Pass the token as `accessToken`; the client sends it as an `Authorization: Bearer` header.
 
 ## Operations (25 of 123 shown)
 
