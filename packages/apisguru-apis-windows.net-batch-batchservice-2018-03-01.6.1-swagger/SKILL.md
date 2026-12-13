@@ -1,6 +1,6 @@
 ---
 name: apisguru-apis-windows-net-batch-batchservice-2018-03-01-6-a13d0
-description: Call the BatchService API (version 2018-03-01.6.1, 77 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger. Use when a task mentions BatchService or operations such as ApplicationList, ApplicationGet, CertificateList.
+description: Call the Azure Batch service API (version 2018-03-01.6.1, 77 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger. Use when a task mentions Azure Batch, pools, jobs, tasks, compute nodes or certificates.
 ---
 
 # BatchService
@@ -9,42 +9,54 @@ description: Call the BatchService API (version 2018-03-01.6.1, 77 operations) f
 
 ## When to use this
 
-Use it when you need to talk to the BatchService API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+Use it when a task needs to talk to the Azure Batch service (the cloud service that runs jobs and tasks on pools of compute nodes) and you want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## Trigger phrases
+
+Reach for this package when the request sounds like one of these. Each one maps to a real operation in `src/client.ts`.
+
+- "List the pools in my Batch account" or "what pools exist?" -> `poolList` (`pool_list`)
+- "Create a pool", "resize the pool to 4 nodes", "turn on autoscaling for the pool" -> `poolAdd`, `poolResize`, `poolEnableAutoScale`
+- "Delete the pool" or "does pool X still exist?" -> `poolDelete`, `poolExists`
+- "List the compute nodes in the pool", "reboot that node", "get the RDP file for the node" -> `computeNodeList`, `computeNodeReboot`, `computeNodeGetRemoteDesktop`
+- "Add a user to the node" or "upload the node's Batch logs" -> `computeNodeAddUser`, `computeNodeUploadBatchServiceLogs`
+- "List the jobs", "create a job", "disable or enable the job", "terminate the job" -> `jobList`, `jobAdd`, `jobDisable`, `jobEnable`, `jobTerminate`
+- "How many tasks are in the job?" or "show the preparation and release task status" -> `jobGetTaskCounts`, `jobListPreparationAndReleaseTaskStatus`
+- "Add a task to the job", "add a batch of tasks", "terminate or reactivate the task" -> `taskAdd`, `taskAddCollection`, `taskTerminate`, `taskReactivate`
+- "List the files a task wrote", "download a task file", "delete the file from the node" -> `fileListFromTask`, `fileGetFromTask`, `fileDeleteFromTask`
+- "List the job schedules", "create or disable a job schedule", "which jobs came from this schedule?" -> `jobScheduleList`, `jobScheduleAdd`, `jobScheduleDisable`, `jobListFromJobSchedule`
+- "Add or delete a certificate", "cancel a failed certificate deletion" -> `certificateAdd`, `certificateDelete`, `certificateCancelDeletion`
+- "Which node agent SKUs are supported?" or "show lifetime statistics" -> `accountListNodeAgentSkus`, `jobGetAllLifetimeStatistics`, `poolGetAllLifetimeStatistics`
 
 ## How to use it
 
-1. SDK: the client lives in `packages/apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
-2. MCP: the tools live in `packages/apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
-3. Base URL: `https://batch.core.windows.net`.
-4. Authentication: none declared in the OpenAPI document.
+1. SDK: the client lives in `packages/apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger/src/client.ts`. Import `createClient` or `BatchServiceClient`, and read `SDK_ENDPOINTS` for every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema, and `callTool(name, input, { client })` runs one.
+3. Base URL: passed to the client as `baseUrl`, for example `https://myaccount.batch.core.windows.net` for an Azure Batch account.
+4. Authentication: optional. `credential.key` sends HTTP Basic, `credential.bearerToken` sends a Bearer token. The specification itself declares no security scheme.
 
-## Operations (25 of 77 shown)
+```ts
+import { createClient } from "./src/index.js";
 
-- `ApplicationList` — `GET /applications`: Lists all of the applications available in the specified account.
-- `ApplicationGet` — `GET /applications/{applicationId}`: Gets information about the specified application.
-- `CertificateList` — `GET /certificates`: Lists all of the certificates that have been added to the specified account.
-- `CertificateAdd` — `POST /certificates`: Adds a certificate to the specified account.
-- `CertificateGet` — `GET /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})`: Gets information about the specified certificate.
-- `CertificateDelete` — `DELETE /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})`: Deletes a certificate from the specified account.
-- `CertificateCancelDeletion` — `POST /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete`: Cancels a failed deletion of a certificate from the specified account.
-- `JobList` — `GET /jobs`: Lists all of the jobs in the specified account.
-- `JobAdd` — `POST /jobs`: Adds a job to the specified account.
-- `JobGet` — `GET /jobs/{jobId}`: Gets information about the specified job.
-- `JobUpdate` — `PUT /jobs/{jobId}`: Updates the properties of the specified job.
-- `JobDelete` — `DELETE /jobs/{jobId}`: Deletes a job.
-- `JobPatch` — `PATCH /jobs/{jobId}`: Updates the properties of the specified job.
-- `TaskAddCollection` — `POST /jobs/{jobId}/addtaskcollection`: Adds a collection of tasks to the specified job.
-- `JobDisable` — `POST /jobs/{jobId}/disable`: Disables the specified job, preventing new tasks from running.
-- `JobEnable` — `POST /jobs/{jobId}/enable`: Enables the specified job, allowing new tasks to run.
-- `JobListPreparationAndReleaseTaskStatus` — `GET /jobs/{jobId}/jobpreparationandreleasetaskstatus`: Lists the execution status of the Job Preparation and Job Release task for the specified job…
-- `JobGetTaskCounts` — `GET /jobs/{jobId}/taskcounts`: Gets the task counts for the specified job.
-- `TaskList` — `GET /jobs/{jobId}/tasks`: Lists all of the tasks that are associated with the specified job.
-- `TaskAdd` — `POST /jobs/{jobId}/tasks`: Adds a task to the specified job.
-- `TaskGet` — `GET /jobs/{jobId}/tasks/{taskId}`: Gets information about the specified task.
-- `TaskUpdate` — `PUT /jobs/{jobId}/tasks/{taskId}`: Updates the properties of the specified task.
-- `TaskDelete` — `DELETE /jobs/{jobId}/tasks/{taskId}`: Deletes a task from the specified job.
-- `FileListFromTask` — `GET /jobs/{jobId}/tasks/{taskId}/files`: Lists the files in a task's directory on its compute node.
-- `FileGetFromTask` — `GET /jobs/{jobId}/tasks/{taskId}/files/{filePath}`: Returns the content of the specified task file.
+const client = createClient({
+  baseUrl: "https://myaccount.batch.core.windows.net",
+  credential: { key: process.env.AZURE_BATCH_KEY ?? "" },
+});
+const nodes = await client.computeNodeList("my-pool");
+```
+
+## Operations
+
+All 77 operations are in `SDK_ENDPOINTS` and in `MCP_TOOLS`. A few, with their real SDK method and MCP tool names:
+
+- `applicationList` / `application_list` - `GET /applications`: lists the applications available in the account.
+- `jobList` / `job_list` - `GET /jobs`: lists the jobs in the account.
+- `jobGet` / `job_get` - `GET /jobs/{jobId}`: gets one job.
+- `taskList` / `task_list` - `GET /jobs/{jobId}/tasks`: lists the tasks of a job.
+- `poolList` / `pool_list` - `GET /pools`: lists the pools in the account.
+- `poolGet` / `pool_get` - `GET /pools/{poolId}`: gets one pool.
+- `computeNodeList` / `compute_node_list` - `GET /pools/{poolId}/nodes`: lists the nodes of a pool.
+- `fileGetFromTask` / `file_get_from_task` - `GET /jobs/{jobId}/tasks/{taskId}/files/{filePath}`: returns a task file's content.
 
 ## Verify
 
