@@ -1,6 +1,6 @@
 # Visual Studio Resource Provider Client
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Use these APIs to manage Visual Studio Team Services resources through the Azure Resource Manager.
 
@@ -21,6 +21,40 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+The client needs an Azure subscription id (the account your resources live in) and a bearer token (a short-lived credential from Azure Active Directory). Both are optional in the constructor, but an operation that uses a subscription id in its path throws if neither the constructor nor the call supplies one.
+
+```ts
+import { ApiError, OrchidClient } from "./src/index";
+
+const client = new OrchidClient({
+  subscriptionId: "00000000-0000-0000-0000-000000000000",
+  accessToken: process.env.AZURE_ACCESS_TOKEN,
+});
+
+try {
+  // GET /providers/microsoft.visualstudio/operations
+  const operations = await client.operationsList();
+  for (const operation of operations.value ?? []) {
+    console.log(operation.name);
+  }
+
+  // GET .../account/ExampleAccount
+  const account = await client.accountsGet("VS-Example-Group", "ExampleAccount");
+  console.log(account.location);
+} catch (error) {
+  if (error instanceof ApiError) {
+    console.error(error.status, error.body);
+  }
+  throw error;
+}
+```
+
+Every method takes an optional last argument for path overrides, query values, a request body, an `AbortSignal` and a per-call `apiVersion`. The client retries `429`, `502`, `503` and `504` responses (and network failures) twice by default, and each request times out after 15 seconds unless you change `timeoutMs` or `maxRetries`.
+
+To use the MCP tools instead, import `MCP_SERVER` from `./src/index` and call `MCP_SERVER.callTool("accounts_get", { resourceGroupName: "VS-Example-Group", resourceName: "ExampleAccount" })`.
 
 ## Operations (15)
 
