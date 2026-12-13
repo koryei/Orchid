@@ -11,12 +11,28 @@ description: Call the NetworkManagementClient API (version 2017-06-01, 18 operat
 
 Use it when you need to talk to the NetworkManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Concrete triggers, drawn from the API's real operations:
+
+- "List every load balancer in my Azure subscription" → `listAllLoadBalancers` (MCP tool `load_balancers_list_all`).
+- "Show the load balancers in resource group `rg1`" → `listLoadBalancers` (`load_balancers_list`).
+- "Get load balancer `lb1`, including its child resources" → `getLoadBalancer` with `expand` (`load_balancers_get`).
+- "Create or update a load balancer from this JSON" → `createOrUpdateLoadBalancer` (`load_balancers_create_or_update`).
+- "Delete load balancer `lb1`" → `deleteLoadBalancer` (`load_balancers_delete`).
+- "Which backend address pools does this load balancer have?" → `listBackendAddressPools`, or `getBackendAddressPool` for one by name.
+- "What frontend IP configurations are attached?" → `listFrontendIPConfigurations`, or `getFrontendIPConfiguration` for one by name.
+- "List the inbound NAT rules" / "add or change one inbound NAT rule" / "remove an inbound NAT rule" → `listInboundNatRules`, `getInboundNatRule`, `createOrUpdateInboundNatRule`, `deleteInboundNatRule`.
+- "Show the load balancing rules" → `listLoadBalancingRules`, or `getLoadBalancingRule` for one by name.
+- "Which network interfaces are behind this load balancer?" → `listLoadBalancerNetworkInterfaces`.
+- "Check the health probes" → `listProbes`, or `getProbe` for one probe by name.
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-network-loadbalancer-2017-06-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
 2. MCP: the tools live in `packages/apisguru-apis-azure.com-network-loadbalancer-2017-06-01-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azure_auth`). Pass a bearer token with the `token` client option, or supply `getAuthHeader` if the token needs refreshing.
+5. `subscriptionId` is required, either as a client option or per call. Every request also sends `api-version=2017-06-01`.
+6. Failures with `429`, `502`, `503` or `504` are retried; other non-2xx responses throw an `ApiError` with `status` and `body`.
 
 ## Operations (18)
 

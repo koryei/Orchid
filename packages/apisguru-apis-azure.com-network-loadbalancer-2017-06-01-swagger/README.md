@@ -1,6 +1,6 @@
 # NetworkManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > The Microsoft Azure Network management API provides a RESTful set of web services that interact with Microsoft Azure Networks service to manage your network resources.
 
@@ -10,7 +10,7 @@
 | **API version** | 2017-06-01 |
 | **Operations** | 18 |
 | **Base URL** | `https://management.azure.com` |
-| **Authentication** | OAuth 2.0 (`azureauth`) |
+| **Authentication** | OAuth 2.0 (`azure_auth`) |
 
 ## What is in this package
 
@@ -21,6 +21,33 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+The client needs your Azure subscription id and a bearer token. Every call also sends `api-version=2017-06-01` unless you override it.
+
+```ts
+import { createClient } from "apisguru-apis-azure.com-network-loadbalancer-2017-06-01-swagger";
+
+const client = createClient({
+  subscriptionId: "00000000-0000-0000-0000-000000000000",
+  token: "your-azure-access-token",
+});
+
+// All load balancers in the subscription.
+const { value: loadBalancers } = await client.listAllLoadBalancers();
+
+// All load balancers in one resource group, then one load balancer by name.
+const { value: inGroup } = await client.listLoadBalancers("rg1");
+const loadBalancer = await client.getLoadBalancer("rg1", "lb1", { expand: "child" });
+
+// Child resources of a load balancer.
+const probes = await client.listProbes("rg1", "lb1");
+const probe = await client.getProbe("rg1", "lb1", "probe1");
+```
+
+`getLoadBalancer` and `getInboundNatRule` accept an `expand` option, which is sent as the `$expand` query parameter.
+Requests that fail with `429`, `502`, `503` or `504` are retried (twice by default) with backoff, and every non-2xx response throws an `ApiError` that carries the HTTP `status` and the parsed `body`.
 
 ## Operations (18)
 
