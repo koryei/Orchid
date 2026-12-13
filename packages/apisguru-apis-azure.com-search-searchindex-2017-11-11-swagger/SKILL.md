@@ -1,0 +1,27 @@
+---
+name: apisguru-apis-azure-com-search-searchindex-2017-11-11-swagger
+description: Call the SearchIndexClient API (version 2017-11-11, 1 operations) from TypeScript or through MCP tools using the zero-dependency Orchid package apisguru-apis-azure.com-search-searchindex-2017-11-11-swagger. Use when a task mentions SearchIndexClient or operations such as DocumentsProxyCount.
+---
+
+# SearchIndexClient
+
+<!-- orchid-docs: baseline -->
+
+## When to use this
+
+Use it when you need to talk to the SearchIndexClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
+
+## How to use it
+
+1. SDK: the client lives in `packages/apisguru-apis-azure.com-search-searchindex-2017-11-11-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
+2. MCP: the tools live in `packages/apisguru-apis-azure.com-search-searchindex-2017-11-11-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
+3. Base URL: `https://azure.local`.
+4. Authentication: none declared in the OpenAPI document.
+
+## Operations (1)
+
+- `DocumentsProxyCount` — `GET /docs/$count`: Queries the number of documents in the Azure Search index.
+
+## Verify
+
+Run `bun test` inside `packages/apisguru-apis-azure.com-search-searchindex-2017-11-11-swagger/`.
