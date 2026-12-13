@@ -1,6 +1,6 @@
 # ApiManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Use these REST APIs for performing operations on Product entity associated with your Azure API Management deployment.
 
@@ -21,6 +21,56 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+The SDK is imported straight from its source file. Every name below is exported by `src/client.ts`.
+
+```ts
+import { createClient, type ProductScope } from "../src/client";
+
+// An Azure AD access token with the user_impersonation scope.
+const client = createClient({ accessToken: "<azure-access-token>" });
+
+const scope: ProductScope = {
+  subscriptionId: "<subscription-id>",
+  resourceGroupName: "<resource-group>",
+  serviceName: "<api-management-service>",
+  productId: "starter",
+};
+
+// GET .../products/{productId}
+const product = await client.getProduct(scope);
+console.log(product.properties?.displayName);
+
+// GET .../products (paged; pass filter, top or skip to narrow the list)
+const page = await client.listProducts(scope);
+console.log(page.value?.length ?? 0);
+
+// PUT .../products/{productId} with an If-Match guard
+const updated = await client.createOrUpdateProduct(
+  { ...scope, ifMatch: "*" },
+  { displayName: "Starter", state: "published" }
+);
+console.log(updated.id);
+```
+
+To let an AI assistant call the same operations, build an MCP server over the client:
+
+```ts
+import { createClient } from "../src/client";
+import { createMcpServer } from "../src/mcp";
+
+const server = createMcpServer(createClient({ accessToken: "<azure-access-token>" }));
+const tools = server.listTools();
+const result = await server.callTool("product_get", {
+  subscriptionId: "<subscription-id>",
+  resourceGroupName: "<resource-group>",
+  serviceName: "<api-management-service>",
+  productId: "starter",
+});
+console.log(tools.length, result.content[0]?.text);
+```
 
 ## Operations (25)
 
