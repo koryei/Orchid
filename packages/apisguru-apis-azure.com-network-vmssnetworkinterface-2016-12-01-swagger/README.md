@@ -20,3 +20,5 @@ Source spec: `specs/valid/apisguru-apis-azure.com-network-vmssnetworkinterface-2
 bun test
 tsc --noEmit
 ```
+
+**Operations:** 3

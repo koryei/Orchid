@@ -12,3 +12,5 @@ Gateway management API (api-version `2017-08-01`).
 const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
 const gateways = await client.virtualNetworkGatewaysList({ subscriptionId, resourceGroupName });
 ```
+
+**Operations:** 23

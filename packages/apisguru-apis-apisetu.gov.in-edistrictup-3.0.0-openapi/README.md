@@ -45,3 +45,5 @@ Retries cover `429` (honouring `Retry-After`), `502`, `503` and `504`.
 
 - `bun test` — mock HTTP, retry, error-envelope and MCP handler suites
 - `tsc --noEmit` — strict typecheck
+
+**Operations:** 6
