@@ -1,8 +1,8 @@
 # Discovery Engine API
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
-> Discovery Engine API.
+> A typed TypeScript client and MCP tools for the Google Discovery Engine API, version v1beta.
 
 | | |
 |---|---|
@@ -10,7 +10,7 @@
 | **API version** | v1beta |
 | **Operations** | 34 |
 | **Base URL** | `https://discoveryengine.googleapis.com/` |
-| **Authentication** | OAuth 2.0 (`Oauth2`), OAuth 2.0 (`Oauth2c`) |
+| **Authentication** | OAuth 2.0 bearer token (`Oauth2`, `Oauth2c`) |
 
 ## What is in this package
 
@@ -21,6 +21,24 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+```ts
+import { DiscoveryEngineClient } from "apisguru-apis-googleapis.com-discoveryengine-v1beta-openapi";
+
+const client = new DiscoveryEngineClient({ accessToken: "YOUR_ACCESS_TOKEN" });
+const dataStore =
+  "projects/my-project/locations/global/collections/default_collection/dataStores/my-data-store";
+const servingConfig = dataStore + "/servingConfigs/default_search";
+
+const suggestions = await client.completeQuery(dataStore, { query: "orch" });
+const results = await client.search(servingConfig, { query: "orchid" });
+
+console.log({ suggestions, results });
+```
+
+`DiscoveryEngineClient` takes an options object with `accessToken` (sent as `Authorization: Bearer`), `apiKey` (sent as `X-Goog-Api-Key`), `baseUrl`, `headers`, `timeoutMs`, `maxRetries` and a custom `fetch`. The `createClient(options)` factory returns the same client. Every method returns the decoded JSON object, retries 429/502/503/504 responses, and throws `ApiError` for other HTTP failures.
 
 ## Operations (34)
 
@@ -58,7 +76,7 @@ It gives you two ways to call the same API:
 | `POST` | `/v1beta/{servingConfig}:search` | `discoveryengine.projects.locations.dataStores.servingConfigs.search` | Performs a search. |
 | `POST` | `/v1beta/{siteSearchEngine}:disableAdvancedSiteSearch` | `discoveryengine.projects.locations.dataStores.siteSearchEngine.disableAdvancedSiteSearch` | Downgrade from advanced site search to basic site search. |
 | `POST` | `/v1beta/{siteSearchEngine}:enableAdvancedSiteSearch` | `discoveryengine.projects.locations.dataStores.siteSearchEngine.enableAdvancedSiteSearch` | Upgrade from basic site search to advanced site search. |
-| `GET` | `/v1beta/{siteSearchEngine}:fetchDomainVerificationStatus` | `discoveryengine.projects.locations.collections.dataStores.siteSearchEngine.fetchDomainVerificationS…` | Returns list of target sites with its domain verification status. |
+| `GET` | `/v1beta/{siteSearchEngine}:fetchDomainVerificationStatus` | `discoveryengine.projects.locations.collections.dataStores.siteSearchEngine.fetchDomainVerificationStatus` | Returns list of target sites with its domain verification status. |
 | `POST` | `/v1beta/{siteSearchEngine}:recrawlUris` | `discoveryengine.projects.locations.dataStores.siteSearchEngine.recrawlUris` | Request on-demand recrawl for a list of URIs. |
 
 ## Check it yourself
