@@ -11,12 +11,27 @@ description: Call the ServerManagement API (version 2016-07-01-preview, 25 opera
 
 Use it when you need to talk to the ServerManagement API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Concrete requests that should bring you here:
+
+- "List every gateway in my Azure subscription" (`GatewayList`).
+- "Which nodes are in this resource group?" (`NodeListForResourceGroup`).
+- "Show me the gateway named gw1, with its status" (`GatewayGet`).
+- "Create a gateway with upgradeMode set to Manual" (`GatewayCreate`).
+- "Get the gateway profile" or "regenerate the gateway profile" (`GatewayGetProfile`, `GatewayRegenerateProfile`).
+- "Upgrade the gateway to the latest version" (`GatewayUpgrade`).
+- "Delete the node" or "delete this session" (`NodeDelete`, `SessionDelete`).
+- "Open a session on the node" (`SessionCreate`).
+- "List the active PowerShell sessions" (`PowerShellListSession`).
+- "Run this script in the PowerShell session" (`PowerShellInvokeCommand`).
+- "What is the status of that command?" or "cancel it" (`PowerShellGetCommandStatus`, `PowerShellCancelCommand`).
+- "Complete this partial command" (`PowerShellTabCompletion`).
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-servermanagement-2016-07-01-preview-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).
 2. MCP: the tools live in `packages/apisguru-apis-azure.com-servermanagement-2016-07-01-preview-swagger/src/mcp.ts`. `MCP_TOOLS` has one tool per operation with a strict input schema.
 3. Base URL: `https://management.azure.com`.
-4. Authentication: OAuth 2.0 (`azureauth`).
+4. Authentication: OAuth 2.0 (`azureauth`). Pass an Azure access token as `token` in the client options.
 
 ## Operations (25)
 
