@@ -11,6 +11,19 @@ description: Call the ConsumptionManagementClient API (version 2019-06-01, 25 op
 
 Use it when you need to talk to the ConsumptionManagementClient API and want a typed, dependency-free client or ready-made MCP tools instead of writing HTTP calls by hand.
 
+Common requests that should trigger this package:
+
+- "Show me the Azure consumption balance for billing account X" or "for billing period Y" → `BalancesGetByBillingAccount`, `BalancesGetForBillingPeriodByBillingAccount`.
+- "List reservation details / reservation summaries for this billing account" → `ReservationsDetailsListByBillingAccountId`, `ReservationsSummariesListByBillingAccountId` (add `grain: "daily"` or `"monthly"`).
+- "List reservation transactions or reserved-instance purchase recommendations" → `ReservationTransactionsListByBillingAccountId`, `ReservationRecommendationsListByBillingAccountId`, `ReservationRecommendationsList`.
+- "Break down reservation details or summaries for a reservation order or a single reservation" → `ReservationsDetailsListByReservationOrder`, `ReservationsSummariesListByReservationOrder`, `ReservationsDetailsListByReservationOrderAndReservation`, `ReservationsSummariesListByReservationOrderAndReservation`.
+- "What consumption operations does the Azure API expose?" → `OperationsList`.
+- "What did this management group cost in the current or a given billing period?" → `AggregatedCostGetByManagementGroup`, `AggregatedCostGetForBillingPeriodByManagementGroup`.
+- "Get the price sheet for a subscription (optionally for a billing period)" → `PriceSheetGet`, `PriceSheetGetByBillingPeriod`.
+- "Forecast my subscription charges" → `ForecastsList`.
+- "List, read, create, update or delete a budget at this scope" → `BudgetsList`, `BudgetsGet`, `BudgetsCreateOrUpdate`, `BudgetsDelete`.
+- "Show charges, marketplace purchases, tag keys or usage details for a scope" → `ChargesListByScope`, `MarketplacesList`, `TagsGet`, `UsageDetailsList`.
+
 ## How to use it
 
 1. SDK: the client lives in `packages/apisguru-apis-azure.com-consumption-2019-06-01-swagger/src/client.ts`. `SDK_ENDPOINTS` lists every operation (method, path, operation id).

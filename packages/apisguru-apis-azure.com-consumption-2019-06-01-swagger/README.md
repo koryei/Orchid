@@ -1,6 +1,6 @@
 # ConsumptionManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Consumption management client provides access to consumption resources for Azure Enterprise Subscriptions.
 
@@ -21,6 +21,27 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+Install the package, then create a client with an Azure access token. The token is sent as a bearer token on every call.
+
+```ts
+import { ConsumptionClient } from "apisguru-apis-azure.com-consumption-2019-06-01-swagger";
+
+const client = new ConsumptionClient({ token: process.env.AZURE_TOKEN });
+
+// Every operation takes a params object; unused query fields are optional.
+const operations = await client.operationsList();
+console.log(operations);
+
+const budgets = await client.budgetsList({ scope: "subscriptions/00000000-0000-0000-0000-000000000000" });
+console.log(budgets);
+```
+
+The same package also exports `createClient` (a short factory for `new ConsumptionClient(...)`) and, from `src/mcp.ts`, `MCP_TOOLS` and `createMcpServer(client)` for assistant tool use.
+
+Calls retry on `429`, `502`, `503` and `504`, honour `Retry-After`, time out after 15 seconds by default, and throw `ApiError` (with `status` and `body`) on any other failure.
 
 ## Operations (25)
 
