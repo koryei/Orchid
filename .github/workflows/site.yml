@@ -1,0 +1,45 @@
+name: site
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", "docs/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # MDX.new, the documentation platform that builds the site, at a fixed version.
+      - uses: actions/checkout@v7
+        with:
+          repository: mdx-new/app
+          ref: 798ed887845ee1f619b52fee38cac9feb3641274
+          path: .mdxnew
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .mdxnew/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: pnpm --dir .mdxnew install --frozen-lockfile
+      - run: python3 website/collect.py
+      - run: pnpm --dir .mdxnew cli build --root ../website
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
