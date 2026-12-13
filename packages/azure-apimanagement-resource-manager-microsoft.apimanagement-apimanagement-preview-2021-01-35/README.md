@@ -1,6 +1,6 @@
 # ApiManagementClient
 
-<!-- orchid-docs: baseline -->
+<!-- orchid-docs: polished -->
 
 > Use these REST APIs for performing operations on Product entity associated with your Azure API Management deployment.
 
@@ -21,6 +21,35 @@ It gives you two ways to call the same API:
 - `src/mcp.ts` — a Model Context Protocol (MCP) server that lets an AI assistant call the API. It exports `MCP_TOOLS`, one tool per operation, each with a strict Zod input schema.
 - `src/index.ts` — re-exports both.
 - `test/sdk.test.ts` — mock-HTTP tests for the SDK methods and the MCP tool handlers.
+
+## Quick start
+
+```ts
+import { createClient } from "@orchid/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2021-01-35";
+
+// accessToken is an Azure AD bearer token for the management endpoint.
+const client = createClient({ accessToken: process.env.AZURE_TOKEN });
+
+const scope = {
+  subscriptionId: process.env.AZURE_SUBSCRIPTION_ID ?? "",
+  resourceGroupName: "my-resource-group",
+  serviceName: "my-apim-service",
+};
+
+// GET .../products?api-version=2021-01-01-preview
+const products = await client.listProducts(scope);
+for (const product of products.value ?? []) {
+  console.log(product.name);
+}
+
+// PUT .../products/{productId}?api-version=2021-01-01-preview
+await client.createOrUpdateProduct(
+  { ...scope, productId: "starter", ifMatch: "*" },
+  { displayName: "Starter", state: "published" }
+);
+```
+
+Every method takes the `scope` fields above plus the path and query parameters of its operation. Calls that change an existing resource need an `ifMatch` value: an ETag from a `GET` or `HEAD` call, or `*` to skip the check. The client retries `429`, `502`, `503` and `504` responses up to `maxRetries` times (default 2) and waits as long as `Retry-After` says.
 
 ## Operations (25)
 
