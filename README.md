@@ -37,8 +37,6 @@ One package lives under `packages/<slug>/`, where the slug is derived from the A
 - `bench/bench.ts`, the benchmark used to measure speed.
 - `package.json`, `README.md` and `SKILL.md`, which describes the package to AI assistants.
 
-About a quarter of the packages (1,167 of 4,582) have no `README.md` of their own yet: the run ended before their documentation tickets could run.
-
 Shared code lives in `packages/core/` as `@factory/core`, so many packages can stay short.
 
 Packages climb through waves, and a later wave only runs on a package that passed the earlier ones: `sdk-mcp`, then `chaos-tests`, then `bundle-opt`, then `loc-purge`, then `sub5kb`, then `bench-5x`, then `redteam`. A hard specification or a gate that cannot honestly be met leaves a package at the last wave it passed.
